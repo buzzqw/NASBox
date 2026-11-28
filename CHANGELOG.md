@@ -4,6 +4,19 @@ Tutte le modifiche rilevanti di NASBox sono documentate in questo file.
 
 ## Unreleased
 
+## 1.28.1 - 2026-11-28
+
+Client 1.28.1, server 3.39.1 (invariato).
+
+- **Attività ancora più semplice**: via i quattro filtri (Tutto, File, Problemi,
+  Tecnici), il contatore delle voci e la riga di stato duplicata. Resta una sola
+  lista: i file che si sono mossi, le azioni dell'utente e — fissati in cima —
+  i file in attesa e le cancellazioni da decidere. "Riprova ora" compare nella
+  barra solo quando c'è davvero qualcosa in attesa; il log tecnico si apre con
+  un unico comando "Tecnici" e torna con "Attività".
+- La ricerca resta una sola, sulla riga della barra, e filtra ciò che si sta
+  guardando (lista normale o log tecnico).
+
 ## 1.28.0 - 2026-11-28
 
 Client 1.28.0, server 3.39.1 (invariato). Nessun cambio di formato su manifest,

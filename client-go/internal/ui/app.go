@@ -114,15 +114,13 @@ type clientApp struct {
 	logLines       []string
 	activityEvents []activityEvent
 	activityRows   []logRow
-	activityFilter activityFilter
+	activityTech   bool
 	activityList   *widget.List
-	activityHead   *widget.Label
 	activityBox    *fyne.Container
 	activityEmpty  *widget.Label
-	activityCount  *widget.Label
 	activitySearch *widget.Entry
 	activityRetry  *tipButton
-	activityChips  map[activityFilter]*widget.Button
+	activityToggle *tipButton
 	logEntries     []diagnostics.Entry
 	logFiltered    []diagnostics.Entry
 	confGroups     []conflicts.Group
@@ -649,12 +647,11 @@ func (c *clientApp) navigate(id sectionID, tab int) {
 		return
 	}
 	if id == sectionActivity {
-		// Activity is one panel with a filter: the old tab indexes (0 recent,
-		// 1 transfers, 2 waiting, 3 log) still arrive from banner links and
-		// shortcuts, so they select the matching chip.
-		filters := []activityFilter{activityAll, activityFiles, activityProblems, activityTech}
-		if tab >= 0 && tab < len(filters) && c.activityChips != nil {
-			c.setActivityFilter(filters[tab])
+		// Activity is one timeline: the old tab indexes (0 recent, 1 transfers,
+		// 2 waiting, 3 log) still arrive from banner links and shortcuts. Only
+		// the log needs a different list; the rest is the same view.
+		if c.activityToggle != nil {
+			c.setActivityTech(tab == 3)
 		}
 		return
 	}
@@ -1116,7 +1113,6 @@ func (c *clientApp) applyStatusUI(level statusLevel, reason string) {
 	if c.headerStatus != nil {
 		c.headerStatus.SetText(plainTitle(title))
 	}
-	c.refreshActivityHead()
 	c.refreshTray()
 	if c.detailsBtn != nil {
 		c.detailsBtn.SetText(action)

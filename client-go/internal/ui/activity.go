@@ -15,20 +15,13 @@ import (
 	"nasbox-go/internal/engine"
 )
 
-// Activity used to be four tabs (Recent, Transfers, Waiting, Log) fed by the
-// same event stream: the same "0 uploads, 0 downloads" line appeared in three
-// of them, and only the Transfers list carried file names. It is now one
-// timeline with a filter, so "what did it sync?" has one direct answer.
-type activityFilter int
+// Activity is one timeline: the files that moved, the user's own actions and
+// the few things that need a decision, newest first. Problems are pinned on
+// top, so there is no filter to choose and no state to switch: what moved is
+// the list, what needs you is the first row. The technical log is one click
+// away and is never mixed into the everyday view.
 
-const (
-	activityAll activityFilter = iota
-	activityFiles
-	activityProblems
-	activityTech
-)
-
-// activityKind decides which filters an event belongs to.
+// activityKind decides which rows can be pinned as "needs attention".
 type activityKind int
 
 const (
@@ -53,15 +46,8 @@ const maxActivityEvents = 300
 func (c *clientApp) activityView() fyne.CanvasObject {
 	c.activityRows = nil
 	c.activityEvents = nil
-	c.activityFilter = activityAll
-	c.activityChips = map[activityFilter]*widget.Button{}
+	c.activityTech = false
 
-	c.activityHead = widget.NewLabel("")
-	c.activityHead.Truncation = fyne.TextTruncateEllipsis
-	c.activityHead.Importance = widget.LowImportance
-	c.activityCount = widget.NewLabel("")
-	c.activityCount.Importance = widget.LowImportance
-	c.activityCount.Alignment = fyne.TextAlignTrailing
 	c.activityEmpty = widget.NewLabel(tr("assurance.activity_empty", nil))
 	c.activityEmpty.Importance = widget.LowImportance
 	c.activityEmpty.Wrapping = fyne.TextWrapWord
@@ -71,12 +57,6 @@ func (c *clientApp) activityView() fyne.CanvasObject {
 	c.activitySearch.SetPlaceHolder(tr("ui.activity.search", nil))
 	c.activitySearch.OnChanged = func(string) { c.refreshLogView() }
 
-	c.logReload = newHintButton(tr("log.refresh_btn", nil), theme.ViewRefreshIcon(),
-		tr("log.refresh_tooltip", nil), widget.LowImportance, func() {
-			c.reloadLog()
-			c.appendAction(tr("log.refresh_btn", nil))
-		}, c.setHint)
-
 	c.activityRetry = plainButton(lt("Riprova ora", "Retry now"), theme.ViewRefreshIcon(),
 		lt("Riprova subito tutti i file in attesa", "Retry every waiting file right away"),
 		widget.MediumImportance, func() {
@@ -84,6 +64,17 @@ func (c *clientApp) activityView() fyne.CanvasObject {
 			c.appendAction(lt("Nuovo tentativo avviato per i file in attesa", "Retrying the waiting files"))
 		}, c.setHint)
 	c.activityRetry.Hide()
+
+	c.logReload = newHintButton(tr("log.refresh_btn", nil), theme.ViewRefreshIcon(),
+		tr("log.refresh_tooltip", nil), widget.LowImportance, func() {
+			c.reloadLog()
+			c.appendAction(tr("log.refresh_btn", nil))
+		}, c.setHint)
+	c.logReload.Hide()
+
+	c.activityToggle = plainButton(tr("ui.activity.tech", nil), theme.ListIcon(),
+		tr("ui.activity.tech_hint", nil), widget.LowImportance,
+		func() { c.setActivityTech(!c.activityTech) }, c.setHint)
 
 	// The live transfer card appears at the top only while data is moving.
 	c.tabTransfer = newTransferView()
@@ -111,87 +102,72 @@ func (c *clientApp) activityView() fyne.CanvasObject {
 		c.activityList.UnselectAll()
 	}
 
-	chips := container.NewHBox(
-		c.activityChip(activityAll, tr("ui.activity.all", nil)),
-		c.activityChip(activityFiles, tr("ui.activity.files", nil)),
-		c.activityChip(activityProblems, tr("ui.activity.problems", nil)),
-		c.activityChip(activityTech, tr("ui.activity.tech", nil)),
-		c.logReload,
-	)
-	header := container.NewVBox(
-		container.NewBorder(nil, nil, nil, c.activityCount, c.activityHead),
-		chips,
-		c.activitySearch,
-		container.NewHBox(c.activityRetry),
-		c.tabTransferBox,
-		c.activityEmpty,
-	)
+	// One toolbar: search on the left, and on the right only the controls that
+	// apply right now (retry if files are waiting, reload in the technical
+	// log). The old chip row, the summary line and the item counter are gone:
+	// they repeated what the sidebar and the list already say.
+	toolbar := container.NewBorder(nil, nil, nil,
+		container.NewHBox(c.activityRetry, c.logReload, c.activityToggle),
+		c.activitySearch)
+	header := container.NewVBox(toolbar, c.tabTransferBox, c.activityEmpty)
 	c.activityBox = container.NewBorder(header, nil, nil, nil, c.activityList)
-	c.setActivityFilter(activityAll)
-	c.refreshActivityHead()
+	c.updateActivityTools()
 	c.refreshLogView()
 	return c.activityBox
 }
 
-func (c *clientApp) activityChip(filter activityFilter, label string) *widget.Button {
-	button := widget.NewButton(label, func() { c.setActivityFilter(filter) })
-	button.Importance = widget.LowImportance
-	c.activityChips[filter] = button
-	return button
+// setActivityTech switches the same list between the everyday timeline and the
+// raw technical log. It replaces the old "Tecnici" chip and the separate Log
+// tab with a single toggle.
+func (c *clientApp) setActivityTech(on bool) {
+	c.activityTech = on
+	if c.activityToggle != nil {
+		if on {
+			c.activityToggle.SetText(lt("Attività", "Activity"))
+			c.activityToggle.SetIcon(theme.NavigateBackIcon())
+		} else {
+			c.activityToggle.SetText(tr("ui.activity.tech", nil))
+			c.activityToggle.SetIcon(theme.ListIcon())
+		}
+	}
+	c.updateActivityTools()
+	if on {
+		c.setTabTransferActive(false)
+	} else if _, active := c.transferActive(); active {
+		c.setTabTransferActive(true)
+	}
+	if c.activityEmpty != nil {
+		if on {
+			c.activityEmpty.SetText(tr("ui.activity.empty_tech", nil))
+		} else {
+			c.activityEmpty.SetText(tr("assurance.activity_empty", nil))
+		}
+	}
+	c.refreshLogView()
+	if c.activityBox != nil {
+		c.activityBox.Refresh()
+	}
 }
 
-// setActivityFilter selects one chip. It replaces the old tab bar: the banner
-// links and the keyboard shortcut still ask for "transfers", "waiting" and
-// "log" by index, and navigate() maps them here.
-func (c *clientApp) setActivityFilter(filter activityFilter) {
-	c.activityFilter = filter
-	for candidate, chip := range c.activityChips {
-		if candidate == filter {
-			chip.Importance = widget.HighImportance
-		} else {
-			chip.Importance = widget.LowImportance
-		}
-		chip.Refresh()
-	}
+// updateActivityTools shows only the controls that make sense right now.
+func (c *clientApp) updateActivityTools() {
 	if c.activityRetry != nil {
-		if filter == activityProblems {
+		if !c.activityTech && len(engine.Issues.Snapshot()) > 0 {
 			c.activityRetry.Show()
 		} else {
 			c.activityRetry.Hide()
 		}
 	}
 	if c.logReload != nil {
-		if filter == activityTech {
+		if c.activityTech {
 			c.logReload.Show()
 		} else {
 			c.logReload.Hide()
 		}
 	}
-	// The live transfer card only makes sense where files are listed.
-	if filter == activityProblems || filter == activityTech {
-		c.setTabTransferActive(false)
-	} else if _, active := c.transferActive(); active {
-		c.setTabTransferActive(true)
-	}
-	if c.activityBox != nil {
-		c.activityBox.Refresh()
-	}
-	if c.activityEmpty != nil {
-		empty := tr("assurance.activity_empty", nil)
-		switch filter {
-		case activityFiles:
-			empty = tr("ui.activity.empty_files", nil)
-		case activityProblems:
-			empty = tr("ui.activity.empty_problems", nil)
-		case activityTech:
-			empty = tr("ui.activity.empty_tech", nil)
-		}
-		c.activityEmpty.SetText(empty)
-	}
-	c.refreshActivity()
 }
 
-// refreshActivity recomputes the visible rows for the current filter.
+// refreshActivity recomputes the visible rows.
 func (c *clientApp) refreshActivity() {
 	if c.activityList == nil {
 		return
@@ -207,22 +183,17 @@ func (c *clientApp) refreshActivity() {
 	if c.activityBox != nil {
 		c.activityBox.Refresh()
 	}
-	if c.activityCount != nil {
-		c.activityCount.SetText(tr("ui.activity.count", map[string]any{
-			"n": formatCount(len(c.activityRows)),
-		}))
-	}
 	c.activityList.Refresh()
 }
 
-// buildActivityRows merges the three real sources (transferred files, user
-// actions/problems, waiting files) into one newest-first list. The technical
-// filter shows the diagnostics log instead, which keeps the raw detail.
+// buildActivityRows merges the real sources (transferred files, user actions,
+// waiting files) into one newest-first list, with the things that need a
+// decision pinned on top. The technical mode shows the diagnostics log.
 func (c *clientApp) buildActivityRows() []logRow {
 	now := time.Now()
-	if c.activityFilter == activityTech {
+	if c.activityTech {
 		entries := c.logFiltered
-		if c.activitySearch != nil && strings.TrimSpace(c.activitySearch.Text) == "" {
+		if c.activitySearch == nil || strings.TrimSpace(c.activitySearch.Text) == "" {
 			entries = c.logEntries
 		}
 		return buildLogRows(entries, now)
@@ -236,82 +207,52 @@ func (c *clientApp) buildActivityRows() []logRow {
 	}
 
 	rows := make([]logRow, 0, 64)
-	if c.activityFilter == activityAll || c.activityFilter == activityFiles {
-		for _, item := range c.recent {
-			name, folder := splitPath(item.Path)
-			text := name + "  —  " + folder
-			if !match(text) {
-				continue
-			}
-			rows = append(rows, logRow{
-				Icon: recentIcon(item.Kind), Text: text,
-				When: relativeTime(item.At, now), Path: item.Path, At: item.At,
-			})
+	for _, item := range c.recent {
+		name, folder := splitPath(item.Path)
+		text := name + "  —  " + folder
+		if !match(text) {
+			continue
 		}
+		rows = append(rows, logRow{
+			Icon: recentIcon(item.Kind), Text: text,
+			When: relativeTime(item.At, now), Path: item.Path, At: item.At,
+		})
 	}
-	if c.activityFilter == activityAll || c.activityFilter == activityProblems {
-		for _, event := range c.activityEvents {
-			if c.activityFilter == activityProblems && event.Kind != activityProblemKind {
-				continue
-			}
-			if !match(event.Text) {
-				continue
-			}
-			rows = append(rows, logRow{
-				Icon: event.Icon, Text: event.Text,
-				When: relativeTime(event.At, now), Path: event.Path, At: event.At,
-			})
+	for _, event := range c.activityEvents {
+		if !match(event.Text) {
+			continue
 		}
+		rows = append(rows, logRow{
+			Icon: event.Icon, Text: event.Text,
+			When: relativeTime(event.At, now), Path: event.Path, At: event.At,
+		})
 	}
 
-	// Waiting files are pinned on top of "Problems" (and of "All"): they are
-	// the one thing that needs a decision or a retry, and they have no event
-	// time of their own.
+	// Pinned on top: the one thing that needs a decision or a retry, and it
+	// has no event time of its own.
 	pinned := make([]logRow, 0, 8)
-	if c.activityFilter == activityAll || c.activityFilter == activityProblems {
-		// Deletions held back by a safety guard need a decision, not a retry.
-		if held := len(engine.PendingDeletes.Paths()); held > 0 {
-			pinned = append(pinned, logRow{
-				Icon: theme.NewErrorThemedResource(theme.ErrorIcon()),
-				Text: lt(
-					fmt.Sprintf("%s file eliminati da questo PC sono ancora sul NAS: decidi dalla Home", formatCount(held)),
-					fmt.Sprintf("%s files deleted from this PC are still on the NAS: decide from Home", formatCount(held))),
-				When: lt("da decidere", "needs a decision"),
-			})
+	if held := len(engine.PendingDeletes.Paths()); held > 0 {
+		pinned = append(pinned, logRow{
+			Icon: theme.NewErrorThemedResource(theme.ErrorIcon()),
+			Text: lt(
+				fmt.Sprintf("%s file eliminati da questo PC sono ancora sul NAS: decidi dalla Home", formatCount(held)),
+				fmt.Sprintf("%s files deleted from this PC are still on the NAS: decide from Home", formatCount(held))),
+			When: lt("da decidere", "needs a decision"),
+		})
+	}
+	for _, issue := range engine.Issues.Snapshot() {
+		text := issue.Path + "  —  " + humanIssueReason(issue)
+		if !match(text) {
+			continue
 		}
-		for _, issue := range engine.Issues.Snapshot() {
-			text := issue.Path + "  —  " + humanIssueReason(issue)
-			if !match(text) {
-				continue
-			}
-			pinned = append(pinned, logRow{
-				Icon: theme.NewWarningThemedResource(theme.WarningIcon()),
-				Text: text, When: issueRetryText(issue, now), Path: issue.Path,
-			})
-		}
+		pinned = append(pinned, logRow{
+			Icon: theme.NewWarningThemedResource(theme.WarningIcon()),
+			Text: text, When: issueRetryText(issue, now), Path: issue.Path,
+		})
 	}
 
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].At.After(rows[j].At) })
 	return append(pinned, rows...)
-}
-
-// refreshActivityHead is the one-line summary above the timeline: current
-// state plus when the last sync completed. The 24h totals used to be repeated
-// as an event on every pass; a status fact belongs here, once.
-func (c *clientApp) refreshActivityHead() {
-	if c.activityHead == nil {
-		return
-	}
-	parts := []string{}
-	if c.headerStatus != nil && strings.TrimSpace(c.headerStatus.Text) != "" {
-		parts = append(parts, c.headerStatus.Text)
-	}
-	if !c.lastSyncAt.IsZero() {
-		parts = append(parts, tr("ui.status.last_sync", map[string]any{
-			"when": relativeTime(c.lastSyncAt, time.Now()),
-		}))
-	}
-	c.activityHead.SetText(strings.Join(parts, " · "))
 }
 
 // recordActivity adds one event to the timeline.
@@ -335,7 +276,7 @@ func (c *clientApp) appendActivity(line string) {
 }
 
 // appendProblem records something that needs attention, so it stays visible
-// under the "Problems" filter instead of scrolling away with the actions.
+// above the moving files instead of scrolling away with them.
 func (c *clientApp) appendProblem(line string) {
 	c.recordActivity(activityProblemKind, theme.NewErrorThemedResource(theme.ErrorIcon()), line, "")
 }

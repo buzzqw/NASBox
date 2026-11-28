@@ -427,7 +427,6 @@ func (c *clientApp) transferActive() (transfer.Progress, bool) {
 }
 
 func (c *clientApp) updateLastSync() {
-	c.refreshActivityHead()
 	if c.lastSyncLabel == nil {
 		return
 	}
@@ -456,7 +455,7 @@ func (c *clientApp) setTabTransferActive(active bool) {
 	}
 	// Only where files are listed: a live download card on top of the
 	// technical log or of the problems would push the useful rows away.
-	show := active && (c.activityFilter == activityAll || c.activityFilter == activityFiles)
+	show := active && !c.activityTech
 	var objects []fyne.CanvasObject
 	if show && c.tabTransferPane != nil {
 		objects = []fyne.CanvasObject{c.tabTransferPane}

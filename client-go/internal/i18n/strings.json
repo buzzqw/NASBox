@@ -4907,45 +4907,9 @@
     "en": "(via bastion)",
     "it": "(via bastione)"
   },
-  "ui.activity.all": {
-    "en": "All",
-    "it": "Tutto"
-  },
-  "ui.activity.count": {
-    "en": "{n} items",
-    "it": "{n} voci"
-  },
-  "ui.activity.empty_files": {
-    "en": "No files transferred recently.",
-    "it": "Nessun file trasferito di recente."
-  },
-  "ui.activity.empty_problems": {
-    "en": "No problems: everything that can be synced is synced.",
-    "it": "Nessun problema: tutto quello che si può sincronizzare è sincronizzato."
-  },
   "ui.activity.empty_tech": {
     "en": "No technical events.",
     "it": "Nessun evento tecnico."
-  },
-  "ui.activity.files": {
-    "en": "Files",
-    "it": "File"
-  },
-  "ui.activity.log_note": {
-    "en": "What happened, in plain words. Technical details are in client.log.",
-    "it": "Cosa è successo, in parole semplici. I dettagli tecnici sono in client.log."
-  },
-  "ui.activity.problems": {
-    "en": "Problems",
-    "it": "Problemi"
-  },
-  "ui.activity.recent": {
-    "en": "Recent",
-    "it": "Recenti"
-  },
-  "ui.activity.recent_note": {
-    "en": "Completed syncs, user actions and decisions, newest first.",
-    "it": "Sincronizzazioni completate, azioni e decisioni, prima le più recenti."
   },
   "ui.activity.recent_title": {
     "en": "Recent activity",
@@ -4963,9 +4927,9 @@
     "en": "Technical",
     "it": "Tecnici"
   },
-  "ui.activity.transfers_note": {
-    "en": "Only sync progress, transfers, downloads and their outcomes.",
-    "it": "Solo avanzamento sync, trasferimenti, download e relativi esiti."
+  "ui.activity.tech_hint": {
+    "en": "Show the raw technical log (debugging)",
+    "it": "Mostra il log tecnico grezzo (per diagnosi)"
   },
   "ui.action.add_mirror": {
     "en": "Add external folder",

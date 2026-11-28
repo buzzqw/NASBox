@@ -64,8 +64,8 @@ func TestTechnicalFilterAndSearch(t *testing.T) {
 	if len(c.logFiltered) != 2 {
 		t.Fatalf("all filter = %d", len(c.logFiltered))
 	}
-	// The technical chip shows those same entries in the one timeline.
-	c.setActivityFilter(activityTech)
+	// The technical mode shows those same entries in the one timeline.
+	c.setActivityTech(true)
 	joined := ""
 	for _, row := range c.activityRows {
 		joined += row.Text + "\n"

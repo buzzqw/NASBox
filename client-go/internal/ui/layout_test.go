@@ -120,7 +120,7 @@ func hasActivityText(c *clientApp, fragment string) bool {
 	return false
 }
 
-func TestActivityIsOneTimelineWithFilters(t *testing.T) {
+func TestActivityIsOneTimelineWithTechnicalMode(t *testing.T) {
 	c := newTestClient(t)
 	c.appendLog("technical-only")
 	c.appendActivity("recent-only")
@@ -129,33 +129,26 @@ func TestActivityIsOneTimelineWithFilters(t *testing.T) {
 		Path: "Documenti/Progetti/preventivo.txt", Kind: "down", At: time.Now(),
 	}}
 
-	// "Tutto" = files + actions + problems, never the technical log.
-	c.setActivityFilter(activityAll)
+	// One list: files, actions, problems. Never the technical log.
 	if !hasActivityText(c, "preventivo.txt") || !hasActivityText(c, "recent-only") || !hasActivityText(c, "problem-only") {
-		t.Fatalf("all filter lost a row: %v", activityTexts(c))
+		t.Fatalf("timeline lost a row: %v", activityTexts(c))
 	}
 	if hasActivityText(c, "technical-only") {
 		t.Fatal("technical log leaked into the human timeline")
 	}
 
-	c.setActivityFilter(activityFiles)
-	if !hasActivityText(c, "preventivo.txt") || hasActivityText(c, "recent-only") || hasActivityText(c, "problem-only") {
-		t.Fatalf("files filter = %v", activityTexts(c))
-	}
-
-	c.setActivityFilter(activityProblems)
-	if !hasActivityText(c, "problem-only") || hasActivityText(c, "recent-only") || hasActivityText(c, "preventivo.txt") {
-		t.Fatalf("problems filter = %v", activityTexts(c))
-	}
-
-	c.setActivityFilter(activityTech)
+	// The technical mode is the same list with the diagnostics behind it.
+	c.setActivityTech(true)
 	if !hasActivityText(c, "technical-only") || hasActivityText(c, "recent-only") {
-		t.Fatalf("technical filter = %v", activityTexts(c))
+		t.Fatalf("technical mode = %v", activityTexts(c))
+	}
+	c.setActivityTech(false)
+	if hasActivityText(c, "technical-only") {
+		t.Fatal("leaving technical mode did not restore the timeline")
 	}
 
-	// The search box narrows the visible rows of every filter.
+	// The search box narrows the visible rows.
 	c.activitySearch.SetText("preventivo")
-	c.setActivityFilter(activityAll)
 	if len(activityTexts(c)) != 1 || !hasActivityText(c, "preventivo.txt") {
 		t.Fatalf("search = %v", activityTexts(c))
 	}
