@@ -180,6 +180,9 @@ type clientApp struct {
 	searchEntry         *widget.Entry
 	searchInfo          *widget.Label
 	searchList          *widget.List
+	browseSide          *fyne.Container
+	searchSide          fyne.CanvasObject
+	filePanels          *fyne.Container
 	searchHits          []searchHit
 	searchSelected      string
 	searchTimer         *time.Timer
@@ -738,7 +741,6 @@ func (c *clientApp) filesView() fyne.CanvasObject {
 		container.NewTabItem(tr("main_window.tab_browse", nil), c.buildBrowsePane()),
 		container.NewTabItem(tr("main_window.tab_conflicts", nil), c.buildConflictPane()),
 		container.NewTabItem(tr("main_window.tab_history", nil), c.buildHistoryPane()),
-		container.NewTabItem(lt("Cerca", "Search"), c.buildSearchPane()),
 	)
 	return c.fileTabs
 }

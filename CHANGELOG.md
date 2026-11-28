@@ -4,6 +4,20 @@ Tutte le modifiche rilevanti di NASBox sono documentate in questo file.
 
 ## Unreleased
 
+## 1.28.2 - 2026-11-28
+
+Client 1.28.2, server 3.39.1 (invariato).
+
+- **La ricerca entra in Sfoglia NAS**: via la voce "Cerca" dalla barra in alto e
+  via la scheda "Cerca" da File. Il campo di ricerca ora sta in cima a Sfoglia
+  NAS: digitando, i risultati sostituiscono la cartella aperta con le loro
+  azioni (Apri, Mostra cartella, Versioni, Copia percorso); svuotando il campo
+  tornano breadcrumb e comandi della cartella. Ctrl+F porta il cursore nel
+  campo da qualsiasi schermata. File resta con tre schede: Sfoglia NAS,
+  Conflitti, Storico / Cestino.
+- Colonne di stato più leggibili in Sfoglia NAS ("Solo sul NAS · 5,0 KB" non
+  viene più troncato).
+
 ## 1.28.1 - 2026-11-28
 
 Client 1.28.1, server 3.39.1 (invariato).

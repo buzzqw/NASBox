@@ -224,10 +224,14 @@ func TestCaptureSoftware(t *testing.T) {
 		"Foto/2026/mare/IMG_2041.jpg":                   {Digest: "d", Size: 4200000, MTimeNS: now.Add(-12 * time.Minute).UnixNano()},
 	}
 	c.searchIdx.at = time.Now()
+	c.navigate(sectionFiles, 0)
 	c.searchEntry.SetText("preventivo")
+	c.setFileSearchMode(true)
 	c.runSearch()
-	c.navigate(sectionFiles, 3)
 	save("03b-search")
+	c.searchEntry.SetText("")
+	c.setFileSearchMode(false)
+	c.runSearch()
 	c.navigate(sectionActivity, 1)
 	save("02c-transfers-live")
 	logEntries := []diagnostics.Entry{

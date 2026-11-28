@@ -155,11 +155,17 @@ func (c *clientApp) openFile(relative string) {
 	_ = osx.Open(full)
 }
 
-func (c *clientApp) buildSearchPane() fyne.CanvasObject {
+// buildSearchSide builds the result side of "Sfoglia NAS": search is a mode of
+// the browser, not a separate tab and not a button in the top bar. The entry
+// itself lives above both modes (see buildBrowsePane).
+func (c *clientApp) buildSearchSide() fyne.CanvasObject {
 	c.searchEntry = widget.NewEntry()
 	c.searchEntry.SetPlaceHolder(lt("Cerca un file per nome o cartella…", "Search a file by name or folder…"))
 	c.searchEntry.ActionItem = widget.NewIcon(theme.SearchIcon())
-	c.searchEntry.OnChanged = func(string) {
+	c.searchEntry.OnChanged = func(text string) {
+		// Typing switches the browser to results; clearing goes back to the
+		// folder that was open, with its breadcrumbs and actions intact.
+		c.setFileSearchMode(strings.TrimSpace(text) != "")
 		if c.searchTimer != nil {
 			c.searchTimer.Stop()
 		}
@@ -212,14 +218,31 @@ func (c *clientApp) buildSearchPane() fyne.CanvasObject {
 			}
 		}), c.setHint)
 	c.updateSearchButtons()
-	header := container.NewVBox(
-		c.sectionTitle("", lt("Cerca tra tutti i file sincronizzati. Premi Ctrl+F da qualsiasi schermata.", "Search all synced files. Press Ctrl+F from any screen.")),
-		c.searchEntry,
-		c.searchInfo,
-		buttonRows(2, c.searchOpenBtn, c.searchFolderBtn, c.searchVersionsBtn, c.searchCopyBtn),
-	)
+	// Results and their actions on one line: the row of four buttons used to
+	// be split in two for the old shared tab bar, where the pane was narrower.
+	header := container.NewBorder(nil, nil, nil,
+		container.NewHBox(c.searchOpenBtn, c.searchFolderBtn, c.searchVersionsBtn, c.searchCopyBtn),
+		c.searchInfo)
 	c.runSearch()
 	return container.NewBorder(header, nil, nil, nil, c.searchList)
+}
+
+// setFileSearchMode swaps the browser between the NAS folder and the results.
+// Both sides fill the same area, so nothing shifts and no row is left empty.
+func (c *clientApp) setFileSearchMode(on bool) {
+	if c.browseSide == nil || c.searchSide == nil {
+		return
+	}
+	if on {
+		c.browseSide.Hide()
+		c.searchSide.Show()
+	} else {
+		c.searchSide.Hide()
+		c.browseSide.Show()
+	}
+	if c.filePanels != nil {
+		c.filePanels.Refresh()
+	}
 }
 
 func (c *clientApp) updateSearchButtons() {
@@ -269,9 +292,9 @@ func (c *clientApp) runSearch() {
 	}
 }
 
-// focusSearch jumps to Files › Search with the cursor in the box (Ctrl+F).
+// focusSearch jumps to Sfoglia NAS with the cursor in the search box (Ctrl+F).
 func (c *clientApp) focusSearch() {
-	c.navigate(sectionFiles, 3)
+	c.navigate(sectionFiles, 0)
 	if c.window != nil && c.window.Canvas() != nil && c.searchEntry != nil {
 		c.window.Canvas().Focus(c.searchEntry)
 	}

@@ -195,7 +195,7 @@ func (c *clientApp) browseSortSelect() fyne.CanvasObject {
 
 func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 	c.browseList = newRowList(
-		func() int { return len(c.browseEntries) }, 280, 120,
+		func() int { return len(c.browseEntries) }, 280, 170,
 		func(id int, row *listRow) {
 			entry := c.browseEntries[id]
 			row.icon.SetResource(theme.FileIcon())
@@ -239,7 +239,7 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 	c.downloadPathEntry.SetPlaceHolder(tr("ui.file.download_path_hint", nil))
 	c.downloadPathEntry.OnSubmitted = func(string) { c.onDownloadPath() }
 	c.browseGoEntry = widget.NewEntry()
-	c.browseGoEntry.SetPlaceHolder(lt("Vai a cartella (percorso NAS)", "Go to folder (NAS path)"))
+	c.browseGoEntry.SetPlaceHolder(lt("Percorso NAS…", "NAS path…"))
 	c.browseGoEntry.OnSubmitted = func(text string) { c.onBrowseGo(text) }
 
 	c.browseDeleteBtn = plainButton(tr("browse.delete_btn", nil), theme.DeleteIcon(),
@@ -293,7 +293,15 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 	header := container.NewVBox(headerObjects...)
 	c.updateBreadcrumbs()
 	c.updateBrowseSelection()
-	return container.NewBorder(header, nil, nil, nil, c.browseList)
+	c.browseSide = container.NewBorder(header, nil, nil, nil, c.browseList)
+
+	// Search is a mode of this pane (Ctrl+F focuses the box): the results
+	// replace the folder and its actions, and an empty box brings them back.
+	searchSide := c.buildSearchSide()
+	c.searchSide = searchSide
+	searchSide.Hide()
+	c.filePanels = container.NewStack(c.browseSide, c.searchSide)
+	return container.NewBorder(container.NewVBox(c.searchEntry), nil, nil, nil, c.filePanels)
 }
 
 func (c *clientApp) buildConflictPane() fyne.CanvasObject {
