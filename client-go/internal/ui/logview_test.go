@@ -42,14 +42,6 @@ func TestBuildLogRowsFoldsBulkTransfersAndWritesSentences(t *testing.T) {
 	}
 }
 
-func TestDropNoiseHidesDiagnosticsOnly(t *testing.T) {
-	entries := []diagnostics.Entry{{Action: "PERF"}, {Action: "DOWNLOAD"}, {Action: "DOCTOR"}, {Action: "ERROR"}}
-	kept := dropNoise(entries)
-	if len(kept) != 2 || kept[0].Action != "DOWNLOAD" || kept[1].Action != "ERROR" {
-		t.Fatalf("kept %+v", kept)
-	}
-}
-
 func TestLooksOfflineOnlyForConnectionProblems(t *testing.T) {
 	for message, want := range map[string]bool{
 		"ssh: exit status 1: ":                        false, // the NAS answered and refused

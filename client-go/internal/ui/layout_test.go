@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -101,18 +102,74 @@ func TestHeaderStatusIsSingleLine(t *testing.T) {
 	}
 }
 
-func TestActivityRecentTransfersAndLogAreIndependent(t *testing.T) {
+func activityTexts(c *clientApp) []string {
+	c.refreshActivity()
+	texts := make([]string, 0, len(c.activityRows))
+	for _, row := range c.activityRows {
+		texts = append(texts, row.Text)
+	}
+	return texts
+}
+
+func hasActivityText(c *clientApp, fragment string) bool {
+	for _, text := range activityTexts(c) {
+		if strings.Contains(text, fragment) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestActivityIsOneTimelineWithFilters(t *testing.T) {
 	c := newTestClient(t)
 	c.appendLog("technical-only")
 	c.appendActivity("recent-only")
-	c.appendTransfer("transfer-only")
-	if len(c.logLines) != 1 || len(c.activityLines) != 1 || len(c.transferLines) != 1 {
-		t.Fatalf("lists are not independent: log=%d recent=%d transfers=%d",
-			len(c.logLines), len(c.activityLines), len(c.transferLines))
+	c.appendProblem("problem-only")
+	c.recent = []recentItem{{
+		Path: "Documenti/Progetti/preventivo.txt", Kind: "down", At: time.Now(),
+	}}
+
+	// "Tutto" = files + actions + problems, never the technical log.
+	c.setActivityFilter(activityAll)
+	if !hasActivityText(c, "preventivo.txt") || !hasActivityText(c, "recent-only") || !hasActivityText(c, "problem-only") {
+		t.Fatalf("all filter lost a row: %v", activityTexts(c))
 	}
-	if !strings.Contains(c.logLines[0], "technical-only") || !strings.Contains(c.activityLines[0], "recent-only") ||
-		!strings.Contains(c.transferLines[0], "transfer-only") {
-		t.Fatal("an event leaked into a different activity list")
+	if hasActivityText(c, "technical-only") {
+		t.Fatal("technical log leaked into the human timeline")
+	}
+
+	c.setActivityFilter(activityFiles)
+	if !hasActivityText(c, "preventivo.txt") || hasActivityText(c, "recent-only") || hasActivityText(c, "problem-only") {
+		t.Fatalf("files filter = %v", activityTexts(c))
+	}
+
+	c.setActivityFilter(activityProblems)
+	if !hasActivityText(c, "problem-only") || hasActivityText(c, "recent-only") || hasActivityText(c, "preventivo.txt") {
+		t.Fatalf("problems filter = %v", activityTexts(c))
+	}
+
+	c.setActivityFilter(activityTech)
+	if !hasActivityText(c, "technical-only") || hasActivityText(c, "recent-only") {
+		t.Fatalf("technical filter = %v", activityTexts(c))
+	}
+
+	// The search box narrows the visible rows of every filter.
+	c.activitySearch.SetText("preventivo")
+	c.setActivityFilter(activityAll)
+	if len(activityTexts(c)) != 1 || !hasActivityText(c, "preventivo.txt") {
+		t.Fatalf("search = %v", activityTexts(c))
+	}
+}
+
+func TestActivityCountsOnlyPassesThatMovedFiles(t *testing.T) {
+	c := newTestClient(t)
+	c.appendSync("1 file scaricato")
+	c.appendSync("0 caricamenti · 0 download")
+	if len(c.activityEvents) != 2 {
+		t.Fatalf("recorded events = %d", len(c.activityEvents))
+	}
+	if got := len(activityTexts(c)); got != 2 {
+		t.Fatalf("rows = %d", got)
 	}
 }
 
@@ -229,7 +286,7 @@ func TestBuildingSettingsDoesNotWriteConfig(t *testing.T) {
 	if got := c.cfg.String("go_theme"); got != before {
 		t.Fatalf("building settings changed theme from %q to %q", before, got)
 	}
-	if len(c.logLines) != 0 || len(c.activityLines) != 0 {
+	if len(c.logLines) != 0 || len(c.activityEvents) != 0 {
 		t.Fatal("building settings emitted action feedback")
 	}
 }

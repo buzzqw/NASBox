@@ -47,28 +47,31 @@ func TestStoragePaneRendersInsights(t *testing.T) {
 	}
 }
 
-func TestLogFilterAndSearch(t *testing.T) {
+func TestTechnicalFilterAndSearch(t *testing.T) {
 	c := newTestClient(t)
 	c.appendLog("prima riga")
 	c.appendLog("seconda riga")
 	if len(c.logFiltered) != 2 {
 		t.Fatalf("filtered = %d, want 2", len(c.logFiltered))
 	}
-	c.logSearch.SetText("seconda")
+	c.activitySearch.SetText("seconda")
 	c.refreshLogView()
 	if len(c.logFiltered) != 1 || !strings.Contains(c.logFiltered[0].Detail, "seconda") {
 		t.Fatalf("search result = %#v", c.logFiltered)
 	}
-	c.logSearch.SetText("")
-	c.logFilter.SetSelected(tr("log.group.errors", nil))
-	c.refreshLogView()
-	if len(c.logFiltered) != 0 {
-		t.Fatalf("error filter kept %d UI rows", len(c.logFiltered))
-	}
-	c.logFilter.SetSelected(tr("log.all_filter", nil))
+	c.activitySearch.SetText("")
 	c.refreshLogView()
 	if len(c.logFiltered) != 2 {
 		t.Fatalf("all filter = %d", len(c.logFiltered))
+	}
+	// The technical chip shows those same entries in the one timeline.
+	c.setActivityFilter(activityTech)
+	joined := ""
+	for _, row := range c.activityRows {
+		joined += row.Text + "\n"
+	}
+	if !strings.Contains(joined, "prima riga") || !strings.Contains(joined, "seconda riga") {
+		t.Fatalf("technical rows = %q", joined)
 	}
 }
 

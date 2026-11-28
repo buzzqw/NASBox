@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"sync"
 	"time"
 
@@ -88,11 +87,14 @@ func (n *syncNotifier) flush() {
 	}
 }
 
-// syncDigestBody renders the grouped notification text.
-func syncDigestBody(counts engine.SyncCounts, passes int) string {
-	label := lt(fmt.Sprintf("%d sincronizzazioni", passes), fmt.Sprintf("%d syncs", passes))
+// syncDigestBody renders the grouped notification text. The number of passes
+// is an implementation detail and is not shown: "5 sincronizzazioni" made
+// people wonder whether 5 meant files, while the digest is one message per
+// burst of activity.
+func syncDigestBody(counts engine.SyncCounts, _ int) string {
+	files := counts.Uploads + counts.Downloads + counts.Deletes
 	return tr("ui.notify.sync_digest", map[string]any{
-		"passes":    label,
+		"files":     files,
 		"uploads":   counts.Uploads,
 		"downloads": counts.Downloads,
 		"deletes":   counts.Deletes,

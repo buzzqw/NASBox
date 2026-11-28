@@ -116,8 +116,8 @@
     "it": "Versione client, clicca per cercare aggiornamenti"
   },
   "assurance.activity": {
-    "en": "Last 24h: ↑ {uploads} uploads · ↓ {downloads} downloads · ✕ {deletes} deletions",
-    "it": "Ultime 24h: ↑ {uploads} caricamenti · ↓ {downloads} download · ✕ {deletes} eliminazioni"
+    "en": "Synced: ↑ {uploads} uploads · ↓ {downloads} downloads · ✕ {deletes} deletions",
+    "it": "Sincronizzato: ↑ {uploads} caricamenti · ↓ {downloads} download · ✕ {deletes} eliminazioni"
   },
   "assurance.activity_empty": {
     "en": "No recent activity.",
@@ -4907,9 +4907,37 @@
     "en": "(via bastion)",
     "it": "(via bastione)"
   },
+  "ui.activity.all": {
+    "en": "All",
+    "it": "Tutto"
+  },
+  "ui.activity.count": {
+    "en": "{n} items",
+    "it": "{n} voci"
+  },
+  "ui.activity.empty_files": {
+    "en": "No files transferred recently.",
+    "it": "Nessun file trasferito di recente."
+  },
+  "ui.activity.empty_problems": {
+    "en": "No problems: everything that can be synced is synced.",
+    "it": "Nessun problema: tutto quello che si può sincronizzare è sincronizzato."
+  },
+  "ui.activity.empty_tech": {
+    "en": "No technical events.",
+    "it": "Nessun evento tecnico."
+  },
+  "ui.activity.files": {
+    "en": "Files",
+    "it": "File"
+  },
   "ui.activity.log_note": {
     "en": "What happened, in plain words. Technical details are in client.log.",
     "it": "Cosa è successo, in parole semplici. I dettagli tecnici sono in client.log."
+  },
+  "ui.activity.problems": {
+    "en": "Problems",
+    "it": "Problemi"
   },
   "ui.activity.recent": {
     "en": "Recent",
@@ -4926,6 +4954,14 @@
   "ui.activity.refreshed": {
     "en": "View refreshed",
     "it": "Vista aggiornata"
+  },
+  "ui.activity.search": {
+    "en": "Filter by name or path…",
+    "it": "Filtra per nome o percorso…"
+  },
+  "ui.activity.tech": {
+    "en": "Technical",
+    "it": "Tecnici"
   },
   "ui.activity.transfers_note": {
     "en": "Only sync progress, transfers, downloads and their outcomes.",
@@ -6127,8 +6163,8 @@
     "it": "NASBox: conflitti da rivedere"
   },
   "ui.notify.sync_digest": {
-    "en": "{passes}: ↑ {uploads} uploads · ↓ {downloads} downloads · ✕ {deletes} deletions, {conflicts} conflicts",
-    "it": "{passes}: ↑ {uploads} caricamenti · ↓ {downloads} download · ✕ {deletes} eliminazioni, {conflicts} conflitti"
+    "en": "{files} files synced: ↑ {uploads} uploads · ↓ {downloads} downloads · ✕ {deletes} deletions, {conflicts} conflicts",
+    "it": "{files} file sincronizzati: ↑ {uploads} caricamenti · ↓ {downloads} download · ✕ {deletes} eliminazioni, {conflicts} conflitti"
   },
   "ui.notify.sync_digest_title": {
     "en": "Sync summary",

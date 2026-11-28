@@ -112,17 +112,19 @@ type clientApp struct {
 	detailsBtn     *hintButton
 	logger         *diagnostics.Logger
 	logLines       []string
-	transferLines  []string
-	activityLines  []string
-	logList        *widget.List
+	activityEvents []activityEvent
+	activityRows   []logRow
+	activityFilter activityFilter
+	activityList   *widget.List
+	activityHead   *widget.Label
+	activityBox    *fyne.Container
+	activityEmpty  *widget.Label
+	activityCount  *widget.Label
+	activitySearch *widget.Entry
+	activityRetry  *tipButton
+	activityChips  map[activityFilter]*widget.Button
 	logEntries     []diagnostics.Entry
 	logFiltered    []diagnostics.Entry
-	logRows        []logRow
-	logFilter      *widget.Select
-	logSearch      *widget.Entry
-	logCount       *widget.Label
-	transferList   *widget.List
-	activityList   *widget.List
 	confGroups     []conflicts.Group
 	confList       *widget.List
 	confChoices    []string
@@ -193,9 +195,6 @@ type clientApp struct {
 	waitingTitle        *widget.Label
 	deletesTitle        *widget.Label
 	deletesDetail       *widget.Label
-	waitingList         *widget.List
-	waitingRows         []engine.Issue
-	waitingEmpty        *widget.Label
 	tipTimer            *time.Timer
 	tipGen              int
 	assignDeviceBtn     *tipButton
@@ -230,7 +229,6 @@ type clientApp struct {
 	keepBothBtn *tipButton
 	restoreBtn  *tipButton
 
-	activityTabs *container.AppTabs
 	fileTabs     *container.AppTabs
 	nasTabs      *container.AppTabs
 	settingsTabs *container.AppTabs
@@ -258,7 +256,7 @@ type clientApp struct {
 	tabTransfer      *transferView
 	tabTransferIdle  *widget.Label
 	tabTransferBox   *fyne.Container
-	transferHistory  *widget.List
+	tabTransferPane  fyne.CanvasObject
 	confirmDeleteBtn *tipButton
 	recentBox        *fyne.Container
 	recent           []recentItem
@@ -650,10 +648,18 @@ func (c *clientApp) navigate(id sectionID, tab int) {
 		}
 		return
 	}
+	if id == sectionActivity {
+		// Activity is one panel with a filter: the old tab indexes (0 recent,
+		// 1 transfers, 2 waiting, 3 log) still arrive from banner links and
+		// shortcuts, so they select the matching chip.
+		filters := []activityFilter{activityAll, activityFiles, activityProblems, activityTech}
+		if tab >= 0 && tab < len(filters) && c.activityChips != nil {
+			c.setActivityFilter(filters[tab])
+		}
+		return
+	}
 	var tabs *container.AppTabs
 	switch id {
-	case sectionActivity:
-		tabs = c.activityTabs
 	case sectionFiles:
 		tabs = c.fileTabs
 	case sectionNAS:
@@ -728,64 +734,6 @@ func valueOrDash(value string) string {
 		return "—"
 	}
 	return value
-}
-
-func (c *clientApp) activityView() fyne.CanvasObject {
-	c.activityList = newTextList(
-		func() int { return len(c.activityLines) },
-		func(id int, label *widget.Label) { label.SetText(c.activityLines[id]) },
-	)
-	c.transferList = newTextList(
-		func() int { return len(c.transferLines) },
-		func(id int, label *widget.Label) { label.SetText(c.transferLines[id]) },
-	)
-	c.logList = newRowList(
-		func() int { return len(c.logRows) }, 220, 110,
-		func(id int, row *listRow) {
-			if id >= len(c.logRows) {
-				return
-			}
-			item := c.logRows[id]
-			row.icon.SetResource(item.Icon)
-			row.name.SetText(item.Text)
-			row.meta.SetText(item.When)
-		},
-	)
-	c.logFilter = widget.NewSelect([]string{
-		tr("log.group.main", nil), tr("log.all_filter", nil), tr("log.group.transfers", nil),
-		tr("log.group.errors", nil), tr("log.group.safety", nil),
-		tr("log.group.history", nil),
-	}, func(string) { c.refreshLogView() })
-	c.logFilter.SetSelected(tr("log.group.main", nil))
-	c.logSearch = widget.NewEntry()
-	c.logSearch.SetPlaceHolder(tr("log.search_placeholder", nil))
-	c.logSearch.OnChanged = func(string) { c.refreshLogView() }
-	c.logCount = widget.NewLabel("")
-	c.logReload = newHintButton(tr("log.refresh_btn", nil), theme.ViewRefreshIcon(),
-		tr("log.refresh_tooltip", nil), widget.LowImportance, func() {
-			c.reloadLog()
-			c.appendAction(tr("log.refresh_btn", nil))
-		}, c.setHint)
-	activityPane := container.NewBorder(
-		container.NewVBox(c.sectionTitle("", tr("ui.activity.recent_note", nil))),
-		nil, nil, nil, container.NewVScroll(c.activityList),
-	)
-	transfers := c.buildTransfersPane()
-	logPane := container.NewBorder(
-		container.NewVBox(
-			c.sectionTitle("", tr("ui.activity.log_note", nil)),
-			container.NewBorder(nil, nil, container.NewHBox(minWidth(c.logFilter, 150), c.logReload), c.logCount,
-				minWidth(c.logSearch, 140)),
-		),
-		nil, nil, nil, container.NewVScroll(c.logList),
-	)
-	c.activityTabs = container.NewAppTabs(
-		container.NewTabItem(tr("ui.activity.recent", nil), activityPane),
-		container.NewTabItem(tr("main_window.tab_transfers", nil), transfers),
-		container.NewTabItem(lt("In attesa", "Waiting"), c.buildWaitingPane()),
-		container.NewTabItem(tr("main_window.tab_log", nil), logPane),
-	)
-	return c.activityTabs
 }
 
 func (c *clientApp) filesView() fyne.CanvasObject {
@@ -1168,6 +1116,7 @@ func (c *clientApp) applyStatusUI(level statusLevel, reason string) {
 	if c.headerStatus != nil {
 		c.headerStatus.SetText(plainTitle(title))
 	}
+	c.refreshActivityHead()
 	c.refreshTray()
 	if c.detailsBtn != nil {
 		c.detailsBtn.SetText(action)
@@ -1208,15 +1157,6 @@ func looksOffline(message string) bool {
 	return false
 }
 
-func (c *clientApp) appendLine(line string) {
-	stamp := time.Now().Format("15:04:05") + "  "
-	entry := stamp + line
-	c.logLines = append([]string{entry}, c.logLines...)
-	if len(c.logLines) > 300 {
-		c.logLines = c.logLines[:300]
-	}
-}
-
 func (c *clientApp) prependLine(target *[]string, line string) {
 	entry := time.Now().Format("15:04:05") + "  " + line
 	*target = append([]string{entry}, (*target)...)
@@ -1225,26 +1165,8 @@ func (c *clientApp) prependLine(target *[]string, line string) {
 	}
 }
 
-func (c *clientApp) appendActivity(line string) {
-	fyne.Do(func() {
-		c.prependLine(&c.activityLines, line)
-		if c.activityList != nil {
-			c.activityList.Refresh()
-		}
-	})
-}
-
-func (c *clientApp) appendTransfer(line string) {
-	fyne.Do(func() {
-		c.prependLine(&c.transferLines, line)
-		if c.transferList != nil {
-			c.transferList.Refresh()
-		}
-	})
-}
-
-// appendAction records a user action once in the human-oriented recent list
-// and once in the technical log. Transfer progress has its own list.
+// appendAction records a user action once in the human-oriented timeline and
+// once in the technical log.
 func (c *clientApp) appendAction(line string) {
 	c.appendActivity(line)
 	c.appendLog(line)
@@ -1261,12 +1183,6 @@ func (c *clientApp) appendLog(line string) {
 		}
 		c.prependLine(&c.logLines, line)
 		c.refreshLogView()
-		if c.transferList != nil {
-			c.transferList.Refresh()
-		}
-		if c.activityList != nil {
-			c.activityList.Refresh()
-		}
 		if c.eventLabel != nil {
 			c.eventLabel.SetText(line)
 		}
@@ -1294,47 +1210,12 @@ func (c *clientApp) reloadLog() {
 	})
 }
 
+// refreshLogView applies the search box to the technical entries and redraws
+// the timeline. Technical rows are the only ones filtered here: the other
+// filters pick their rows from the same search text in buildActivityRows.
 func (c *clientApp) refreshLogView() {
-	if c.logList == nil {
-		return
-	}
-	group, query := "", ""
-	if c.logFilter != nil {
-		group = c.logGroup()
-	}
-	if c.logSearch != nil {
-		query = c.logSearch.Text
-	}
-	entries := c.logEntries
-	if c.logFilter != nil && c.logFilter.Selected == tr("log.group.main", nil) {
-		entries = dropNoise(entries)
-	}
-	c.logFiltered = diagnostics.Filter(entries, group, query)
-	c.logRows = buildLogRows(c.logFiltered, time.Now())
-	if c.logCount != nil {
-		c.logCount.SetText(tr("ui.log.count", map[string]any{
-			"shown": formatCount(len(c.logFiltered)), "total": formatCount(len(c.logEntries)),
-		}))
-	}
-	c.logList.Refresh()
-}
-
-// logGroup maps the visible filter label back to a stable internal group name.
-func (c *clientApp) logGroup() string {
-	if c.logFilter == nil {
-		return ""
-	}
-	switch c.logFilter.Selected {
-	case tr("log.group.transfers", nil):
-		return "transfers"
-	case tr("log.group.errors", nil):
-		return "errors"
-	case tr("log.group.safety", nil):
-		return "safety"
-	case tr("log.group.history", nil):
-		return "history"
-	}
-	return ""
+	c.logFiltered = c.logSearchFilter()
+	c.refreshActivity()
 }
 
 func shortHint(text string) string {
@@ -1356,9 +1237,13 @@ func (c *clientApp) consumeEvents() {
 			if reason == "" {
 				reason = tr("assurance.all_synced", nil)
 			}
-			c.appendActivity(reason)
-			c.appendTransfer(reason)
-			c.appendLog(reason)
+			// Only a pass that moved something is an entry on the timeline: a
+			// watcher pass every second would otherwise repeat the same
+			// "0 uploads, 0 downloads" line forever. The status still updates.
+			if event.Counts.Uploads+event.Counts.Downloads+event.Counts.Deletes+event.Counts.Conflicts > 0 {
+				c.appendSync(reason)
+				c.appendLog(reason)
+			}
 			// The status and the heavy refreshes wait for the hold; if another
 			// pass starts meanwhile they never run for this one.
 			c.holdOK(func() {
@@ -1374,7 +1259,6 @@ func (c *clientApp) consumeEvents() {
 			message := tr("status.sync_state_active", map[string]any{
 				"direction": tr("ui.direction.sync", nil),
 			})
-			c.appendTransfer(message)
 			c.appendLog(message)
 		case "busy":
 			c.cancelOK()
@@ -1389,10 +1273,12 @@ func (c *clientApp) consumeEvents() {
 					fmt.Sprintf("I held back %s deletions: I need your decision. Everything else keeps syncing.", formatCount(held)))
 			}
 			c.applyStatus(statusBlocked, message)
-			c.appendAction(message)
+			c.appendProblem(message)
+			c.appendLog(message)
 			fyne.Do(c.refreshHeld)
 		case "notify":
-			c.appendActivity(event.Message)
+			// The digest is only the desktop popup: the same summary is already
+			// one row in the timeline (from the sync event), not a second one.
 			// Several syncs can finish within seconds (realtime watcher, chunked
 			// deletions). Group their desktop notifications into one digest.
 			if c.syncNotify == nil {
@@ -1407,7 +1293,7 @@ func (c *clientApp) consumeEvents() {
 			}
 			friendly := humanError(event.Message)
 			c.applyStatus(level, friendly)
-			c.appendAction(friendly)
+			c.appendProblem(friendly)
 		default:
 			c.appendLog(event.Message)
 		}

@@ -84,14 +84,9 @@ func TestCaptureSoftware(t *testing.T) {
 		"19:41:58  Controllo manifest NAS completato",
 		"19:41:55  Connessione SSH stabilita",
 	}
-	c.activityLines = []string{
-		"19:42:01  Sincronizzazione completata",
-		"19:40:12  Audit completo: 4 file, 0 differenze",
-		"19:38:44  Sincronizzazione richiesta",
-	}
-	c.transferLines = []string{
-		"19:42:01  Sincronizzazione completata: nessun trasferimento",
-		"19:41:58  Controllo cambiamenti remoto completato",
+	c.activityEvents = []activityEvent{
+		{Text: "Sincronizzato: ↓ 2 download", Icon: theme.ViewRefreshIcon(), Kind: activitySyncKind, At: time.Now().Add(-18 * time.Hour)},
+		{Text: "Audit completo: 4 file, 0 differenze", Icon: theme.InfoIcon(), Kind: activityActionKind, At: time.Now().Add(-18 * time.Hour)},
 	}
 	c.browsePath = "Documenti/Progetti"
 	c.browseEntries = []remote.BrowseEntry{
@@ -320,7 +315,7 @@ func TestReportMinSize(t *testing.T) {
 	for name, view := range map[string]sectionID{"status": sectionStatus, "activity": sectionActivity, "files": sectionFiles, "nas": sectionNAS, "settings": sectionSettings} {
 		t.Logf("%-9s min: %v", name, c.views[view].MinSize())
 	}
-	for name, tabs := range map[string]*container.AppTabs{"settings": c.settingsTabs, "files": c.fileTabs, "nas": c.nasTabs, "activity": c.activityTabs} {
+	for name, tabs := range map[string]*container.AppTabs{"settings": c.settingsTabs, "files": c.fileTabs, "nas": c.nasTabs} {
 		for _, item := range tabs.Items {
 			t.Logf("  tab %s/%s min: %v", name, item.Text, item.Content.MinSize())
 		}
@@ -410,10 +405,9 @@ func TestRealStateMinSize(t *testing.T) {
 	for name, view := range map[string]sectionID{"status": sectionStatus, "activity": sectionActivity} {
 		t.Logf("%-9s min: %v", name, c.views[view].MinSize())
 	}
-	for _, item := range c.activityTabs.Items {
-		t.Logf("  activity tab %s min: %v", item.Text, item.Content.MinSize())
-	}
-	t.Logf("recent=%d logRows=%d", len(c.recent), len(c.logRows))
+	c.refreshActivity()
+	t.Logf("  activity rows=%d min: %v", len(c.activityRows), c.views[sectionActivity].MinSize())
+	t.Logf("recent=%d logEntries=%d", len(c.recent), len(c.logEntries))
 }
 
 func TestCaptureSetupWizard(t *testing.T) {

@@ -96,11 +96,16 @@ func TestSyncDigestBodyHasTotalsAndNoUnresolvedPlaceholders(t *testing.T) {
 	i18n.Language = "it"
 	body := syncDigestBody(engine.SyncCounts{Uploads: 2, Downloads: 3, Deletes: 4, Conflicts: 5}, 7)
 	for _, want := range []string{
-		"7 sincronizzazioni", "2 caricamenti", "3 download", "4 eliminazioni", "5 conflitti",
+		"9 file sincronizzati", "2 caricamenti", "3 download", "4 eliminazioni", "5 conflitti",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("digest %q does not contain %q", body, want)
 		}
+	}
+	// The number of passes is an implementation detail and must not be shown:
+	// "5 sincronizzazioni" read as five files to the people who saw it.
+	if strings.Contains(body, "sincronizzazioni") {
+		t.Errorf("digest %q still counts passes", body)
 	}
 	if strings.Contains(body, "{") {
 		t.Errorf("unresolved placeholder in %q", body)

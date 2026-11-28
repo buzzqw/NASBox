@@ -71,39 +71,6 @@ func issueRetryText(issue engine.Issue, now time.Time) string {
 	return lt("riprovo più tardi", "retrying later")
 }
 
-// buildWaitingPane is Activity > Waiting: one row per waiting file.
-func (c *clientApp) buildWaitingPane() fyne.CanvasObject {
-	c.waitingList = newRowList(
-		func() int { return len(c.waitingRows) }, 220, 200,
-		func(id int, row *listRow) {
-			if id >= len(c.waitingRows) {
-				return
-			}
-			item := c.waitingRows[id]
-			row.icon.SetResource(theme.NewWarningThemedResource(theme.WarningIcon()))
-			row.name.SetText(item.Path + "  —  " + humanIssueReason(item))
-			row.meta.SetText(issueRetryText(item, time.Now()))
-		},
-	)
-	retry := plainButton(lt("Riprova ora", "Retry now"), theme.ViewRefreshIcon(),
-		lt("Riprova subito tutti i file in attesa", "Retry every waiting file right away"),
-		widget.HighImportance, func() {
-			c.runner.RetryWaiting()
-			c.appendAction(lt("Nuovo tentativo avviato per i file in attesa", "Retrying the waiting files"))
-		}, c.setHint)
-	c.waitingEmpty = widget.NewLabel(lt("Nessun file in attesa: tutto quello che si può sincronizzare è sincronizzato.",
-		"No waiting files: everything that can be synced is synced."))
-	c.waitingEmpty.Importance = widget.LowImportance
-	c.waitingEmpty.Wrapping = fyne.TextWrapWord
-	header := container.NewVBox(
-		c.sectionTitle("", lt("File che non è stato possibile sincronizzare subito. Non fermano gli altri: li riprovo da solo con un'attesa crescente.",
-			"Files that could not be synced right away. They never stop the others: I retry them myself with a growing delay.")),
-		container.NewHBox(retry),
-		c.waitingEmpty,
-	)
-	return container.NewBorder(header, nil, nil, nil, c.waitingList)
-}
-
 // buildHeldCards creates the two Home cards (waiting files, held deletions).
 // They live in a box whose content is swapped, so hidden cards take no space.
 func (c *clientApp) buildHeldCards() fyne.CanvasObject {
@@ -146,51 +113,41 @@ func (c *clientApp) buildHeldCards() fyne.CanvasObject {
 	return c.heldBox
 }
 
-// refreshHeld updates both cards and the waiting list from the engine.
+// refreshHeld updates both Home cards and the Problems rows from the engine.
 func (c *clientApp) refreshHeld() {
-	if c.heldBox == nil && c.waitingList == nil {
-		return
-	}
 	issues := engine.Issues.Snapshot()
 	held := engine.PendingDeletes.Paths()
-	if c.heldBox != nil {
-		objects := []fyne.CanvasObject{}
-		if len(held) > 0 {
-			c.deletesTitle.SetText(lt(
-				fmt.Sprintf("%s file eliminati da questo PC sono ancora sul NAS", formatCount(len(held))),
-				fmt.Sprintf("%s files deleted from this PC are still on the NAS", formatCount(len(held)))))
-			lines := []string{}
-			for _, folder := range engine.PendingDeletes.Folders(4) {
-				lines = append(lines, fmt.Sprintf("• %s — %s", folder.Folder, lt(formatCount(folder.Count)+" file", formatCount(folder.Count)+" files")))
-			}
-			c.deletesDetail.SetText(strings.Join(lines, "\n"))
-			objects = append(objects, c.deletesCard)
-		}
-		if len(issues) > 0 {
-			c.waitingTitle.SetText(lt(
-				fmt.Sprintf("%s file in attesa di un nuovo tentativo", formatCount(len(issues))),
-				fmt.Sprintf("%s files waiting to be retried", formatCount(len(issues)))))
-			objects = append(objects, c.waitingCard)
-		}
-		if len(c.heldBox.Objects) != len(objects) || !sameObjects(c.heldBox.Objects, objects) {
-			c.heldBox.Objects = objects
-		}
-		c.heldBox.Refresh()
-		if c.homeBox != nil {
-			c.homeBox.Refresh()
-		}
-	}
 	c.markWaitingFiles(issues)
-	c.waitingRows = issues
-	if c.waitingList != nil {
-		c.waitingList.Refresh()
+	// Waiting files are rows of the Problems filter now, not a separate tab:
+	// refresh the timeline so they appear (and disappear) as they change.
+	c.refreshActivity()
+	if c.heldBox == nil {
+		return
 	}
-	if c.waitingEmpty != nil {
-		if len(issues) == 0 {
-			c.waitingEmpty.Show()
-		} else {
-			c.waitingEmpty.Hide()
+	objects := []fyne.CanvasObject{}
+	if len(held) > 0 {
+		c.deletesTitle.SetText(lt(
+			fmt.Sprintf("%s file eliminati da questo PC sono ancora sul NAS", formatCount(len(held))),
+			fmt.Sprintf("%s files deleted from this PC are still on the NAS", formatCount(len(held)))))
+		lines := []string{}
+		for _, folder := range engine.PendingDeletes.Folders(4) {
+			lines = append(lines, fmt.Sprintf("• %s — %s", folder.Folder, lt(formatCount(folder.Count)+" file", formatCount(folder.Count)+" files")))
 		}
+		c.deletesDetail.SetText(strings.Join(lines, "\n"))
+		objects = append(objects, c.deletesCard)
+	}
+	if len(issues) > 0 {
+		c.waitingTitle.SetText(lt(
+			fmt.Sprintf("%s file in attesa di un nuovo tentativo", formatCount(len(issues))),
+			fmt.Sprintf("%s files waiting to be retried", formatCount(len(issues)))))
+		objects = append(objects, c.waitingCard)
+	}
+	if !sameObjects(c.heldBox.Objects, objects) {
+		c.heldBox.Objects = objects
+	}
+	c.heldBox.Refresh()
+	if c.homeBox != nil {
+		c.homeBox.Refresh()
 	}
 	if c.navs != nil {
 		if nav := c.navs[sectionActivity]; nav != nil && len(issues) > 0 {

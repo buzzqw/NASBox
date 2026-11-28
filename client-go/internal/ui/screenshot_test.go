@@ -112,14 +112,9 @@ func TestScreenshots(t *testing.T) {
 		"19:41:58  Controllo manifest NAS completato",
 		"19:41:55  Connessione SSH stabilita",
 	}
-	c.activityLines = []string{
-		"19:42:01  Sincronizzazione completata",
-		"19:40:12  Audit completo: 4 file, 0 differenze",
-		"19:38:44  Sincronizzazione richiesta",
-	}
-	c.transferLines = []string{
-		"19:42:01  Sincronizzazione completata: nessun trasferimento",
-		"19:41:58  Controllo cambiamenti remoto completato",
+	c.activityEvents = []activityEvent{
+		{Text: "Sincronizzato: ↓ 2 download", Icon: theme.ViewRefreshIcon(), Kind: activitySyncKind, At: time.Now().Add(-18 * time.Hour)},
+		{Text: "Audit completo: 4 file, 0 differenze", Icon: theme.InfoIcon(), Kind: activityActionKind, At: time.Now().Add(-18 * time.Hour)},
 	}
 	c.browsePath = "Documenti/Progetti"
 	c.browseEntries = []remote.BrowseEntry{

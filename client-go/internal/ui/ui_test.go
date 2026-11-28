@@ -141,8 +141,8 @@ func TestBannerActionNavigatesToGuidance(t *testing.T) {
 	if c.active != sectionActivity {
 		t.Fatalf("active = %v, want activity", c.active)
 	}
-	if got := c.activityTabs.SelectedIndex(); got != 3 {
-		t.Fatalf("selected activity tab = %d, want log", got)
+	if got := c.activityFilter; got != activityTech {
+		t.Fatalf("selected activity filter = %v, want technical log", got)
 	}
 }
 

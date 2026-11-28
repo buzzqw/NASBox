@@ -4,6 +4,31 @@ Tutte le modifiche rilevanti di NASBox sono documentate in questo file.
 
 ## Unreleased
 
+## 1.28.0 - 2026-11-28
+
+Client 1.28.0, server 3.39.1 (invariato). Nessun cambio di formato su manifest,
+journal e intent: i client 1.27.0 continuano a funzionare.
+
+- **Attività in un solo pannello**: le quattro schede Recenti, Trasferimenti,
+  In attesa e Log mostravano lo stesso flusso di eventi (la stessa riga di
+  riepilogo compariva in tre schede) e solo Trasferimenti riportava i nomi dei
+  file. Ora c'è una sola timeline con i filtri **Tutto**, **File**, **Problemi**
+  e **Tecnici**: le righe mostrano `nome — cartella`, i file in attesa restano
+  in cima con il pulsante "Riprova ora" e la ricerca filtra qualunque filtro.
+  Le vecchie destinazioni (banner, Ctrl+L, "Vedi elenco") selezionano il
+  filtro corrispondente.
+- **Niente più riepiloghi a zero**: un passaggio di sync che non sposta file
+  non produce più la riga "Ultime 24h: ↑ 0 caricamenti · ↓ 0 download…", che
+  durante una raffica appariva ogni 1-2 secondi. Le righe dei passaggi con
+  trasferimenti dicono ora "Sincronizzato:" e riportano i numeri reali di quel
+  passaggio; la dicitura "Ultime 24h" era sbagliata perché i contatori erano
+  quelli del singolo passaggio.
+- **Notifica di riepilogo più chiara**: "{N} file sincronizzati: ↑ … ↓ …"
+  invece di "5 sincronizzazioni: …", dove il 5 era il numero di passaggi
+  interni raggruppati e veniva letto come numero di file.
+- Il pulsante Log nell'anteprima delle cancellazioni apre il filtro Tecnici
+  (prima apriva In attesa).
+
 ## 3.39.1 - 2026-11-27
 
 Server 3.39.1 (client 1.27.0 invariato).

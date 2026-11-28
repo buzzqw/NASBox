@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -12,19 +11,16 @@ import (
 	"nasbox-go/internal/i18n"
 )
 
-// logRow is one line of the Log tab as the user reads it: an icon for the
-// level or the action, a complete sentence and a short time. The raw events
-// ("DOWNLOAD  CLAUDE.md") stay in the files; this is only the presentation.
+// logRow is one line of the Activity timeline as the user reads it: an icon
+// for the level or the action, a complete sentence and a short time. The raw
+// events ("DOWNLOAD  CLAUDE.md") stay in the files; this is only the
+// presentation. Path is kept so a click can open the containing folder.
 type logRow struct {
 	Icon fyne.Resource
 	Text string
 	When string
-}
-
-// noisyActions are diagnostics, not things that happened to the user's
-// files: they are hidden by the default "Main" filter.
-var noisyActions = map[string]bool{
-	"PERF": true, "DOCTOR": true, "VALID": true, "AFTER_CLOSE": true,
+	Path string
+	At   time.Time
 }
 
 // groupableActions are folded when they repeat in the same folder: a bulk
@@ -40,16 +36,6 @@ func lt(it, en string) string {
 	return it
 }
 
-func dropNoise(entries []diagnostics.Entry) []diagnostics.Entry {
-	kept := make([]diagnostics.Entry, 0, len(entries))
-	for _, entry := range entries {
-		if !noisyActions[strings.ToUpper(entry.Action)] {
-			kept = append(kept, entry)
-		}
-	}
-	return kept
-}
-
 // logWhen is "11:31:16" today, "ieri 11:31" yesterday, "25/11 11:31" before.
 func logWhen(at, now time.Time) string {
 	at = at.Local()
@@ -61,6 +47,14 @@ func logWhen(at, now time.Time) string {
 		return lt("ieri ", "yesterday ") + at.Format("15:04")
 	}
 	return at.Format("02/01 15:04")
+}
+
+// readablePath drops the "-" placeholder used for events without a file.
+func readablePath(path string) string {
+	if path == "-" {
+		return ""
+	}
+	return path
 }
 
 func sameDay(a, b time.Time) bool {
@@ -95,6 +89,7 @@ func buildLogRows(entries []diagnostics.Entry, now time.Time) []logRow {
 					Icon: logIcon(entry, ""),
 					Text: groupSentence(action, count, folder),
 					When: when,
+					At:   entry.Timestamp,
 				})
 				index = end
 				continue
@@ -104,6 +99,8 @@ func buildLogRows(entries []diagnostics.Entry, now time.Time) []logRow {
 			Icon: logIcon(entry, ""),
 			Text: humanLogText(entry),
 			When: logWhen(entry.Timestamp, now),
+			Path: readablePath(entry.Path),
+			At:   entry.Timestamp,
 		})
 		index++
 	}
@@ -220,9 +217,4 @@ func humanError(detail string) string {
 		return lt("Errore", "Error")
 	}
 	return lt("Errore: ", "Error: ") + detail
-}
-
-// logCountText is "123 di 3.000 voci".
-func logCountText(shown, total int) string {
-	return fmt.Sprintf("%s / %s", formatCount(shown), formatCount(total))
 }

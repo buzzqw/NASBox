@@ -427,6 +427,7 @@ func (c *clientApp) transferActive() (transfer.Progress, bool) {
 }
 
 func (c *clientApp) updateLastSync() {
+	c.refreshActivityHead()
 	if c.lastSyncLabel == nil {
 		return
 	}
@@ -443,64 +444,40 @@ func (c *clientApp) updateLastSync() {
 }
 
 // ---------------------------------------------------------------------------
-// Activity › Transfers: current transfer + detailed history list.
+// Activity › live transfer card
 // ---------------------------------------------------------------------------
 
-func (c *clientApp) buildTransfersPane() fyne.CanvasObject {
-	c.tabTransfer = newTransferView()
-	c.tabTransferIdle = widget.NewLabel(tr("ui.transfer.idle", nil))
-	c.tabTransferIdle.Importance = widget.LowImportance
-	c.tabTransferBox = container.NewVBox(c.tabTransferIdle)
-	c.transferHistory = newRowList(
-		func() int { return len(c.recent) }, 200, 170,
-		func(id int, row *listRow) {
-			if id >= len(c.recent) {
-				return
-			}
-			item := c.recent[id]
-			name, folder := splitPath(item.Path)
-			row.icon.SetResource(recentIcon(item.Kind))
-			row.name.SetText(name + "  —  " + folder)
-			row.meta.SetText(recentVerb(item.Kind) + " · " + relativeTime(item.At, time.Now()))
-		},
-	)
-	c.transferHistory.OnSelected = func(id widget.ListItemID) {
-		if int(id) < len(c.recent) {
-			c.openContainingFolder(c.recent[id].Path)
-		}
-		c.transferHistory.UnselectAll()
-	}
-	header := container.NewVBox(
-		c.sectionTitle("", tr("ui.activity.transfers_note", nil)),
-		c.surface(c.tabTransferBox, ""),
-	)
-	return container.NewBorder(header, nil, nil, nil, c.transferHistory)
-}
-
-// setTabTransferActive swaps the idle line for the live block. Objects are
-// replaced (not Hide/Show) so the container re-lays out its new content.
+// setTabTransferActive shows the live block at the top of the activity
+// timeline while data is moving, and takes it away when the transfer ends.
+// Objects are replaced (not Hide/Show) so the container re-lays out.
 func (c *clientApp) setTabTransferActive(active bool) {
 	if c.tabTransferBox == nil {
 		return
 	}
-	want := fyne.CanvasObject(c.tabTransferIdle)
-	if active {
-		want = c.tabTransfer.content
+	// Only where files are listed: a live download card on top of the
+	// technical log or of the problems would push the useful rows away.
+	show := active && (c.activityFilter == activityAll || c.activityFilter == activityFiles)
+	var objects []fyne.CanvasObject
+	if show && c.tabTransferPane != nil {
+		objects = []fyne.CanvasObject{c.tabTransferPane}
 	}
-	if len(c.tabTransferBox.Objects) == 1 && c.tabTransferBox.Objects[0] == want {
+	if sameObjects(c.tabTransferBox.Objects, objects) {
 		return
 	}
-	c.tabTransferBox.Objects = []fyne.CanvasObject{want}
+	c.tabTransferBox.Objects = objects
 	c.tabTransferBox.Refresh()
+	// The border container must re-layout: swapping the card in or out changes
+	// the header height, and without this the list kept the old offset.
+	if c.activityBox != nil {
+		c.activityBox.Refresh()
+	}
 }
 
 func (c *clientApp) refreshTransfersPane() {
-	if c.transferHistory != nil {
-		c.transferHistory.Refresh()
-	}
 	if _, active := c.transferActive(); !active {
 		c.setTabTransferActive(false)
 	}
+	c.refreshActivity()
 }
 
 // formatRate turns rsync's "21.8MB/s" into "21.8 MB/s".

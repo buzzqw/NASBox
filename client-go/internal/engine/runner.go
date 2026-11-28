@@ -301,6 +301,12 @@ func (r *Runner) emitCounts(kind, message string, counts SyncCounts) {
 	case r.events <- Event{Kind: kind, Message: message, Counts: counts}:
 	default:
 	}
+	// A pass that moved nothing is not an event worth writing: the realtime
+	// watcher can complete one every second, and thousands of identical
+	// "0 uploads, 0 downloads" lines made the activity log unreadable.
+	if kind == "sync" && counts == (SyncCounts{}) {
+		return
+	}
 	if r.logger != nil {
 		action := strings.ToUpper(kind)
 		switch kind {
@@ -525,7 +531,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		if result.Problems > 0 {
 			summary += ", " + i18n.T("overview.reason_waiting", map[string]any{"count": result.Problems})
 		}
-		r.emit("sync", summary)
+		r.emitCounts("sync", summary, counts)
 		if result.DeletesLeft > 0 && result.Deleted > 0 {
 			// Large deletions run in chunks; keep going without waiting for the
 			// next scheduled pass.
