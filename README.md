@@ -84,14 +84,24 @@ Boot-up*, running the `--start` command above.
 
 ### 2. On each PC
 
-Download the `.deb` package or the `nasbox-go-<version>` binary from the same
-release:
+From the [latest release](../../releases/latest) download either the `.deb`
+package (Debian/Ubuntu) or the standalone `nasbox-go-<version>` binary (any
+Linux distribution, no root needed):
 
 ```bash
-sudo apt install ./nasbox-go_<version>_amd64.deb     # Debian / Ubuntu
-# or, on any distribution and without root:
-client-go/install.sh nasbox-go
+# Option A — Debian / Ubuntu package:
+sudo apt install ./nasbox-go_<version>_amd64.deb
+
+# Option B — standalone binary from the release:
+chmod +x nasbox-go-<version>
+mkdir -p ~/.local/bin
+cp nasbox-go-<version> ~/.local/bin/nasbox-go
+~/.local/bin/nasbox-go gui
 ```
+
+For desktop integration (menu entry, icon, autostart, `nasbox-ghost` launcher),
+run `client-go/install.sh ./nasbox-go-<version>` from a source checkout instead;
+the standalone binary works on its own but does not install those files.
 
 Start **NASBox**. The first-run wizard asks for the NAS address and user, sets up
 the SSH key for you (the password is needed only once) and chooses the local folder.
