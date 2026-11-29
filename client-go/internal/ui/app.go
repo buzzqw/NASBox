@@ -691,6 +691,23 @@ func (c *clientApp) installShortcuts() {
 		item(tr("ui.action.donate", nil), nil, func() { c.openExternal(paypalDonateURL) }),
 	)
 	c.window.SetMainMenu(fyne.NewMainMenu(file, view, help))
+	// Belt and braces: the Fyne driver gives a shortcut to the focused widget
+	// before the canvas, and the menu is the primary path. Registering the same
+	// shortcuts on the canvas too means Ctrl+K/S/P/F/1..5 still work when the
+	// menu path is not available and no text field has the focus.
+	if canvas := c.window.Canvas(); canvas != nil {
+		canvas.AddShortcut(ctrl(fyne.KeyK), func(fyne.Shortcut) { c.showPalette() })
+		canvas.AddShortcut(ctrl(fyne.KeyS), func(fyne.Shortcut) { c.onSync() })
+		canvas.AddShortcut(ctrl(fyne.KeyP), func(fyne.Shortcut) { c.onPause() })
+		canvas.AddShortcut(ctrl(fyne.KeyF), func(fyne.Shortcut) { c.focusSearch() })
+		canvas.AddShortcut(ctrl(fyne.KeyL), func(fyne.Shortcut) { c.navigate(sectionActivity, activityLog) })
+		canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF5}, func(fyne.Shortcut) { c.refreshCurrentSection() })
+		canvas.AddShortcut(ctrl(fyne.Key1), func(fyne.Shortcut) { c.showSection(sectionStatus) })
+		canvas.AddShortcut(ctrl(fyne.Key2), func(fyne.Shortcut) { c.showSection(sectionActivity) })
+		canvas.AddShortcut(ctrl(fyne.Key3), func(fyne.Shortcut) { c.showSection(sectionFiles) })
+		canvas.AddShortcut(ctrl(fyne.Key4), func(fyne.Shortcut) { c.showSection(sectionNAS) })
+		canvas.AddShortcut(ctrl(fyne.Key5), func(fyne.Shortcut) { c.showSection(sectionSettings) })
+	}
 }
 
 func (c *clientApp) refreshCurrentSection() {

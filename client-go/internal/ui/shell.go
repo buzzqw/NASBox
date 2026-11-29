@@ -315,6 +315,8 @@ func (c *clientApp) buildHeader() fyne.CanvasObject {
 	c.pauseBtn = plainButton(labelPause(false), theme.MediaPauseIcon(),
 		tr("status.pause_tooltip", nil), widget.MediumImportance, c.onPause, c.setHint)
 	c.pauseBtn.SetText(labelPause(c.runner != nil && (c.runner.IsPaused() || c.pausedForNow())))
+	paletteButton := newHintButton("", theme.SearchIcon(), tr("ui.palette.open", nil),
+		widget.LowImportance, c.showPalette, c.setHint)
 	folderButton := newHintButton(lt("Apri cartella", "Open folder"), theme.FolderOpenIcon(),
 		lt("Apri la cartella NASBox sul tuo PC", "Open the NASBox folder on your PC"),
 		widget.LowImportance, c.openLocalFolder, c.setHint)
@@ -323,7 +325,7 @@ func (c *clientApp) buildHeader() fyne.CanvasObject {
 	c.cancelBtn = plainButton(tr("ui.action.cancel_short", nil), theme.CancelIcon(),
 		tr("status.cancel_tooltip", nil), widget.LowImportance, c.onCancel, c.setHint)
 	c.cancelBtn.Hide()
-	actions := container.NewHBox(folderButton, c.cancelBtn, c.pauseBtn, syncButton)
+	actions := container.NewHBox(paletteButton, folderButton, c.cancelBtn, c.pauseBtn, syncButton)
 	if c.ghost {
 		// Nothing is synced in the background, so these controls would be dead.
 		syncButton.Hide()

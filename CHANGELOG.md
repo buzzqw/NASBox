@@ -4,6 +4,16 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.30.1 - 2026-11-29
+
+Client 1.30.1, daemon 3.39.5 (unchanged).
+
+- **Ctrl+K is easier to reach.** The palette is now also in the header as a
+  magnifier button, and the same shortcuts are registered on the canvas as a
+  fallback: the main menu remains the primary path (it also works while a text
+  field has the focus), but Ctrl+K, Ctrl+S, Ctrl+P, Ctrl+F, Ctrl+L, F5 and
+  Ctrl+1..5 no longer depend on a single dispatch path.
+
 ## 1.30.0 - 2026-11-29
 
 Client 1.30.0, daemon 3.39.5 (unchanged).
