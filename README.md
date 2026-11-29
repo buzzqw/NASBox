@@ -48,13 +48,19 @@ DS420j (4 cores, 988 MB RAM, rotational ext4, ~98,000 tracked files), sampled
 | Chunk store | 506 objects, 169 MB with 1 MiB chunks |
 | Volume | 76% used (13.5 TB of 17.8 TB) |
 
+**File sync is event-driven, not scheduled.** Local changes are picked up by
+the filesystem watcher with a 2-second debounce, and the NAS change feed wakes
+waiting clients as soon as the manifest revision moves — normally within
+seconds. The 12-hour timer is **only housekeeping** (retention, drift audit and
+chunk maintenance); it has nothing to do with how often files sync.
+
 The expensive work — hashing, chunking and SSH transfers — runs in the **client**
-processes, not in the daemon. The recurring NAS cost is the 12-hour maintenance
-pass: the manifest is rendered once, the drift audit runs at most daily, and
-chunk GC/fsck run only inside the 03:00–07:59 window at `nice=10`. SQLite gets
-`PRAGMA optimize` daily and a throttled `VACUUM` only when free pages exceed
-~8 MB and 20% of the file. Your numbers will depend on hardware and workload:
-`nasbox-server --metrics` and `--status` give a live reading on your NAS.
+processes, not in the daemon. In that housekeeping pass the manifest is rendered
+once, the drift audit runs at most daily, and chunk GC/fsck run only inside the
+03:00–07:59 window at `nice=10`. SQLite gets `PRAGMA optimize` daily and a
+throttled `VACUUM` only when free pages exceed ~8 MB and 20% of the file. Your
+numbers will depend on hardware and workload: `nasbox-server --metrics` and
+`--status` give a live reading on your NAS.
 
 ## Quick start
 
