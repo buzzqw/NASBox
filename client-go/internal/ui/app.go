@@ -330,9 +330,13 @@ type clientApp struct {
 	homeDevicesLabel *widget.Label
 	homeTrashLabel   *widget.Label
 
-	diffEntries []integrity.Difference
-	diffSummary *widget.Label
-	diffList    *widget.List
+	diffEntries   []integrity.Difference
+	diffExplained *widget.Label
+	diffHidden    int
+	diffAt        string
+	ignoredDiffs  map[string]bool
+	diffSummary   *widget.Label
+	diffList      *widget.List
 
 	progressMu       sync.Mutex
 	statusMu         sync.Mutex
@@ -2219,6 +2223,20 @@ func (c *clientApp) uploadLocalFiles(locals []string) {
 			c.browseUploadBtn.Enable()
 		}
 		c.appendLog(tr("browse.upload_failed_title", nil) + ": " + tr("ui.browse.drop_invalid", nil))
+		return
+	}
+	c.uploadBatch(uploads, skipped)
+}
+
+// uploadPairs sends exactly the given local/remote pairs. Used by the
+// difference dialog, where the remote path is known and must not depend on the
+// folder currently shown in the browser.
+func (c *clientApp) uploadPairs(uploads []transfer.LocalUpload) {
+	c.uploadBatch(uploads, 0)
+}
+
+func (c *clientApp) uploadBatch(uploads []transfer.LocalUpload, skipped int) {
+	if len(uploads) == 0 {
 		return
 	}
 	device := "ghost"

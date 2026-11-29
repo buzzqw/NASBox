@@ -62,10 +62,16 @@ func (c *clientApp) needs() []need {
 		})
 	}
 	if count := len(c.diffEntries); count > 0 {
+		text := needText("ui.needs.differences", count)
+		if c.diffAt != "" {
+			text += " · " + tr("ui.needs.report_when", map[string]any{"when": c.diffAt})
+		}
 		rows = append(rows, need{
-			icon: theme.ConfirmIcon(), text: needText("ui.needs.differences", count),
-			action: tr("ui.needs.see", nil),
-			onTap:  func() { c.navigate(sectionFiles, filesTabDifferences) },
+			icon: theme.ConfirmIcon(), text: text,
+			action:       tr("ui.needs.see", nil),
+			onTap:        func() { c.navigate(sectionFiles, filesTabDifferences) },
+			secondary:    tr("ui.needs.rerun", nil),
+			secondaryTap: c.onAudit,
 		})
 	}
 	return rows

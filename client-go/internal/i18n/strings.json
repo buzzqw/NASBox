@@ -6905,5 +6905,137 @@
   "ui.browse.drop_skipped": {
     "it": "{count} elementi ignorati",
     "en": "{count} items skipped"
+  },
+  "ui.differences.explain": {
+    "it": "Il controllo confronta i file di questo PC con il digest registrato sul NAS. Una differenza può essere una modifica locale non ancora caricata, un referto vecchio o un file cambiato direttamente sul NAS. Seleziona una riga per vedere i dettagli e scegliere cosa fare.",
+    "en": "The check compares the files on this PC with the digest recorded on the NAS. A difference can be a local change not uploaded yet, a stale report or a file changed directly on the NAS. Select a row to see the details and choose what to do."
+  },
+  "ui.differences.select_hint": {
+    "it": "Seleziona un file per capire cosa non torna e scegliere cosa fare.",
+    "en": "Select a file to understand what differs and choose what to do."
+  },
+  "ui.differences.kind_content": {
+    "it": "contenuto diverso da quello registrato sul NAS",
+    "en": "content differs from the one recorded on the NAS"
+  },
+  "ui.differences.kind_missing": {
+    "it": "presente sul NAS ma non su questo PC",
+    "en": "on the NAS but not on this PC"
+  },
+  "ui.differences.summary": {
+    "it": "Referto del {when} · {count} file da controllare",
+    "en": "Report from {when} · {count} files to check"
+  },
+  "ui.differences.hidden": {
+    "it": "{count} voci interne ignorate",
+    "en": "{count} internal entries ignored"
+  },
+  "ui.differences.stale": {
+    "it": "referto vecchio, rieseguilo",
+    "en": "stale report, run it again"
+  },
+  "ui.differences.none_real": {
+    "it": "Nessuna differenza reale: il referto del {when} conteneva {count} voci interne (git, aggiornamenti, cestino), che il prossimo audit ignorerà.",
+    "en": "No real difference: the report from {when} contained {count} internal entries (git, updates, trash) that the next audit will ignore."
+  },
+  "ui.differences.detail_title": {
+    "it": "Differenza",
+    "en": "Difference"
+  },
+  "ui.differences.local_state": {
+    "it": "Su questo PC: {size}, {when}",
+    "en": "On this PC: {size}, {when}"
+  },
+  "ui.differences.local_missing": {
+    "it": "Su questo PC il file non c'è o non è leggibile.",
+    "en": "The file is missing or unreadable on this PC."
+  },
+  "ui.differences.nas_reading": {
+    "it": "Sul NAS: lettura in corso...",
+    "en": "On the NAS: reading..."
+  },
+  "ui.differences.nas_unknown": {
+    "it": "Sul NAS: stato non disponibile.",
+    "en": "On the NAS: state unavailable."
+  },
+  "ui.differences.nas_state": {
+    "it": "Sul NAS: {size}, {when}",
+    "en": "On the NAS: {size}, {when}"
+  },
+  "ui.differences.verify": {
+    "it": "Verifica ora",
+    "en": "Verify now"
+  },
+  "ui.differences.verify_hint": {
+    "it": "Ricalcola il digest di questo file e confrontalo con quello attuale del NAS",
+    "en": "Recompute this file's digest and compare it with the current NAS one"
+  },
+  "ui.differences.verifying": {
+    "it": "Verifica in corso...",
+    "en": "Verifying..."
+  },
+  "ui.differences.verify_same": {
+    "it": "Il file coincide con il NAS: il referto era vecchio. La voce è stata ignorata.",
+    "en": "The file matches the NAS: the report was stale. The entry is now ignored."
+  },
+  "ui.differences.verify_diff": {
+    "it": "Il file è ancora diverso dal NAS: scegli se tenere la copia locale o quella del NAS.",
+    "en": "The file still differs from the NAS: choose whether to keep the local or the NAS copy."
+  },
+  "ui.differences.verify_not_on_nas": {
+    "it": "Il NAS non ha più questo file.",
+    "en": "The NAS no longer has this file."
+  },
+  "ui.differences.verify_local_error": {
+    "it": "Non riesco a leggere il file locale: {detail}",
+    "en": "I cannot read the local file: {detail}"
+  },
+  "ui.differences.verify_nas_error": {
+    "it": "Non riesco a chiedere il digest al NAS: {detail}",
+    "en": "I cannot ask the NAS for the digest: {detail}"
+  },
+  "ui.differences.download": {
+    "it": "Scarica dal NAS",
+    "en": "Download from the NAS"
+  },
+  "ui.differences.download_hint": {
+    "it": "Sostituisce la copia su questo PC con quella del NAS",
+    "en": "Replaces the copy on this PC with the NAS one"
+  },
+  "ui.differences.upload": {
+    "it": "Carica sul NAS",
+    "en": "Upload to the NAS"
+  },
+  "ui.differences.upload_hint": {
+    "it": "Sostituisce la copia sul NAS con quella di questo PC",
+    "en": "Replaces the NAS copy with the one on this PC"
+  },
+  "ui.differences.open_hint": {
+    "it": "Mostra il file nella cartella locale",
+    "en": "Show the file in the local folder"
+  },
+  "ui.differences.ignore": {
+    "it": "Ignora",
+    "en": "Ignore"
+  },
+  "ui.differences.ignore_hint": {
+    "it": "Nasconde questa voce fino al prossimo audit",
+    "en": "Hides this entry until the next audit"
+  },
+  "ui.needs.report_when": {
+    "it": "referto del {when}",
+    "en": "report from {when}"
+  },
+  "ui.needs.rerun": {
+    "it": "Riesegui",
+    "en": "Run again"
+  },
+  "ui.differences.kind_content_short": {
+    "it": "contenuto diverso",
+    "en": "content differs"
+  },
+  "ui.differences.kind_missing_short": {
+    "it": "assente qui",
+    "en": "missing here"
   }
 }

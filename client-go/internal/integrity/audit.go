@@ -301,7 +301,9 @@ func IsDue(cfg *config.Config) bool {
 	return nowSeconds-last >= interval
 }
 
-func hashFile(filePath string) (string, error) {
+// HashFile returns the SHA-256 of one file. It is exported for the UI, which
+// lets a single difference be verified without re-running the whole audit.
+func HashFile(filePath string) (string, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return "", err
@@ -469,7 +471,7 @@ func Run(cfg *config.Config, manifest map[string]classify.RemoteState, version s
 			report.Differences = append(report.Differences, Difference{Path: relative, Detail: "missing_local"})
 			continue
 		}
-		digest, err := hashFile(localPath)
+		digest, err := HashFile(localPath)
 		if err != nil {
 			report.Issues = append(report.Issues, Issue{
 				Code: "hash_error", Severity: "warning", Count: "1", Detail: relative + ": " + err.Error(),

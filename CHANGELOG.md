@@ -4,6 +4,22 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.29.1 - 2026-11-29
+
+Client 1.29.1, daemon 3.39.5 (unchanged).
+
+- **The Differences tab now explains itself and lets you act.** The raw audit
+  report used to list codes like `content_mismatch` with no explanation and no
+  action. It now hides internal paths that today's audit excludes (`.git`, the
+  update channels, the trash, the user's own exclude patterns) and counts them
+  separately, shows the report date and warns when it is stale, translates the
+  two codes into a sentence, and opens a detail dialog per file with **Verify
+  now**, **Download from the NAS**, **Upload to the NAS**, **Open folder** and
+  **Ignore**. "Verify now" recomputes the local digest and compares it with the
+  NAS one, so an old report resolves without repeating the whole audit.
+- The "What needs you" row for audit differences now carries the report date
+  and a **Run again** action next to **See**.
+
 ## 1.29.0 - 2026-11-29
 
 Client 1.29.0, daemon 3.39.5 (unchanged).
