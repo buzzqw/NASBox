@@ -5,8 +5,35 @@ import (
 	"testing"
 	"time"
 
+	"fyne.io/fyne/v2"
+
 	"nasbox-go/internal/transfer"
 )
+
+// TestBannerHasStableSizeAcrossStatuses guards against the "balletto": showing
+// the guidance line and the banner button used to grow the card every time a
+// pass started, moving the cards underneath out from under the pointer.
+func TestBannerHasStableSizeAcrossStatuses(t *testing.T) {
+	c := newTestClient(t)
+	c.window.Resize(fyne.NewSize(1180, 800))
+	banner := c.homeBox.Objects[0]
+	sizeOf := func(level statusLevel, reason string) fyne.Size {
+		c.applyStatusUI(level, reason)
+		c.window.Canvas().Capture() // force the canvas to lay out the new content
+		return banner.Size()
+	}
+	ok := sizeOf(statusOK, "Sincronizzato: ↑ 0 caricamenti · ↓ 0 download · × 0 eliminazioni, 0 conflitti")
+	running := sizeOf(statusProgress, "Sto verificando le differenze con il NAS (2s trascorsi)…")
+	if ok != running {
+		t.Fatalf("il banner cambia dimensione tra stati: %v → %v", ok, running)
+	}
+	if again := sizeOf(statusOK, "Sincronizzato: ↑ 0 caricamenti · ↓ 0 download · × 0 eliminazioni, 0 conflitti"); again != ok {
+		t.Fatalf("il banner non torna alla dimensione iniziale: %v → %v", ok, again)
+	}
+	if !c.bannerNext.Visible() {
+		t.Fatal("la riga dei suggerimenti va riservata anche a sincronizzazione completata")
+	}
+}
 
 func TestOKIsHeldAndCancelledWhenAnotherPassStarts(t *testing.T) {
 	c := newTestClient(t)

@@ -251,20 +251,28 @@ func TestCaptureSoftware(t *testing.T) {
 	c.refreshLogView()
 	c.navigate(sectionActivity, 3)
 	save("02d-log")
-	c.showTip("Differenze trovate dall'ultimo controllo di integrità. Clic per aprire le impostazioni di integrità.", fyne.NewPos(700, 300))
+	c.showTip(tr("ui.tip.audit", nil), fyne.NewPos(700, 300))
 	save("02e-tooltip")
 	c.hideTip()
 	c.navigate(sectionStatus, 0)
 	c.applyStatusUI(statusOK, "Tutto sincronizzato. Nessuna modifica in sospeso.")
 	c.progress = transfer.Progress{Finished: true}
 	c.setTransferCardVisible(false)
+	// Seed the last audit so the Differences tab shows real rows in the capture.
+	auditDir := filepath.Join(os.Getenv("XDG_STATE_HOME"), "sync-daemon")
+	_ = os.MkdirAll(auditDir, 0o700)
+	_ = os.WriteFile(filepath.Join(auditDir, "integrity-audit.json"), []byte(fmt.Sprintf(
+		`{"reports":[{"status":"differences","finished_at":%d,"files_checked":4210,`+
+			`"differences":[{"path":"Documenti/Contratti/bozza.docx","detail":"content_mismatch"},`+
+			`{"path":"Foto/2026/mare/IMG_2044.jpg","detail":"missing_local"}]}]}`, now.Unix())), 0o600)
+	c.refreshDifferences()
 	shots := []struct {
 		name    string
 		section sectionID
 		tab     int
 	}{
 		{"02-activity", sectionActivity, 0}, {"02b-transfers", sectionActivity, 1}, {"03-files", sectionFiles, 0},
-		{"04-conflicts", sectionFiles, 1}, {"05-history", sectionFiles, 2},
+		{"04-conflicts", sectionFiles, 1}, {"05-history", sectionFiles, 2}, {"05b-differences", sectionFiles, 3},
 		{"06-nas", sectionNAS, 0}, {"07-devices", sectionNAS, 1}, {"07b-storage", sectionNAS, 2},
 		{"08c-security", sectionSettings, 1}, {"08d-integrity", sectionSettings, 2},
 		{"08-settings", sectionSettings, 0}, {"08b-folders", sectionSettings, 3}, {"09-advanced", sectionSettings, 4},

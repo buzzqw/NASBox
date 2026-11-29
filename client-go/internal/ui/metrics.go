@@ -137,6 +137,9 @@ func (c *clientApp) updateMetricsUI(values map[string]string) {
 		c.homeDiskLabel.SetText(diskText)
 		c.homeNASLabel.SetText(c.homeNASText())
 	}
+	if c.homeHealthLabel != nil {
+		c.homeHealthLabel.SetText(homeHealthText(sample))
+	}
 	if c.loadValue != nil {
 		c.loadValue.SetText(tr("metrics.load_5_15", map[string]any{
 			"m5": fmt.Sprintf("%.2f", sample.Load5), "m15": fmt.Sprintf("%.2f", sample.Load15),
@@ -317,6 +320,36 @@ func (c *clientApp) setServerVersion(version string) {
 	if c.nasLabel != nil {
 		c.nasLabel.SetText(c.nasSummaryText())
 	}
+}
+
+// homeHealthText is the compact status line of the home NAS card. It uses the
+// sample already collected for the NAS page: showing it on the home screen
+// costs no additional request and no extra load on the NAS.
+func homeHealthText(sample metrics.Sample) string {
+	cpu := tr("metrics.first_sample", nil)
+	if sample.CPUUsagePercent != nil {
+		cpu = fmt.Sprintf("%.0f%%", *sample.CPUUsagePercent)
+	}
+	ram := tr("metrics.not_available", nil)
+	if sample.MemTotalBytes > 0 {
+		used := sample.MemTotalBytes - sample.MemAvailableBytes
+		if used < 0 {
+			used = 0
+		}
+		ram = fmt.Sprintf("%s / %s (%.0f%%)", humanBytes(used), humanBytes(sample.MemTotalBytes),
+			float64(used)*100/float64(sample.MemTotalBytes))
+	}
+	parts := []string{fmt.Sprintf("CPU %s", cpu), fmt.Sprintf("RAM %s", ram)}
+	if sample.UptimeSeconds > 0 {
+		parts = append(parts, fmt.Sprintf("up %dd %02dh", sample.UptimeSeconds/86400,
+			(sample.UptimeSeconds%86400)/3600))
+	}
+	if warnings := metrics.HealthWarnings(sample); len(warnings) > 0 {
+		parts = append(parts, tr("metrics.health_warning", map[string]any{"areas": strings.Join(warnings, ", ")}))
+	} else {
+		parts = append(parts, tr("metrics.health_ok", nil))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // homeNASText is "192.168.1.119 · server 3.27.1" (the version only if known).

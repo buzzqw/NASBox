@@ -264,8 +264,13 @@ type clientApp struct {
 	homeNASLabel     *widget.Label
 	homeDiskLabel    *widget.Label
 	homeDiskBar      *widget.ProgressBar
+	homeHealthLabel  *widget.Label
 	homeDevicesLabel *widget.Label
 	homeTrashLabel   *widget.Label
+
+	diffEntries []integrity.Difference
+	diffSummary *widget.Label
+	diffList    *widget.List
 
 	progressMu       sync.Mutex
 	statusMu         sync.Mutex
@@ -741,6 +746,7 @@ func (c *clientApp) filesView() fyne.CanvasObject {
 		container.NewTabItem(tr("main_window.tab_browse", nil), c.buildBrowsePane()),
 		container.NewTabItem(tr("main_window.tab_conflicts", nil), c.buildConflictPane()),
 		container.NewTabItem(tr("main_window.tab_history", nil), c.buildHistoryPane()),
+		container.NewTabItem(tr("main_window.tab_differences", nil), c.buildDifferencesPane()),
 	)
 	return c.fileTabs
 }
@@ -1103,14 +1109,15 @@ func (c *clientApp) applyStatusUI(level statusLevel, reason string) {
 	}
 	c.bannerTitle.SetText(plainTitle(title))
 	c.bannerReason.SetText(reason)
-	c.bannerNext.SetText(fmt.Sprintf("%s: %s", tr("assurance.guidance_title", nil), next))
-	// When everything is fine there is nothing to do: the "what to do now"
-	// line only repeated the title, so it is shown just when action is needed.
+	// When everything is fine there is nothing to do and the "what to do now"
+	// line only repeated the title. Keep an invisible line instead of hiding
+	// the label: the hero keeps the same height across status changes.
 	if level == statusOK {
-		c.bannerNext.Hide()
+		c.bannerNext.SetText("\u00a0")
 	} else {
-		c.bannerNext.Show()
+		c.bannerNext.SetText(fmt.Sprintf("%s: %s", tr("assurance.guidance_title", nil), next))
 	}
+	c.bannerNext.Show()
 	c.bannerGo = goFn
 	if c.headerStatus != nil {
 		c.headerStatus.SetText(plainTitle(title))
@@ -1324,6 +1331,7 @@ func (c *clientApp) refreshStats() {
 		if c.statAudit != nil {
 			c.statAudit.SetText(audit)
 		}
+		c.refreshDifferences()
 	})
 }
 

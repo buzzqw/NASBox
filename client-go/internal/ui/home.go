@@ -19,6 +19,14 @@ import (
 
 func itoa(value int) string { return strconv.Itoa(value) }
 
+// The hero keeps its geometry across status changes. Without a reserved width
+// for the action button the text column grew when the button was hidden, the
+// reason wrapped differently and the whole card jumped while syncing.
+const (
+	bannerActionWidth = 140
+	bannerMinHeight   = 116
+)
+
 // plainTitle drops the leading emoji some status strings carry: the hero and
 // the sidebar already show a coloured icon.
 func plainTitle(text string) string {
@@ -49,7 +57,7 @@ func (c *clientApp) statusView() fyne.CanvasObject {
 	numberUndo, undoTile := c.kpiTile(theme.ContentUndoIcon(), tr("ui.stat.undo", nil), tr("ui.tip.undo", nil),
 		func() { c.navigate(sectionFiles, 2) })
 	numberAudit, auditTile := c.kpiTile(theme.ConfirmIcon(), tr("overview.stat_audit", nil), tr("ui.tip.audit", nil),
-		func() { c.navigate(sectionSettings, 2) })
+		func() { c.navigate(sectionFiles, 3) })
 	c.statTracked, c.statConflicts, c.statUndo, c.statAudit = numberTracked, numberConflicts, numberUndo, numberAudit
 	stats := container.NewGridWithColumns(4, trackedTile, conflictsTile, undoTile, auditTile)
 
@@ -105,11 +113,17 @@ func (c *clientApp) buildBanner() fyne.CanvasObject {
 		container.NewGridWrap(fyne.NewSize(56, 56), c.heroCircle),
 		container.NewCenter(container.NewGridWrap(fyne.NewSize(30, 30), c.heroIcon)),
 	)
-	text := container.NewVBox(c.bannerTitle, c.bannerReason, c.bannerNext)
-	action := container.NewVBox(layout.NewSpacer(), c.detailsBtn, c.pauseBtnStatus, layout.NewSpacer())
+	// Spacers centre the text vertically without shrinking it to its minimum
+	// width (a plain Center gives a wrapping label a one-word-wide column).
+	text := container.NewVBox(layout.NewSpacer(),
+		container.NewVBox(c.bannerTitle, c.bannerReason, c.bannerNext),
+		layout.NewSpacer())
+	// Reserve the button slot even when the button is hidden: otherwise the
+	// text column widens and rewraps, changing the card height on every pass.
+	action := minWidth(container.NewVBox(layout.NewSpacer(), c.detailsBtn, c.pauseBtnStatus, layout.NewSpacer()), bannerActionWidth)
 	body := container.NewBorder(nil, nil,
 		container.NewPadded(container.NewCenter(hero)), container.NewPadded(action), text)
-	return container.NewStack(c.bannerBG, container.NewPadded(body))
+	return minHeight(container.NewStack(c.bannerBG, container.NewPadded(body)), bannerMinHeight)
 }
 
 // heroStyle maps a status level to its icon and semantic colour.
@@ -202,6 +216,11 @@ func (c *clientApp) buildNASCard() fyne.CanvasObject {
 	c.homeDiskLabel.Wrapping = fyne.TextWrapWord
 	c.homeDiskBar = widget.NewProgressBar()
 	c.homeDiskBar.TextFormatter = func() string { return "" }
+	// Reuses the metrics the NAS page already polls (every 30 s while the
+	// window is visible): no extra SSH call, no extra load on the NAS.
+	c.homeHealthLabel = widget.NewLabel(tr("status.diagnostics_loading", nil))
+	c.homeHealthLabel.Importance = widget.LowImportance
+	c.homeHealthLabel.Wrapping = fyne.TextWrapWord
 	c.homeDevicesLabel = widget.NewLabel("")
 	c.homeDevicesLabel.Importance = widget.LowImportance
 	c.homeDevicesLabel.Wrapping = fyne.TextWrapWord
@@ -220,6 +239,7 @@ func (c *clientApp) buildNASCard() fyne.CanvasObject {
 		c.homeNASLabel,
 		c.homeDiskBar,
 		c.homeDiskLabel,
+		c.homeHealthLabel,
 		c.homeDevicesLabel,
 		c.homeTrashLabel,
 	), "")

@@ -2083,6 +2083,10 @@
     "en": "Detected conflicts: choose which version to keep.",
     "it": "Conflitti rilevati: scegli quale versione mantenere."
   },
+  "main_window.tab_differences": {
+    "en": "Differences",
+    "it": "Differenze"
+  },
   "main_window.tab_history": {
     "en": "History / Trash",
     "it": "Storico / Cestino"
@@ -5146,6 +5150,10 @@
     "en": "Selected ID: {id}",
     "it": "ID selezionato: {id}"
   },
+  "ui.differences.note": {
+    "en": "Files that differed from the NAS manifest in the last full audit.",
+    "it": "File che differivano dal manifest del NAS nell'ultimo audit completo."
+  },
   "ui.footer.hint": {
     "en": "Hover a control for details",
     "it": "Passa il mouse per i dettagli"
@@ -6667,8 +6675,8 @@
     "it": "Eliminazioni delle ultime 24 ore ancora ripristinabili. Clic per vederle."
   },
   "ui.tip.audit": {
-    "en": "Differences found by the last integrity check. Click to open the integrity settings.",
-    "it": "Differenze trovate dall'ultimo controllo di integrità. Clic per aprire le impostazioni di integrità."
+    "en": "Differences found by the last integrity check. Click to see the list.",
+    "it": "Differenze trovate dall'ultimo controllo di integrità. Clic per vedere l'elenco."
   },
   "ui.tip.nav_status": {
     "en": "Sync status and what is happening now (Ctrl+1)",

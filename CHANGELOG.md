@@ -4,6 +4,23 @@ Tutte le modifiche rilevanti di NASBox sono documentate in questo file.
 
 ## Unreleased
 
+## 1.28.3 - 2026-11-29
+
+Client 1.28.3, server 3.39.1 (invariato).
+
+- **Banner a dimensione fissa**: passando da "Tutto sincronizzato" a "Controllo
+  in corso" la scheda non cambia più altezza (né larghezza). Lo spazio per la
+  riga dei suggerimenti e per il pulsante resta riservato in ogni stato, quindi
+  le schede sottostanti non si spostano più sotto il cursore.
+- **Stato del NAS in prima pagina**: la scheda "Il tuo NAS" mostra ora CPU, RAM,
+  uptime e giudizio sul carico oltre a spazio disco e dispositivi. I dati
+  arrivano dal poll metriche già attivo (30 s a finestra aperta): nessuna
+  richiesta SSH aggiuntiva e nessun carico extra sul NAS.
+- **"Differenze trovate" apre l'elenco**: il riquadro in Stato porta ora alla
+  nuova scheda **Differenze** in File, con i percorsi e i motivi dell'ultimo
+  audit completo e il pulsante per avviarne uno nuovo, invece delle
+  impostazioni di integrità.
+
 ## 1.28.2 - 2026-11-28
 
 Client 1.28.2, server 3.39.1 (invariato).

@@ -408,6 +408,43 @@ func maxWidth(object fyne.CanvasObject, width float32) fyne.CanvasObject {
 	return constrained
 }
 
+// heightWidget constrains a child's minimum height while keeping it in Fyne's
+// widget renderer tree (a bare CanvasObject wrapper is laid out but not drawn).
+// The status banner uses it to keep the same frame in every state: showing or
+// hiding a line of text must not resize the card under the user's cursor.
+type heightWidget struct {
+	widget.BaseWidget
+	content fyne.CanvasObject
+	height  float32
+}
+
+type heightRenderer struct{ *heightWidget }
+
+func (w *heightWidget) CreateRenderer() fyne.WidgetRenderer { return &heightRenderer{heightWidget: w} }
+
+func (w *heightWidget) MinSize() fyne.Size {
+	size := w.content.MinSize()
+	if size.Height < w.height {
+		size.Height = w.height
+	}
+	return size
+}
+
+func (r *heightRenderer) Layout(size fyne.Size) {
+	r.content.Resize(size)
+	r.content.Move(fyne.NewPos(0, 0))
+}
+func (r *heightRenderer) MinSize() fyne.Size           { return r.heightWidget.MinSize() }
+func (r *heightRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.content} }
+func (r *heightRenderer) Refresh()                     { r.content.Refresh() }
+func (r *heightRenderer) Destroy()                     {}
+
+func minHeight(object fyne.CanvasObject, height float32) fyne.CanvasObject {
+	constrained := &heightWidget{content: object, height: height}
+	constrained.ExtendBaseWidget(constrained)
+	return constrained
+}
+
 // note is a wrapping secondary label. Long notes must never blow up the
 // minimum window width at 900px.
 func (c *clientApp) note(text string) *widget.Label {
