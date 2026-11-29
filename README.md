@@ -31,6 +31,31 @@ Transfers use the **chunks** backend by default: network deduplication, zlib
 compression when it helps, resumable checkpoints and bandwidth limits. The
 `rsync` backend is still available if you prefer it.
 
+## Load on the NAS
+
+NASBox is deliberately small on the NAS. Reference readings from a Synology
+DS420j (4 cores, 988 MB RAM, rotational ext4, ~98,000 tracked files), sampled
+2026-11-29:
+
+| Metric | Reading |
+|---|---|
+| Daemon resident memory | ~11 MB RSS — the ~1.27 GB VSZ is Go's reserved address space, not RAM |
+| Daemon CPU | ~0.0% at rest; ~1.4% average since boot, iowait ~1.1% |
+| Threads | 9 for the daemon, 5–6 for each change-feed helper |
+| Change-feed helpers | ~8 MB each, only while a client is waiting |
+| Load average | 0.39 / 0.22 / 0.17 on 4 cores |
+| RAM | 988 MB total, ~308 MB available |
+| Chunk store | 506 objects, 169 MB with 1 MiB chunks |
+| Volume | 76% used (13.5 TB of 17.8 TB) |
+
+The expensive work — hashing, chunking and SSH transfers — runs in the **client**
+processes, not in the daemon. The recurring NAS cost is the 12-hour maintenance
+pass: the manifest is rendered once, the drift audit runs at most daily, and
+chunk GC/fsck run only inside the 03:00–07:59 window at `nice=10`. SQLite gets
+`PRAGMA optimize` daily and a throttled `VACUUM` only when free pages exceed
+~8 MB and 20% of the file. Your numbers will depend on hardware and workload:
+`nasbox-server --metrics` and `--status` give a live reading on your NAS.
+
 ## Quick start
 
 ### 1. On the NAS
