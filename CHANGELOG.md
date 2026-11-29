@@ -4,6 +4,17 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.28.8 - 2026-11-29
+
+Client 1.28.8, daemon 3.39.4 (unchanged).
+
+- **Mirror without watcher storms**: the local mirror no longer uses rsync's
+  `--delay-updates`, which created hidden temporary files inside the watched
+  NASBox folder. Each temp create/rename restarted a sync pass; now files are
+  written once with their final names (interrupted copies still use the
+  excluded `.sync-partial` directory) and the 2-second debounce can coalesce
+  the events into one pass.
+
 ## 1.28.7 - 2026-11-29
 
 Client 1.28.7, daemon 3.39.4 (unchanged).

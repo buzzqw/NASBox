@@ -184,9 +184,14 @@ func ValidateMirror(cfg *config.Config, source, dest string) error {
 // RsyncCommand builds the one-way local copy used by every mirror pass.
 // The trailing slashes make rsync copy the contents of source into dest.
 func RsyncCommand(cfg *config.Config, source, destination string) []string {
+	// No --delay-updates: with it rsync creates hidden temporary files in the
+	// destination itself, and the destination is inside the watched NASBox
+	// folder. Every temp create/rename woke the watcher and started another
+	// sync pass, keeping the client busy for minutes after each mirror pass.
+	// Interrupted copies still land in the excluded .sync-partial directory.
 	args := []string{
 		"-a", "--delete-after", "--partial",
-		"--partial-dir=.sync-partial", "--delay-updates", "--no-links",
+		"--partial-dir=.sync-partial", "--no-links",
 	}
 	for _, pattern := range configuredExcludes(cfg) {
 		args = append(args, "--exclude", pattern)

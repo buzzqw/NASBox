@@ -170,7 +170,7 @@ func TestRsyncCommandIsLocalAndProtectsInternals(t *testing.T) {
 
 	wantPrefix := []string{
 		"-a", "--delete-after", "--partial",
-		"--partial-dir=.sync-partial", "--delay-updates", "--no-links",
+		"--partial-dir=.sync-partial", "--no-links",
 	}
 	if len(args) < len(wantPrefix) {
 		t.Fatalf("command too short: %q", args)
@@ -178,6 +178,13 @@ func TestRsyncCommandIsLocalAndProtectsInternals(t *testing.T) {
 	for i, want := range wantPrefix {
 		if args[i] != want {
 			t.Fatalf("args[%d] = %q, want %q (full: %q)", i, args[i], want, args)
+		}
+	}
+	for _, forbidden := range []string{"--delay-updates"} {
+		for _, arg := range args {
+			if arg == forbidden {
+				t.Fatalf("rsync non deve usare %s dentro la cartella sorvegliata: %q", forbidden, args)
+			}
 		}
 	}
 	for _, want := range []string{
