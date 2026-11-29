@@ -187,6 +187,7 @@ func cmdRunOnce(ctx *Context) error {
 		}
 	}
 	ctx.maintainStateFiles()
+	ctx.maintainDatabases()
 	ctx.maintainChunks()
 	ctx.backupState()
 	// The drift audit walks the whole share and Lstats ~98k manifest rows:

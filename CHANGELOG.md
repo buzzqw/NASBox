@@ -4,6 +4,18 @@ Tutte le modifiche rilevanti di NASBox sono documentate in questo file.
 
 ## Unreleased
 
+## 1.28.5 / 3.39.4 - 2026-11-29
+
+Client 1.28.5, demone 3.39.4.
+
+- **Manutenzione automatica dei DB SQLite**: `PRAGMA optimize` una volta al
+  giorno e `VACUUM` solo quando il `freelist` supera ~8 MB e il 20% del file,
+  al massimo ogni 30 giorni. Sul demone il `VACUUM` gira solo nella finestra
+  notturna di scrub e con `nice=10`; sui client scatter all'apertura del
+  client, con due stamp file che rendono il controllo economico.
+- Le pagine libere dei DB vengono comunque riusate da SQLite: il `VACUUM`
+  serve solo a restituire spazio al filesystem, non a evitare crescita.
+
 ## 3.39.3 - 2026-11-29
 
 Demone 3.39.3, client 1.28.4 (invariato).

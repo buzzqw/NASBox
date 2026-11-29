@@ -36,17 +36,24 @@ type Store struct {
 	db *sql.DB
 }
 
-// Open opens (and schema-initialises) the local state database.
-func Open(cfg *config.Config) (*Store, error) {
+func stateDirectory() (string, error) {
 	base := os.Getenv("XDG_STATE_HOME")
 	if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		base = filepath.Join(home, ".local", "state")
 	}
-	dir := filepath.Join(base, "sync-daemon")
+	return filepath.Join(base, "sync-daemon"), nil
+}
+
+// Open opens (and schema-initialises) the local state database.
+func Open(cfg *config.Config) (*Store, error) {
+	dir, err := stateDirectory()
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -66,10 +73,55 @@ func Open(cfg *config.Config) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("initialize SQLite state: %w", err)
 	}
+	store.Maintain()
 	return store, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// Maintain refreshes the query planner once a day and reclaims free pages
+// only when they are worth a rewrite and at most once every 30 days. The
+// stamps make it cheap enough to call from Open, which every CLI verb uses.
+// A failure must not prevent the client from starting: state is still usable.
+func (s *Store) Maintain() {
+	dir, err := stateDirectory()
+	if err != nil {
+		return
+	}
+	stampOld := func(name string, age time.Duration) bool {
+		info, err := os.Stat(filepath.Join(dir, name))
+		return err != nil || time.Since(info.ModTime()) >= age
+	}
+	touch := func(name string) {
+		_ = os.WriteFile(filepath.Join(dir, name), []byte(time.Now().Format(time.RFC3339)), 0o600)
+	}
+	if stampOld("db-optimize.stamp", 24*time.Hour) {
+		if _, err := s.db.Exec(`PRAGMA optimize`); err == nil {
+			touch("db-optimize.stamp")
+		}
+	}
+	if !stampOld("db-vacuum.stamp", 30*24*time.Hour) {
+		return
+	}
+	var pages, pageSize, free int64
+	if err := s.db.QueryRow(`PRAGMA page_count`).Scan(&pages); err != nil || pages == 0 {
+		return
+	}
+	if err := s.db.QueryRow(`PRAGMA page_size`).Scan(&pageSize); err != nil {
+		return
+	}
+	if err := s.db.QueryRow(`PRAGMA freelist_count`).Scan(&free); err != nil {
+		return
+	}
+	// Below ~8 MB (or 20% of the file) SQLite reuses the pages by itself:
+	// rewriting an 80 MB database on a user's PC is not worth it.
+	if free < 2048 || free*100/pages < 20 {
+		return
+	}
+	if _, err := s.db.Exec(`VACUUM`); err == nil {
+		touch("db-vacuum.stamp")
+	}
+}
 
 type columnMigration struct {
 	name       string

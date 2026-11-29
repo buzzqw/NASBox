@@ -1108,6 +1108,32 @@ func (c *Context) lookupManifest(path string) (string, bool, error) {
 	return row, found, err
 }
 
+// optimize refreshes the query planner statistics. SQLite does this lazily,
+// but a scheduled call keeps delta/manifest queries stable on a 98k-row index.
+func (i *metadataIndex) optimize() error {
+	_, err := i.db.Exec(`PRAGMA optimize`)
+	return err
+}
+
+// vacuum rebuilds the index file, returning free pages to the filesystem.
+// Callers gate it by time window, free-page threshold and a stamp.
+func (i *metadataIndex) vacuum() error {
+	_, err := i.db.Exec(`VACUUM`)
+	return err
+}
+
+// freelistStats reports the reclaimable space of the index file.
+func (i *metadataIndex) freelistStats() (pages, pageSize, free int64, err error) {
+	if err = i.db.QueryRow(`PRAGMA page_count`).Scan(&pages); err != nil {
+		return
+	}
+	if err = i.db.QueryRow(`PRAGMA page_size`).Scan(&pageSize); err != nil {
+		return
+	}
+	err = i.db.QueryRow(`PRAGMA freelist_count`).Scan(&free)
+	return
+}
+
 // liveDigests reads the reachable chunk digests straight from the index.
 // Rendering the whole manifest (~98k tab-separated strings) only to discard
 // everything but column 2 was the largest allocation of a chunk-GC pass.

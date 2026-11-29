@@ -118,6 +118,19 @@ func TestFileStatesParallelHashing(t *testing.T) {
 	}
 }
 
+func TestDatabaseMaintenanceStamp(t *testing.T) {
+	ctx, _ := newWebTestContext(t, "")
+	ctx.Config["CHUNK_SCRUB_WINDOW_HOURS"] = "0"
+	ctx.maintainDatabases()
+	stamp := filepath.Join(ctx.paths().Dir, "db-optimize.stamp")
+	if _, err := os.Stat(stamp); err != nil {
+		t.Fatalf("la manutenzione deve aggiornare le statistiche una volta al giorno: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ctx.paths().Dir, "db-vacuum.stamp")); err == nil {
+		t.Fatal("un DB appena creato non deve essere vacuumizzato")
+	}
+}
+
 func TestLogRetentionPrunesOldRotatedLogs(t *testing.T) {
 	ctx, _ := newWebTestContext(t, "")
 	ctx.Config["LOG_RETENTION_DAYS"] = "7"
