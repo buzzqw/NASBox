@@ -19,7 +19,8 @@ migrate=false
 if [[ "${1:-}" == "--uninstall" ]]; then
     "$BIN_DIR/nasbox-go" integrate --remove >/dev/null 2>&1 || true
     pkill -xf "$BIN_DIR/nasbox-go gui" 2>/dev/null || true
-    rm -f "$BIN_DIR/nasbox-go" "$BIN_DIR/nasbox-go.bak" "$APP_DIR/nasbox-go.desktop" \
+    rm -f "$BIN_DIR/nasbox-go" "$BIN_DIR/nasbox-go.bak" "$BIN_DIR/nasbox-ghost" \
+          "$APP_DIR/nasbox-go.desktop" "$APP_DIR/nasbox-ghost.desktop" \
           "$AUTOSTART_DIR/nasbox-go.desktop" "$ICON_DIR/nasbox-go.svg"
     echo "NASBox Go rimosso (configurazione e stato in ~/.config/sync-daemon e ~/.local/state/sync-daemon conservati)."
     exit 0
@@ -45,10 +46,16 @@ if $migrate; then
 fi
 
 mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR" "$AUTOSTART_DIR"
+# Il client Python non e' piu' nel repo: la sua voce di menu resta solo sui PC
+# migrati e aprirebbe un binario inesistente.
+rm -f "$APP_DIR/sync-daemon-client.desktop"
 install -m 0755 "$SOURCE" "$BIN_DIR/nasbox-go.new"
 mv -f "$BIN_DIR/nasbox-go.new" "$BIN_DIR/nasbox-go"
 if [[ -f "$HERE/packaging/nasbox-go.svg" ]]; then
     install -m 0644 "$HERE/packaging/nasbox-go.svg" "$ICON_DIR/nasbox-go.svg"
+fi
+if [[ -f "$HERE/packaging/nasbox-ghost" ]]; then
+    install -m 0755 "$HERE/packaging/nasbox-ghost" "$BIN_DIR/nasbox-ghost"
 fi
 desktop() {
     cat <<DESKTOP
@@ -56,7 +63,7 @@ desktop() {
 Type=Application
 Name=NASBox
 GenericName=Sincronizzazione file con il NAS
-Comment=Il tuo cloud, sul tuo NAS
+Comment=Il tuo cloud, sul tuo NAS (client Go)
 Exec=$BIN_DIR/nasbox-go gui
 Icon=nasbox-go
 Terminal=false
@@ -64,10 +71,25 @@ Categories=Network;FileTransfer;Utility;
 StartupNotify=false
 DESKTOP
 }
+ghost_desktop() {
+    cat <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=NASBox GHOST
+GenericName=Consultazione del NAS
+Comment=Il tuo cloud, sul tuo NAS — sola consultazione, nessun sync automatico
+Exec=$BIN_DIR/nasbox-ghost
+Icon=nasbox-go
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+StartupNotify=false
+DESKTOP
+}
 desktop > "$APP_DIR/nasbox-go.desktop"
+ghost_desktop > "$APP_DIR/nasbox-ghost.desktop"
 { desktop; echo "X-GNOME-Autostart-enabled=true"; } > "$AUTOSTART_DIR/nasbox-go.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
 
 echo "NASBox $("$BIN_DIR/nasbox-go" version | awk '{print $NF}') installato in $BIN_DIR/nasbox-go"
-echo "Avvio: menu applicazioni › NASBox, oppure: nasbox-go gui"
+echo "Avvio: menu applicazioni › NASBox (sync) o NASBox GHOST (sola consultazione)"
 echo "Menu del file manager: Impostazioni › Generale › Integrazione con il desktop (o: nasbox-go integrate)"

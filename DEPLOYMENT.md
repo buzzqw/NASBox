@@ -14,11 +14,16 @@ contiene password, chiavi o segreti: per la configurazione effettiva leggere
 | Stato demone | — | `/volume1/Varie/sync-daemon/server/state/` |
 | Condivisione NAS | — | `/volume1/NASBox` |
 | Client Linux | **1.26.0** | `~/.local/bin/nasbox-go` su 122 e 134 |
-| Launcher consultazione | — | `~/.local/bin/nasbox-ghost` → `nasbox-go -ghost "$@"` (122 e 134) |
+| Launcher consultazione | — | `~/.local/bin/nasbox-ghost` → `nasbox-go -ghost "$@"` (senza argomenti apre la GUI; 122 e 134) |
 | Canale update Go | `go-stable` | `/volume1/NASBox/.nasbox-client-update-go/` (`manifest-go.json`, `nasbox-go-<ver>`) |
 
 Il demone gira come processo unico con timer interno di **720 minuti** (12 ore).
 `--status` è il modo rapido per verificarne lo stato.
+
+Nel menu applicazioni ci sono solo due voci NASBox: **NASBox** (client Go, con
+sincronizzazione) e **NASBox GHOST** (sola consultazione, senza sync automatico).
+La vecchia voce `sync-daemon-client.desktop` del client Python è stata rimossa:
+il client Python non è più nel repo.
 
 ## Backup fatti durante gli aggiornamenti
 

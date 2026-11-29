@@ -16,14 +16,26 @@ PKG="$WORK/pkg"
 mkdir -p "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/scalable/apps" \
          "$PKG/etc/xdg/autostart" "$PKG/usr/share/doc/nasbox-go"
 install -m 0755 "$BINARY" "$PKG/usr/bin/nasbox-go"
+install -m 0755 "$ROOT/client-go/packaging/nasbox-ghost" "$PKG/usr/bin/nasbox-ghost"
 install -m 0644 "$ROOT/client-go/packaging/nasbox-go.svg" "$PKG/usr/share/icons/hicolor/scalable/apps/nasbox-go.svg"
 cat > "$PKG/usr/share/applications/nasbox-go.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=NASBox
 GenericName=Sincronizzazione file con il NAS
-Comment=Il tuo cloud, sul tuo NAS
+Comment=Il tuo cloud, sul tuo NAS (client Go)
 Exec=/usr/bin/nasbox-go gui
+Icon=nasbox-go
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+DESKTOP
+cat > "$PKG/usr/share/applications/nasbox-ghost.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=NASBox GHOST
+GenericName=Consultazione del NAS
+Comment=Il tuo cloud, sul tuo NAS — sola consultazione, nessun sync automatico
+Exec=/usr/bin/nasbox-ghost
 Icon=nasbox-go
 Terminal=false
 Categories=Network;FileTransfer;Utility;

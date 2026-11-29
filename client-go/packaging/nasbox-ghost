@@ -1,0 +1,8 @@
+#!/bin/sh
+# Avvia NASBox in modalita' consultazione (nessun sync automatico).
+# Punta sempre al binario aggiornato, senza duplicarlo.
+# Senza un sottocomando apre la GUI, come ci si aspetta da un launcher.
+if [ "$#" -eq 0 ]; then
+    set -- gui
+fi
+exec "$(dirname "$0")/nasbox-go" -ghost "$@"
