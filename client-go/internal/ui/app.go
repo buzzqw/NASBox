@@ -236,6 +236,11 @@ type clientApp struct {
 	selectedDeviceLabel *widget.Label
 	wideRows            map[fyne.CanvasObject]bool
 	tipLayer            *fyne.Container
+	palette             *fyne.Container
+	paletteEntry        *widget.Entry
+	paletteList         *widget.List
+	paletteRows         []paletteRow
+	paletteOpen         bool
 	searchIdx           searchIndex
 	historyMode         *widget.Select
 	historyDeletedOnly  bool
@@ -626,7 +631,8 @@ func (c *clientApp) buildRoot() fyne.CanvasObject {
 	c.installShortcuts()
 	main := container.NewBorder(header, nil, nil, nil, container.NewPadded(c.content))
 	c.tipLayer = container.NewWithoutLayout()
-	return container.NewStack(container.NewBorder(nil, nil, sidebar, nil, main), c.tipLayer)
+	c.palette = c.buildPalette()
+	return container.NewStack(container.NewBorder(nil, nil, sidebar, nil, main), c.palette, c.tipLayer)
 }
 
 // applyGhostUI removes everything that belongs to background syncing. The
@@ -674,6 +680,7 @@ func (c *clientApp) installShortcuts() {
 		item(tr("ui.nav.nas", nil), ctrl(fyne.Key4), func() { c.showSection(sectionNAS) }),
 		item(tr("main_window.tab_settings", nil), ctrl(fyne.Key5), func() { c.showSection(sectionSettings) }),
 		fyne.NewMenuItemSeparator(),
+		item(tr("ui.palette.open", nil), ctrl(fyne.KeyK), c.showPalette),
 		item(tr("ui.menu.search", nil), ctrl(fyne.KeyF), c.focusSearch),
 		item(tr("ui.menu.refresh", nil), &desktop.CustomShortcut{KeyName: fyne.KeyF5}, c.refreshCurrentSection),
 		item(tr("ui.menu.activity_log", nil), ctrl(fyne.KeyL), func() { c.navigate(sectionActivity, activityLog) }),

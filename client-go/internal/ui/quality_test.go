@@ -17,6 +17,7 @@ import (
 	"nasbox-go/internal/history"
 	"nasbox-go/internal/i18n"
 	"nasbox-go/internal/mirror"
+	"nasbox-go/internal/state"
 )
 
 // The catalogue is the only reviewed source of UI text. A tr() key that does
@@ -97,7 +98,7 @@ func TestMenuCarriesTheGlobalShortcuts(t *testing.T) {
 		return (&desktop.CustomShortcut{KeyName: key, Modifier: fyne.KeyModifierControl}).ShortcutName()
 	}
 	for _, key := range []fyne.KeyName{
-		fyne.KeyS, fyne.KeyP, fyne.KeyF, fyne.KeyL,
+		fyne.KeyS, fyne.KeyP, fyne.KeyF, fyne.KeyL, fyne.KeyK,
 		fyne.Key1, fyne.Key2, fyne.Key3, fyne.Key4, fyne.Key5,
 	} {
 		if !have[ctrl(key)] {
@@ -185,5 +186,47 @@ func TestMirrorStateShowsLastSyncAndError(t *testing.T) {
 	disabled := mirror.Mirror{Enabled: false, LastSync: float64(time.Now().Unix())}
 	if got := mirrorStateShort(disabled); got != tr("mirrors.state_disabled", nil) {
 		t.Fatalf("stato disattivato perso: %q", got)
+	}
+}
+
+// Ctrl+K opens one overlay where typing filters actions and the first Enter
+// runs the first item: no new tab, no mouse.
+func TestPaletteFindsActionsAndRunsTheFirst(t *testing.T) {
+	c := newTestClient(t)
+	c.showPalette()
+	if c.palette == nil || !c.palette.Visible() {
+		t.Fatal("la palette non si apre")
+	}
+	c.paletteEntry.SetText("impostazioni")
+	c.refreshPalette()
+	if len(c.paletteRows) == 0 || c.paletteRows[0].title != tr("main_window.tab_settings", nil) {
+		t.Fatalf("risultati = %+v", c.paletteRows)
+	}
+	c.runPaletteSelection()
+	if c.active != sectionSettings {
+		t.Fatalf("active = %v, atteso Impostazioni", c.active)
+	}
+	if c.palette.Visible() {
+		t.Fatal("la palette deve chiudersi dopo l'azione")
+	}
+}
+
+func TestPaletteSearchesTrackedFiles(t *testing.T) {
+	c := newTestClient(t)
+	c.searchIdx.entries = map[string]state.EntryState{
+		"Documenti/Progetti/preventivo.txt": {Digest: "0123456789", Size: 10},
+	}
+	c.searchIdx.at = time.Now()
+	c.showPalette()
+	c.paletteEntry.SetText("preventivo")
+	c.refreshPalette()
+	found := false
+	for _, row := range c.paletteRows {
+		if row.title == "preventivo.txt" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("file non trovato nella palette: %+v", c.paletteRows)
 	}
 }

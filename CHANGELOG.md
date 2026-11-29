@@ -4,6 +4,19 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.30.0 - 2026-11-29
+
+Client 1.30.0, daemon 3.39.5 (unchanged).
+
+- **Ctrl+K: one field for everything.** A new command palette opens over the
+  current page, with the cursor already in the field: type a few letters of a
+  file, a folder or an action and press Enter. It lists the everyday verbs
+  (sync, pause, open folder, upload, audit, add an external folder, check for
+  updates) and the sections, plus the files tracked on this PC when the query
+  is not empty and the recent files when it is. It reuses the local search
+  index, so it never waits for the NAS. The palette is also in the *View* menu,
+  so it works while a text field has the focus.
+
 ## 1.29.2 - 2026-11-29
 
 Client 1.29.2, daemon 3.39.5 (unchanged).

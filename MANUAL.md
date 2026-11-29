@@ -99,9 +99,14 @@ By default the window shows three areas, designed for everyday use:
 
 The top bar always offers **Open folder**, **Pause** and **Sync**; while a
 transfer runs it also shows **Cancel**. The global shortcuts live in the menu
-(*File*, *View*, *Help*): Ctrl+S sync, Ctrl+P pause, Ctrl+F search, F5 refresh,
-Ctrl+1…5 sections, Ctrl+L technical log. They work even while a text field has
-the focus.
+(*File*, *View*, *Help*): **Ctrl+K** search everywhere, Ctrl+S sync, Ctrl+P
+pause, Ctrl+F search in the NAS browser, F5 refresh, Ctrl+1…5 sections, Ctrl+L
+technical log. They work even while a text field has the focus.
+
+**Ctrl+K** opens a single field in the middle of the window: type a few letters
+of a file, a folder or an action (sync, pause, open folder, audit, add an
+external folder…) and press Enter to run the first result. It searches the
+files tracked on this PC, not the NAS, so it is instant and works offline.
 
 At the bottom of the sidebar is **More tools** / **Fewer tools**: it only adds
 or removes the home counters and the technical actions (preview, audit, undo).

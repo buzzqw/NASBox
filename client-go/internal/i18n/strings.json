@@ -7121,5 +7121,29 @@
   "ui.differences.ignore_all_hint": {
     "it": "Nasconde questo elenco senza toccare i file",
     "en": "Hides this list without touching the files"
+  },
+  "ui.palette.open": {
+    "it": "Cerca ovunque...",
+    "en": "Search everywhere..."
+  },
+  "ui.palette.placeholder": {
+    "it": "Cerca un file o un'azione...",
+    "en": "Search a file or an action..."
+  },
+  "ui.palette.close": {
+    "it": "Chiudi",
+    "en": "Close"
+  },
+  "ui.palette.hint": {
+    "it": "Invio esegue la prima voce · clic per scegliere · Chiudi per uscire",
+    "en": "Enter runs the first item · click to choose · Close to exit"
+  },
+  "ui.palette.action": {
+    "it": "Azione",
+    "en": "Action"
+  },
+  "ui.palette.goto": {
+    "it": "Vai a",
+    "en": "Go to"
   }
 }

@@ -137,7 +137,9 @@ technical actions; it never hides a section. Highlights:
   empty, so "all synced" is never shown while something needs attention.
 - NAS health (CPU, RAM, uptime, disk, devices — from the existing metrics poll)
   and a seven-day local activity summary.
-- Search from the top bar; browse the NAS, restore versions or deleted files from
+- Press **Ctrl+K** for one field that finds a file, a folder or an action
+  (sync, pause, open folder, audit…) and runs it with Enter.
+- Search from the Files browser; browse the NAS, restore versions or deleted files from
   *Files → History / Trash*, resolve edits in *Files → Conflicts*, and inspect the
   last full integrity audit in *Files → Differences*.
 - Pause from the tray for an hour or until tomorrow, cap the transfer speed with

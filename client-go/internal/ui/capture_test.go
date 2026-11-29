@@ -41,6 +41,11 @@ func TestCaptureSoftware(t *testing.T) {
 		t.Fatal(err)
 	}
 	i18n.SetLanguage("it")
+	// The selective tree starts a background NAS listing; in this packaged
+	// capture process it would race with the test app being destroyed.
+	previousLoads := disableBackgroundLoads
+	disableBackgroundLoads = true
+	t.Cleanup(func() { disableBackgroundLoads = previousLoads })
 	// The waiting-file and held-deletion trackers are process globals: this
 	// test fills them for the screenshots and must not leak them into the
 	// behavioural tests that run after it.
@@ -246,6 +251,11 @@ func TestCaptureSoftware(t *testing.T) {
 	c.setFileSearchMode(true)
 	c.runSearch()
 	save("03b-search")
+	c.showPalette()
+	c.paletteEntry.SetText("preventivo")
+	c.refreshPalette()
+	save("03c-palette")
+	c.hidePalette()
 	c.searchEntry.SetText("")
 	c.setFileSearchMode(false)
 	c.runSearch()
@@ -321,6 +331,11 @@ func TestReportMinSize(t *testing.T) {
 		t.Skip("set NASBOX_UI_MINSIZE=1")
 	}
 	i18n.SetLanguage("it")
+	// The selective tree starts a background NAS listing; in this packaged
+	// capture process it would race with the test app being destroyed.
+	previousLoads := disableBackgroundLoads
+	disableBackgroundLoads = true
+	t.Cleanup(func() { disableBackgroundLoads = previousLoads })
 	// The waiting-file and held-deletion trackers are process globals: this
 	// test fills them for the screenshots and must not leak them into the
 	// behavioural tests that run after it.
@@ -368,6 +383,11 @@ func TestReportAdvancedRows(t *testing.T) {
 		t.Skip()
 	}
 	i18n.SetLanguage("it")
+	// The selective tree starts a background NAS listing; in this packaged
+	// capture process it would race with the test app being destroyed.
+	previousLoads := disableBackgroundLoads
+	disableBackgroundLoads = true
+	t.Cleanup(func() { disableBackgroundLoads = previousLoads })
 	// The waiting-file and held-deletion trackers are process globals: this
 	// test fills them for the screenshots and must not leak them into the
 	// behavioural tests that run after it.
@@ -423,6 +443,11 @@ func TestRealStateMinSize(t *testing.T) {
 		t.Skip()
 	}
 	i18n.SetLanguage("it")
+	// The selective tree starts a background NAS listing; in this packaged
+	// capture process it would race with the test app being destroyed.
+	previousLoads := disableBackgroundLoads
+	disableBackgroundLoads = true
+	t.Cleanup(func() { disableBackgroundLoads = previousLoads })
 	// The waiting-file and held-deletion trackers are process globals: this
 	// test fills them for the screenshots and must not leak them into the
 	// behavioural tests that run after it.
@@ -472,6 +497,11 @@ func TestCaptureSetupWizard(t *testing.T) {
 		t.Skip()
 	}
 	i18n.SetLanguage("it")
+	// The selective tree starts a background NAS listing; in this packaged
+	// capture process it would race with the test app being destroyed.
+	previousLoads := disableBackgroundLoads
+	disableBackgroundLoads = true
+	t.Cleanup(func() { disableBackgroundLoads = previousLoads })
 	// The waiting-file and held-deletion trackers are process globals: this
 	// test fills them for the screenshots and must not leak them into the
 	// behavioural tests that run after it.
@@ -513,6 +543,11 @@ func TestCaptureGhostSoftware(t *testing.T) {
 		t.Skip("set NASBOX_UI_CAPTURE=<dir> to render PNG captures")
 	}
 	i18n.SetLanguage("it")
+	// The selective tree starts a background NAS listing; in this packaged
+	// capture process it would race with the test app being destroyed.
+	previousLoads := disableBackgroundLoads
+	disableBackgroundLoads = true
+	t.Cleanup(func() { disableBackgroundLoads = previousLoads })
 	// The waiting-file and held-deletion trackers are process globals: this
 	// test fills them for the screenshots and must not leak them into the
 	// behavioural tests that run after it.
