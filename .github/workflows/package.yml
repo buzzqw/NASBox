@@ -70,7 +70,9 @@ jobs:
     # suo fallimento non blocca la release Linux.
     runs-on: windows-latest
     continue-on-error: true
-    timeout-minutes: 20
+    # Experimental build: 10 minutes are enough. The release job waits for this
+    # one, so a stuck Windows runner must not delay every release by 20 minutes.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
