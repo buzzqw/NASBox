@@ -416,6 +416,7 @@ type heightWidget struct {
 	widget.BaseWidget
 	content fyne.CanvasObject
 	height  float32
+	maximum bool
 }
 
 type heightRenderer struct{ *heightWidget }
@@ -424,7 +425,10 @@ func (w *heightWidget) CreateRenderer() fyne.WidgetRenderer { return &heightRend
 
 func (w *heightWidget) MinSize() fyne.Size {
 	size := w.content.MinSize()
-	if size.Height < w.height {
+	if w.maximum && size.Height > w.height {
+		size.Height = w.height
+	}
+	if !w.maximum && size.Height < w.height {
 		size.Height = w.height
 	}
 	return size
@@ -441,6 +445,15 @@ func (r *heightRenderer) Destroy()                     {}
 
 func minHeight(object fyne.CanvasObject, height float32) fyne.CanvasObject {
 	constrained := &heightWidget{content: object, height: height}
+	constrained.ExtendBaseWidget(constrained)
+	return constrained
+}
+
+// maxHeight caps the minimum height of a wrapping label so a long string
+// cannot grow its container. With TextTruncateEllipsis the label draws "…"
+// after the last line that fits; the full string is kept in the widget.
+func maxHeight(object fyne.CanvasObject, height float32) fyne.CanvasObject {
+	constrained := &heightWidget{content: object, height: height, maximum: true}
 	constrained.ExtendBaseWidget(constrained)
 	return constrained
 }

@@ -10,28 +10,34 @@ import (
 	"nasbox-go/internal/transfer"
 )
 
-// TestBannerHasStableSizeAcrossStatuses guards against the "balletto": showing
-// the guidance line and the banner button used to grow the card every time a
-// pass started, moving the cards underneath out from under the pointer.
+// TestBannerHasStableSizeAcrossStatuses guards against the "balletto": a long
+// reason or the banner button used to grow the card every time a pass started,
+// moving the cards underneath out from under the pointer. It also keeps the
+// hero compact so Strumenti avanzati fits on a 760 px high window.
 func TestBannerHasStableSizeAcrossStatuses(t *testing.T) {
 	c := newTestClient(t)
-	c.window.Resize(fyne.NewSize(1180, 800))
 	banner := c.homeBox.Objects[0]
 	sizeOf := func(level statusLevel, reason string) fyne.Size {
 		c.applyStatusUI(level, reason)
 		c.window.Canvas().Capture() // force the canvas to lay out the new content
 		return banner.Size()
 	}
-	ok := sizeOf(statusOK, "Sincronizzato: ↑ 0 caricamenti · ↓ 0 download · × 0 eliminazioni, 0 conflitti")
-	running := sizeOf(statusProgress, "Sto verificando le differenze con il NAS (2s trascorsi)…")
-	if ok != running {
-		t.Fatalf("il banner cambia dimensione tra stati: %v → %v", ok, running)
-	}
-	if again := sizeOf(statusOK, "Sincronizzato: ↑ 0 caricamenti · ↓ 0 download · × 0 eliminazioni, 0 conflitti"); again != ok {
-		t.Fatalf("il banner non torna alla dimensione iniziale: %v → %v", ok, again)
-	}
-	if !c.bannerNext.Visible() {
-		t.Fatal("la riga dei suggerimenti va riservata anche a sincronizzazione completata")
+	for _, size := range []fyne.Size{
+		{Width: 1180, Height: 800},
+		{Width: 1008, Height: 760},
+	} {
+		c.window.Resize(size)
+		ok := sizeOf(statusOK, "Sincronizzato: ↑ 0 caricamenti · ↓ 0 download · × 0 eliminazioni, 0 conflitti")
+		running := sizeOf(statusProgress, "Sto verificando le differenze con il NAS (2s trascorsi)…")
+		if ok != running {
+			t.Fatalf("a %v il banner cambia dimensione tra stati: %v → %v", size, ok, running)
+		}
+		if again := sizeOf(statusOK, "Sincronizzato: ↑ 0 caricamenti · ↓ 0 download · × 0 eliminazioni, 0 conflitti"); again != ok {
+			t.Fatalf("a %v il banner non torna alla dimensione iniziale: %v → %v", size, ok, again)
+		}
+		if ok.Height > 104 {
+			t.Fatalf("a %v il banner e' troppo alto (%v): con Strumenti avanzati la pagina costringe a scrollare", size, ok)
+		}
 	}
 }
 

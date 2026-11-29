@@ -94,8 +94,8 @@ func TestHeaderStatusIsSingleLine(t *testing.T) {
 	if c.statusDot.FillColor != c.tint(theme.ColorNameError) {
 		t.Fatal("status dot must use the semantic colour")
 	}
-	if c.bannerTitle == c.bannerReason || c.bannerReason == c.bannerNext || c.bannerTitle == c.bannerNext {
-		t.Fatal("banner state, reason and next action must be separate labels")
+	if c.bannerTitle == c.bannerReason {
+		t.Fatal("banner state and reason must be separate labels")
 	}
 	if size := c.window.Content().MinSize(); size.Width > 1120 || size.Height > 760 {
 		t.Fatalf("minimum size %v exceeds 1120x760", size)

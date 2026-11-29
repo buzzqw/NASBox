@@ -4,6 +4,18 @@ Tutte le modifiche rilevanti di NASBox sono documentate in questo file.
 
 ## Unreleased
 
+## 1.28.4 - 2026-11-29
+
+Client 1.28.4, server 3.39.1 (invariato).
+
+- **Banner più compatto**: via la riga "Cosa fare ora" dalla scheda in alto (il
+  suggerimento resta nel tooltip del pulsante) e ridotto il padding verticale.
+  Con "Strumenti avanzati" aperto la pagina Stato non costringe più a scrollare
+  su una finestra alta 760 px.
+- Il banner resta della stessa dimensione in tutti gli stati anche a finestre
+  strette: il motivo viene troncato con "…" al secondo rigo invece di allargare
+  il riquadro da "Tutto sincronizzato" a "Controllo in corso".
+
 ## 1.28.3 - 2026-11-29
 
 Client 1.28.3, server 3.39.1 (invariato).

@@ -181,6 +181,11 @@ func TestCaptureSoftware(t *testing.T) {
 	})
 	c.updateDevicesUI([]string{"pc-122|1792910400|42|ACTIVE", "pc-134|1792906800|17|"})
 	save("01-status")
+	c.setAdvanced(true, false)
+	c.showSection(sectionStatus)
+	save("01z-advanced-home")
+	c.setAdvanced(false, false)
+	c.showSection(sectionStatus)
 	c.applyStatusUI(statusProgress, "Sincronizzazione in corso")
 	c.renderProgress(transfer.Progress{Upload: true, File: "Foto/2026/mare/VID_2044.mp4",
 		Percent: 47, Bytes: 734003200, Rate: "21.8MB/s", ETA: "0:42", Done: 2, Total: 12})

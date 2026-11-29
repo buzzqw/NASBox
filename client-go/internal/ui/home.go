@@ -24,7 +24,8 @@ func itoa(value int) string { return strconv.Itoa(value) }
 // reason wrapped differently and the whole card jumped while syncing.
 const (
 	bannerActionWidth = 140
-	bannerMinHeight   = 116
+	bannerReasonLines = 42 // two lines at the default text size
+	bannerMinHeight   = 92
 )
 
 // plainTitle drops the leading emoji some status strings carry: the hero and
@@ -102,9 +103,7 @@ func (c *clientApp) buildBanner() fyne.CanvasObject {
 	c.bannerTitle.SizeName = theme.SizeNameSubHeadingText
 	c.bannerReason = widget.NewLabel("")
 	c.bannerReason.Wrapping = fyne.TextWrapWord
-	c.bannerNext = widget.NewLabel("")
-	c.bannerNext.Wrapping = fyne.TextWrapWord
-	c.bannerNext.Importance = widget.LowImportance
+	c.bannerReason.Truncation = fyne.TextTruncateEllipsis
 	c.bannerBG = canvas.NewRectangle(c.bannerTint(theme.ColorNamePrimary))
 	c.bannerBG.CornerRadius = 14
 	c.heroCircle = canvas.NewCircle(c.tint(theme.ColorNamePrimary))
@@ -113,17 +112,21 @@ func (c *clientApp) buildBanner() fyne.CanvasObject {
 		container.NewGridWrap(fyne.NewSize(56, 56), c.heroCircle),
 		container.NewCenter(container.NewGridWrap(fyne.NewSize(30, 30), c.heroIcon)),
 	)
-	// Spacers centre the text vertically without shrinking it to its minimum
-	// width (a plain Center gives a wrapping label a one-word-wide column).
+	// Only title and reason live in the hero: the "what to do now" sentence
+	// repeated the button and its tooltip, and cost a whole line of height.
+	// Spacers centre the text without shrinking a wrapping label to one word.
 	text := container.NewVBox(layout.NewSpacer(),
-		container.NewVBox(c.bannerTitle, c.bannerReason, c.bannerNext),
+		container.NewVBox(c.bannerTitle, maxHeight(c.bannerReason, bannerReasonLines)),
 		layout.NewSpacer())
 	// Reserve the button slot even when the button is hidden: otherwise the
 	// text column widens and rewraps, changing the card height on every pass.
 	action := minWidth(container.NewVBox(layout.NewSpacer(), c.detailsBtn, c.pauseBtnStatus, layout.NewSpacer()), bannerActionWidth)
 	body := container.NewBorder(nil, nil,
 		container.NewPadded(container.NewCenter(hero)), container.NewPadded(action), text)
-	return minHeight(container.NewStack(c.bannerBG, container.NewPadded(body)), bannerMinHeight)
+	// Tighter vertical padding: with Strumenti avanzati open the home page
+	// must fit without scrolling on a 760 px high window.
+	return minHeight(container.NewStack(c.bannerBG,
+		container.New(layout.NewCustomPaddedLayout(10, 10, 16, 16), body)), bannerMinHeight)
 }
 
 // heroStyle maps a status level to its icon and semantic colour.

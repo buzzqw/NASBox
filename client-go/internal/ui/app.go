@@ -97,7 +97,6 @@ type clientApp struct {
 
 	bannerTitle  *widget.Label
 	bannerReason *widget.Label
-	bannerNext   *widget.Label
 	bannerBG     *canvas.Rectangle
 	bannerGo     func()
 	level        statusLevel
@@ -1109,15 +1108,6 @@ func (c *clientApp) applyStatusUI(level statusLevel, reason string) {
 	}
 	c.bannerTitle.SetText(plainTitle(title))
 	c.bannerReason.SetText(reason)
-	// When everything is fine there is nothing to do and the "what to do now"
-	// line only repeated the title. Keep an invisible line instead of hiding
-	// the label: the hero keeps the same height across status changes.
-	if level == statusOK {
-		c.bannerNext.SetText("\u00a0")
-	} else {
-		c.bannerNext.SetText(fmt.Sprintf("%s: %s", tr("assurance.guidance_title", nil), next))
-	}
-	c.bannerNext.Show()
 	c.bannerGo = goFn
 	if c.headerStatus != nil {
 		c.headerStatus.SetText(plainTitle(title))
@@ -1125,7 +1115,7 @@ func (c *clientApp) applyStatusUI(level statusLevel, reason string) {
 	c.refreshTray()
 	if c.detailsBtn != nil {
 		c.detailsBtn.SetText(action)
-		c.detailsBtn.hint = fmt.Sprintf("%s — %s", action, next)
+		c.detailsBtn.hint = fmt.Sprintf("%s: %s", tr("assurance.guidance_title", nil), next)
 		// The header already has Sync and Pause/Resume: repeating them in the
 		// banner showed the same buttons twice. The banner button only appears
 		// when it leads somewhere else (Transfers, Log, Settings).
