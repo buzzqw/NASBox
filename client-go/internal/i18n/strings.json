@@ -4955,6 +4955,14 @@
     "en": "Stop transfer",
     "it": "Ferma trasferimento"
   },
+  "ui.action.donate": {
+    "en": "Donate",
+    "it": "Dona"
+  },
+  "ui.action.donate_hint": {
+    "en": "Support NASBox development with PayPal",
+    "it": "Supporta lo sviluppo di NASBox con PayPal"
+  },
   "ui.action.check_update": {
     "en": "Check for updates",
     "it": "Controlla aggiornamenti"
@@ -6045,6 +6053,50 @@
   "ui.home.recent_empty_short": {
     "en": "No recent files",
     "it": "Nessun file recente"
+  },
+  "ui.home.summary_title": {
+    "en": "Last 7 days",
+    "it": "Ultimi 7 giorni"
+  },
+  "ui.home.summary_note": {
+    "en": "Counts from local events",
+    "it": "Conteggi dagli eventi locali"
+  },
+  "ui.home.summary_up": {
+    "en": "Uploaded",
+    "it": "Caricati"
+  },
+  "ui.home.summary_down": {
+    "en": "Downloaded",
+    "it": "Scaricati"
+  },
+  "ui.home.summary_deleted": {
+    "en": "Deleted",
+    "it": "Eliminati"
+  },
+  "ui.home.summary_conflicts": {
+    "en": "Conflicts",
+    "it": "Conflitti"
+  },
+  "ui.home.quick_links": {
+    "en": "Links",
+    "it": "Collegamenti"
+  },
+  "ui.link.github": {
+    "en": "GitHub project",
+    "it": "Progetto GitHub"
+  },
+  "ui.link.github_hint": {
+    "en": "Open the NASBox repository on GitHub",
+    "it": "Apri il repository NASBox su GitHub"
+  },
+  "ui.link.manual": {
+    "en": "Manual",
+    "it": "Manuale"
+  },
+  "ui.link.manual_hint": {
+    "en": "Open the user manual on GitHub",
+    "it": "Apri il manuale utente su GitHub"
   },
   "ui.home.nas_title": {
     "en": "Your NAS",

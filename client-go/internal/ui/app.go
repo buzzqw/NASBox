@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -43,6 +44,28 @@ import (
 
 // sectionID identifies one of the five top-level navigational areas. The old
 // ten flat tabs are grouped underneath these areas as secondary tabs.
+const (
+	githubProjectURL = "https://github.com/buzzqw/NASBox"
+	githubManualURL  = "https://github.com/buzzqw/NASBox/blob/master/MANUAL.md"
+	paypalDonateURL  = "https://www.paypal.com/donate/?business=azanzani%40gmail.com&item_name=NASBox"
+)
+
+// openExternal opens a link in the default browser. Tests can replace the
+// hook so no browser is ever launched during a UI test.
+func (c *clientApp) openExternal(raw string) {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return
+	}
+	if c.openURL != nil {
+		c.openURL(raw)
+		return
+	}
+	if c.fyneApp != nil {
+		_ = c.fyneApp.OpenURL(parsed)
+	}
+}
+
 type sectionID int
 
 const (
@@ -83,6 +106,7 @@ type clientApp struct {
 	fyneApp       fyne.App
 	window        fyne.Window
 	setHint       func(string)
+	openURL       func(string) // injectable in tests; nil means fyneApp.OpenURL
 	syncActive    atomic.Bool
 	windowVisible atomic.Bool
 	content       *fyne.Container
@@ -264,6 +288,7 @@ type clientApp struct {
 	homeDiskLabel    *widget.Label
 	homeDiskBar      *widget.ProgressBar
 	homeHealthLabel  *widget.Label
+	homeSummary      [4]*widget.Label
 	homeDevicesLabel *widget.Label
 	homeTrashLabel   *widget.Label
 
@@ -956,6 +981,17 @@ func (c *clientApp) settingsView() fyne.CanvasObject {
 		),
 		newHintButton(tr("ui.action.confirm_delete", nil), theme.ConfirmIcon(),
 			tr("status.confirm_deletes_tooltip", nil), widget.DangerImportance, c.onConfirmDelete, c.setHint),
+		container.NewGridWithColumns(3,
+			newHintButton("💛 "+tr("ui.action.donate", nil), nil,
+				tr("ui.action.donate_hint", nil), widget.LowImportance,
+				func() { c.openExternal(paypalDonateURL) }, c.setHint),
+			newHintButton(tr("ui.link.github", nil), nil,
+				tr("ui.link.github_hint", nil), widget.LowImportance,
+				func() { c.openExternal(githubProjectURL) }, c.setHint),
+			newHintButton(tr("ui.link.manual", nil), nil,
+				tr("ui.link.manual_hint", nil), widget.LowImportance,
+				func() { c.openExternal(githubManualURL) }, c.setHint),
+		),
 	)
 	c.settingsTabs = container.NewAppTabs(
 		container.NewTabItem(tr("ui.group.general", nil), container.NewVScroll(inset(general))),
@@ -1321,6 +1357,7 @@ func (c *clientApp) refreshStats() {
 		if c.statAudit != nil {
 			c.statAudit.SetText(audit)
 		}
+		c.refreshHomeSummary()
 		c.refreshDifferences()
 	})
 }

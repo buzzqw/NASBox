@@ -90,6 +90,8 @@ func (c *clientApp) statusView() fyne.CanvasObject {
 		stats,
 		columns,
 		c.bandwidthRow(),
+		c.buildHomeSummary(),
+		c.buildHomeLinks(),
 		toolsTitle,
 		more,
 	)
@@ -246,6 +248,68 @@ func (c *clientApp) buildNASCard() fyne.CanvasObject {
 		c.homeDevicesLabel,
 		c.homeTrashLabel,
 	), "")
+}
+
+// buildHomeSummary uses the empty space of the simple home to show a compact
+// seven-day balance, computed from the local events already in memory: no
+// extra request to the NAS and no extra worker.
+func (c *clientApp) buildHomeSummary() fyne.CanvasObject {
+	titles := []string{
+		tr("ui.home.summary_up", nil), tr("ui.home.summary_down", nil),
+		tr("ui.home.summary_deleted", nil), tr("ui.home.summary_conflicts", nil),
+	}
+	tiles := make([]fyne.CanvasObject, 4)
+	for index := range tiles {
+		var label *widget.Label
+		label, tiles[index] = c.statTile("0", titles[index])
+		c.homeSummary[index] = label
+	}
+	return c.surface(container.NewVBox(
+		container.NewVBox(
+			widget.NewLabelWithStyle(tr("ui.home.summary_title", nil), fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+			c.note(tr("ui.home.summary_note", nil)),
+		),
+		container.NewGridWithColumns(4, tiles...),
+	), "")
+}
+
+func (c *clientApp) refreshHomeSummary() {
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	var counts [4]int
+	for _, item := range c.recent {
+		if item.At.Before(cutoff) {
+			continue
+		}
+		switch item.Kind {
+		case "up":
+			counts[0]++
+		case "down":
+			counts[1]++
+		case "del":
+			counts[2]++
+		case "conflict":
+			counts[3]++
+		}
+	}
+	fyne.Do(func() {
+		for index, label := range c.homeSummary {
+			if label != nil {
+				label.SetText(formatCount(counts[index]))
+			}
+		}
+	})
+}
+
+func (c *clientApp) buildHomeLinks() fyne.CanvasObject {
+	return container.NewHBox(
+		widget.NewLabelWithStyle(tr("ui.home.quick_links", nil), fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		newHintButton(tr("ui.link.github", nil), nil, tr("ui.link.github_hint", nil),
+			widget.LowImportance, func() { c.openExternal(githubProjectURL) }, c.setHint),
+		newHintButton("💛 "+tr("ui.action.donate", nil), nil, tr("ui.action.donate_hint", nil),
+			widget.LowImportance, func() { c.openExternal(paypalDonateURL) }, c.setHint),
+		newHintButton(tr("ui.link.manual", nil), nil, tr("ui.link.manual_hint", nil),
+			widget.LowImportance, func() { c.openExternal(githubManualURL) }, c.setHint),
+	)
 }
 
 // ---------------------------------------------------------------------------

@@ -84,6 +84,33 @@ func TestLiveDigestsReadFromIndex(t *testing.T) {
 	}
 }
 
+func TestLiveDigestsMatchRenderedManifest(t *testing.T) {
+	ctx, _ := newWebTestContext(t, "")
+	for _, path := range []string{"a.txt", "cartella/b.txt"} {
+		putRow(ctx, t, path, strings.Repeat("c", 64))
+	}
+	rows, err := ctx.renderManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{}
+	for _, row := range rows {
+		fields := strings.Split(row, "\t")
+		if len(fields) > 1 && isDigest(fields[1]) {
+			want[fields[1]] = true
+		}
+	}
+	got, err := ctx.liveDigests()
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("digest dall'indice %v, dal manifesto %v (%v)", got, want, err)
+	}
+	for digest := range want {
+		if !got[digest] {
+			t.Fatalf("digest %s mancante dalla query SQL", digest)
+		}
+	}
+}
+
 func TestFileStatesParallelHashing(t *testing.T) {
 	ctx, share := newWebTestContext(t, "")
 	ctx.Config["FILE_STATES_PARALLELISM"] = "4"

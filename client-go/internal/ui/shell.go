@@ -271,8 +271,16 @@ func (c *clientApp) buildSidebarStatus() fyne.CanvasObject {
 		container.NewBorder(nil, nil, container.NewCenter(dot), nil, c.headerStatus),
 		c.lastSyncLabel,
 	), "")
+	links := container.NewHBox(
+		newHintButton(tr("ui.link.github", nil), nil,
+			tr("ui.link.github_hint", nil), widget.LowImportance,
+			func() { c.openExternal(githubProjectURL) }, c.setHint),
+		newHintButton("💛 "+tr("ui.action.donate", nil), nil,
+			tr("ui.action.donate_hint", nil), widget.LowImportance,
+			func() { c.openExternal(paypalDonateURL) }, c.setHint),
+	)
 	c.hintLabel.Hide() // tooltips replaced the footer hint line
-	return container.NewVBox(card, versionLabel)
+	return container.NewVBox(card, versionLabel, links)
 }
 
 // ---------------------------------------------------------------------------

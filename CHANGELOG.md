@@ -4,6 +4,22 @@ Tutte le modifiche rilevanti di NASBox sono documentate in questo file.
 
 ## Unreleased
 
+## 1.28.6 - 2026-11-29
+
+Client 1.28.6, demone 3.39.4 (invariato).
+
+- **Pulsante Dona** ispirato a NotePadPQ: nella barra laterale, nella home e
+  nella scheda Informazioni → apre la pagina PayPal del progetto.
+- **Link al progetto GitHub** sotto il numero di versione nella barra laterale,
+  più collegamenti rapidi (GitHub, Dona, Manuale) nella home.
+- **Migliore uso dello spazio vuoto in Stato**: quando "Strumenti avanzati" è
+  chiuso, la home mostra un riepilogo dei file movimentati negli ultimi 7 giorni
+  (caricati, scaricati, eliminati, conflitti) calcolato dagli eventi locali,
+  senza alcuna richiesta aggiuntiva al NAS.
+- Nuovi test per i link esterni (solo HTTPS, hook injectable), per i conteggi
+  del riepilogo e per la parità tra digest letti dall'indice SQLite e dal
+  manifesto renderizzato sul server.
+
 ## 1.28.5 / 3.39.4 - 2026-11-29
 
 Client 1.28.5, demone 3.39.4.

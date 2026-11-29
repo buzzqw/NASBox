@@ -2,134 +2,168 @@
 
 NASBox keeps a folder in sync across your computers through **your own NAS**.
 Your files stay on your hardware: no account, no subscription, no third-party
-cloud. Think of it as a self-hosted Dropbox.
+cloud. Think of it as a self-hosted Dropbox. Both the desktop client and the NAS
+daemon are written in **Go**; the current release is client **1.28.6** and daemon
+**3.39.4**.
 
-- **Sync that just works** — change a file on one PC, it shows up on the others
-  within seconds. Works over your home network or over the Internet through SSH.
-- **Nothing is lost by accident** — every replaced or deleted file is kept in a
-  history you can browse and restore, on the PC and on the NAS.
-- **Simple window, powerful when needed** — a clean *Status / Files / Settings* view
-  by default; queue, logs and NAS monitor are one click away under *Advanced tools*.
-- **Browser access** — browse, search, preview, download, upload, rename, delete
-  and create folders from any browser, and share a file with a link that expires.
-- **Safe by default** — guards against mass deletions, conflict handling that never
-  overwrites silently, and fail-closed behaviour when something looks wrong.
+- **Sync that just works** — edit a file on one PC and it appears on the others
+  within seconds, at home or over the Internet through SSH.
+- **Nothing is lost by accident** — replaced and deleted files are kept in a
+  history you can browse and restore, both on the PCs and on the NAS.
+- **A calm interface** — a compact Status banner and a simple Status / Files /
+  Settings view by default; the extra tools are one click away.
+- **Browser access** — browse, search, preview, upload, download and manage files
+  from any browser, and share a file with a link that expires.
+- **Safe by default** — mass-deletion guards, no silent conflict overwrites and
+  fail-closed recovery after an interrupted operation.
 
-> User manual: [MANUAL.md](MANUAL.md). Release notes: [CHANGELOG.md](CHANGELOG.md).
+> Guides: [User manual](MANUAL.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
 ## What you get
 
 | | |
 |---|---|
-| **Desktop app** | Linux (X11 and Wayland), one binary. System tray with recent files, pause and speed limit. File-manager entry "NASBox: previous versions". Windows build: experimental. |
-| **NAS daemon** | One small binary (ARM64 and x86-64) or the shell script. Keeps history, serves the web interface, runs nightly maintenance and sends optional notifications. |
-| **Web interface** | Served by the NAS daemon: browse, search, preview, upload, download, previous versions, expiring share links. |
+| **Desktop client (Go)** | One Fyne binary for Linux (X11 and Wayland) with a system tray; an experimental Windows build is also published. |
+| **NAS daemon (Go)** | One small binary for ARM64 and x86-64 NAS boxes. Runs on a 12-hour timer with a journal, manifest, SQLite index and chunk store; serves the web UI, applies retention and performs nightly maintenance. |
+| **Web UI / API** | Served by the daemon: browsing, search, previews, upload, download, versions, share links and a Status page. |
+
+Transfers use the **chunks** backend by default: network deduplication, zlib
+compression when it helps, resumable checkpoints and bandwidth limits. The
+`rsync` backend is still available if you prefer it.
 
 ## Quick start
 
 ### 1. On the NAS
 
-Download `nasbox-server-linux-arm64` (most Synology/QNAP ARM boxes) or
-`nasbox-server-linux-amd64` from the [latest release](../../releases/latest), then:
+Download `nasbox-server-linux-arm64` (most Synology/QNAP boxes) or
+`nasbox-server-linux-amd64` and `server.conf.example` from the
+[latest release](../../releases/latest), then:
 
 ```bash
-chmod +x nasbox-server-linux-*
-cp server.conf.example server.conf          # set SHARE_ROOT=/volume1/NASBox
-./nasbox-server-linux-arm64 -c server.conf --init-repository
+chmod +x nasbox-server-linux-arm64
+cp server.conf.example server.conf      # set SHARE_ROOT=/volume1/NASBox
+./nasbox-server-linux-arm64 -c server.conf --init-repository   # first time only
 ./nasbox-server-linux-arm64 -c server.conf --start
+./nasbox-server-linux-arm64 -c server.conf --status
 ```
 
-Start it at boot with your NAS's task scheduler (on Synology: *Control Panel →
-Task Scheduler → triggered task → boot-up*, running the `--start` command).
-The shell-script installer (`server/install.sh`) remains available for NAS models
-without a suitable binary.
+Keep the binary and `server.conf` on a data volume, not in `/tmp`. On Synology,
+start it at boot with *Control Panel → Task Scheduler → Triggered Task →
+Boot-up*, running the `--start` command above.
 
 ### 2. On each PC
 
-Download the `.deb` or the `nasbox-go-<version>` binary from the same release:
+Download the `.deb` package or the `nasbox-go-<version>` binary from the same
+release:
 
 ```bash
-sudo apt install ./nasbox-go_<version>_amd64.deb      # Debian / Ubuntu
-# or, for any distribution (no root needed):
+sudo apt install ./nasbox-go_<version>_amd64.deb     # Debian / Ubuntu
+# or, on any distribution and without root:
 client-go/install.sh nasbox-go
 ```
 
 Start **NASBox**. The first-run wizard asks for the NAS address and user, sets up
 the SSH key for you (the password is needed only once) and chooses the local folder.
-That is all: drop files in the folder and they sync.
+Drop files in it and they sync. Repeat on the other PCs, pointing at the same NAS.
+See [DEPLOYMENT.md](DEPLOYMENT.md) for a real-world setup.
 
 ### 3. From a browser (optional)
 
-Set `WEB_LISTEN`, `WEB_USER` and `WEB_PASSWORD` in the NAS `server.conf` and open
-`http://<nas>:8080`. **Use it on your home network or behind a VPN / HTTPS reverse
-proxy**; do not expose the port to the Internet without TLS.
+Set `WEB_LISTEN`, `WEB_USER` and `WEB_PASSWORD` in the NAS `server.conf`, restart
+the daemon (`--restart`) and open `http://<nas>:8080`. Without `WEB_PASSWORD` the
+page is read-only and loopback-only. `WEB_PUBLIC_URL` sets the address in share
+links; `WEB_TLS_CERT` / `WEB_TLS_KEY` enable HTTPS. Use it at home or behind a
+VPN / HTTPS reverse proxy — never expose port 8080 without TLS.
 
 ## Requirements
 
-- PC: Linux with `ssh`; change detection uses the built-in filesystem watcher.
-- NAS: reachable over SSH with a key; Linux ARM64 or x86-64.
-- Optional: `rsync` ≥ 3.1 is used only by the legacy transfer backend; the default `chunks` backend does not need it.
+- **NAS**: Linux, ARM64 or x86-64, reachable over SSH with a key, with a shared
+  folder for the data (typically `/volume1/NASBox` on Synology).
+- **PC**: Linux with `ssh`; the desktop app supports X11 and Wayland. The Windows
+  build is experimental and has no automatic updates.
+- **Optional**: `rsync` is used only if you select the `rsync` transfer backend;
+  the default `chunks` backend does not need it.
 
 ## Everyday use
 
-- **Status at a glance**: the Status screen and the tray icon tell you whether
-  everything is in sync, what changed recently and what needs your attention.
-- **Pause** from the tray for an hour or until tomorrow; **limit the speed** with
-  one click.
-- **Restore** an older version or an accidentally deleted file from *Files →
-  History*, or right-click a file in your file manager.
-- **Conflicts** are resolved automatically in favour of the newest version by
-  default; the other copy is always kept and can be restored.
+The window has **Status**, **Files** and **Settings**; **Advanced tools** reveals
+**Activity** and **NAS** plus the advanced settings tabs. Highlights:
+
+- The home screen keeps a compact sync banner, NAS health (CPU, RAM, uptime, disk,
+  devices — from the existing metrics poll) and a seven-day local activity summary.
+- Search from the top bar; browse the NAS, restore versions or deleted files from
+  *Files → History / Trash*, resolve edits in *Files → Conflicts*, and inspect the
+  last full integrity audit in *Files → Differences*.
+- Pause from the tray for an hour or until tomorrow, cap the transfer speed with
+  one click, and choose which NAS folders are mirrored to this PC.
+- **Ghost mode** (`nasbox-go -ghost gui`) browses, downloads and uploads files
+  without starting the sync engine.
+- Newest wins a conflict, but the other copy is kept; mass deletions stop sync
+  until you confirm them. SQLite gets daily `PRAGMA optimize` and a throttled
+  `VACUUM` only when it actually reclaims space.
+
+> NASBox synchronizes; it is **not a backup**. Keep a separate copy of the NAS.
 
 ## Updates
 
-The desktop app checks for updates at startup and every few hours, verifies them
-and rolls back automatically if a new version fails to start. The NAS daemon can
-be updated from the app after your confirmation.
+The desktop app checks at startup and every few hours. It verifies the Ed25519
+signature of the `go-stable` channel manifest and the artifact hash, and rolls
+back by itself if a new version fails to start twice. The daemon can be updated
+from *Settings → About* after confirmation; `.deb` installs update via your
+package manager. Manual checks: `nasbox-go update-check` / `server-update-check`.
 
-## Command line
+## Command line highlights
 
 ```
-nasbox-go gui                      open the app (single instance)
-nasbox-go sync                     run one sync pass
-nasbox-go doctor [--json]          check the setup (server, locks, errors)
-nasbox-go versions <file>          previous versions of a file
-nasbox-go status | show            show the status / bring the window forward
-nasbox-go update-check | update-install
+nasbox-go gui                       open the app (single instance)
+nasbox-go sync                      run one sync pass
+nasbox-go doctor [--json]           check setup, SSH, locks and daemon
+nasbox-go browse [path]             browse the NAS (works in ghost mode)
+nasbox-go upload <file> [path]      publish a file to the NAS
+nasbox-go download <path>           download a file or folder
+nasbox-go versions <file>           previous versions of a file
+nasbox-go status | show             sync status / bring the window forward
+nasbox-go confirm-delete            approve a blocked mass deletion
+nasbox-go update-install            install the checked client update
 ```
 
-Run `nasbox-go` without arguments for the complete list.
+On the NAS: `nasbox-server --status`, `--print-config`, `--self-check`,
+`--capabilities`, `--metrics`, `--run-once`, `--restart`. Run `nasbox-go` with no
+arguments for the full client command list.
 
 ## Security
 
-- Traffic between the PC and the NAS goes through SSH; there is no NASBox cloud.
-- The web interface is read-only until you set a password. Writes require the
-  password, and failed logins are rate-limited. Share links are random, expire,
-  can be revoked, and always download as attachments.
-- Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+- PC ↔ NAS traffic goes through SSH. There is no NASBox cloud and no account.
+- The web UI is read-only and loopback-only until a password is set; failed
+  logins are rate-limited. Share links are random, can expire or be revoked, and
+  always download as attachments.
+- Deletions are guarded, interrupted operations recover from persistent intents,
+  and an ambiguous case is reported rather than guessed.
+- Please report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ## Building from source
+
+Sources live in `client-go/cmd/nasbox` (desktop, Fyne) and
+`client-go/cmd/nasbox-server` (daemon); see [client-go/README.md](client-go/README.md).
 
 ```bash
 cd client-go
 go vet ./... && go test ./...
-go build -trimpath -ldflags='-s -w' -o nasbox-go ./cmd/nasbox
+go build -trimpath -ldflags='-s -w' -o nasbox-go ./cmd/nasbox                    # desktop, needs CGO
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o nasbox-server ./cmd/nasbox-server
 ```
 
-Go 1.27+ and a CGO toolchain are needed for the desktop app; the NAS daemon
-(`./cmd/nasbox-server`) builds with `CGO_ENABLED=0`. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Roadmap
-
-Planned next: a smoother Windows client, a deduplicated history to save NAS space,
-folder management and renaming from the web interface, and a simpler conflict
-screen. Suggestions are welcome as issues.
+Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Support the project
 
 NASBox is free software. If it is useful to you, you can support its development:
 
 [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?style=for-the-badge&logo=paypal)](https://www.paypal.com/donate/?business=azanzani%40gmail.com&item_name=NASBox)
+
+The client also links to the [GitHub project](https://github.com/buzzqw/NASBox)
+and this donation page from its sidebar and About tab. Bug reports and suggestions
+are welcome as GitHub issues.
 
 ## License
 

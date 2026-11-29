@@ -213,6 +213,7 @@ func (c *clientApp) renderRecent() {
 		c.recentBox.Add(row)
 	}
 	c.recentBox.Refresh()
+	c.refreshHomeSummary()
 	if c.homeBox != nil {
 		c.homeBox.Refresh()
 	}
