@@ -29,6 +29,10 @@ func (c *clientApp) buildDifferencesPane() fyne.CanvasObject {
 	c.diffExplained = widget.NewLabel(tr("ui.differences.explain", nil))
 	c.diffExplained.Wrapping = fyne.TextWrapWord
 	c.diffExplained.Importance = widget.LowImportance
+	c.diffProgress = widget.NewLabel("")
+	c.diffProgress.Wrapping = fyne.TextWrapWord
+	c.diffProgress.Importance = widget.LowImportance
+	c.diffProgress.Hide()
 	c.diffList = newRowList(
 		func() int { return len(c.diffEntries) }, 220, 150,
 		func(id int, row *listRow) {
@@ -48,15 +52,20 @@ func (c *clientApp) buildDifferencesPane() fyne.CanvasObject {
 		}
 		c.diffList.UnselectAll()
 	}
+	resolveAll := newHintButton(tr("ui.differences.resolve_all", nil), theme.ConfirmIcon(),
+		tr("ui.differences.resolve_all_hint", nil), widget.HighImportance, c.showBulkDifferenceDialog, c.setHint)
 	run := newHintButton(tr("audit.run_now", nil), theme.ViewRefreshIcon(),
-		tr("audit.run_now_tooltip", nil), widget.LowImportance, c.onAudit, c.setHint)
+		tr("audit.run_now_tooltip", nil), widget.MediumImportance, c.onAudit, c.setHint)
+	syncNow := newHintButton(tr("ui.action.sync_short", nil), theme.ViewRefreshIcon(),
+		tr("ui.differences.sync_hint", nil), widget.LowImportance, c.onSync, c.setHint)
 	c.refreshDifferences()
 	return container.NewBorder(
 		container.NewVBox(
 			c.diffSummary,
 			c.diffExplained,
+			c.diffProgress,
 		),
-		buttonRows(1, run), nil, nil, c.diffList,
+		buttonRows(3, resolveAll, run, syncNow), nil, nil, c.diffList,
 	)
 }
 
@@ -144,10 +153,18 @@ func (c *clientApp) refreshDifferences() {
 	}
 	if c.diffExplained != nil {
 		if len(entries) > 0 {
+			text := tr("ui.differences.explain", nil)
+			if stale {
+				text = tr("ui.differences.explain_stale", map[string]any{"when": when})
+			}
+			c.diffExplained.SetText(text)
 			c.diffExplained.Show()
 		} else {
 			c.diffExplained.Hide()
 		}
+	}
+	if c.diffProgress != nil && !c.auditRunning {
+		c.diffProgress.Hide()
 	}
 	if c.diffList != nil {
 		c.diffList.Refresh()
@@ -261,4 +278,160 @@ func (c *clientApp) verifyDifference(relative string) string {
 	default:
 		return tr("ui.differences.verify_diff", nil)
 	}
+}
+
+// showBulkDifferenceDialog is the "what do I do with all of these?" answer:
+// re-run the audit, let the normal sync decide, force one side, or ignore the
+// report. It exists because a list of 93 files with only per-row actions is
+// not a solution.
+func (c *clientApp) showBulkDifferenceDialog() {
+	count := len(c.diffEntries)
+	if count == 0 {
+		return
+	}
+	body := widget.NewLabel(tr("ui.differences.bulk_body", map[string]any{"count": formatCount(count)}))
+	body.Wrapping = fyne.TextWrapWord
+	var dlg *dialog.CustomDialog
+	content := container.NewVBox(
+		body,
+		plainButton(tr("ui.differences.bulk_sync", nil), theme.ViewRefreshIcon(),
+			tr("ui.differences.bulk_sync_hint", nil), widget.HighImportance, func() {
+				dlg.Hide()
+				c.onSync()
+			}, c.setHint),
+		plainButton(tr("ui.differences.bulk_upload", nil), theme.UploadIcon(),
+			tr("ui.differences.bulk_upload_hint", nil), widget.MediumImportance, func() {
+				dlg.Hide()
+				c.confirmBulkUpload()
+			}, c.setHint),
+		plainButton(tr("ui.differences.bulk_download", nil), theme.DownloadIcon(),
+			tr("ui.differences.bulk_download_hint", nil), widget.MediumImportance, func() {
+				dlg.Hide()
+				c.confirmBulkDownload()
+			}, c.setHint),
+		plainButton(tr("ui.differences.ignore_all", nil), theme.CancelIcon(),
+			tr("ui.differences.ignore_all_hint", nil), widget.LowImportance, func() {
+				dlg.Hide()
+				c.ignoreAllDifferences()
+			}, c.setHint),
+	)
+	dlg = dialog.NewCustom(tr("ui.differences.bulk_title", nil), tr("ui.action.close", nil), content, c.window)
+	dlg.Resize(fyne.NewSize(560, content.MinSize().Height+120))
+	dlg.Show()
+}
+
+// bulkUploads builds the local/remote pairs that can actually be uploaded.
+func (c *clientApp) bulkUploads() []transfer.LocalUpload {
+	uploads := make([]transfer.LocalUpload, 0, len(c.diffEntries))
+	for _, diff := range c.diffEntries {
+		local := filepath.Join(c.cfg.LocalRoot(), filepath.FromSlash(diff.Path))
+		if info, err := os.Stat(local); err == nil && info.Mode().IsRegular() {
+			uploads = append(uploads, transfer.LocalUpload{Local: local, Remote: diff.Path})
+		}
+	}
+	return uploads
+}
+
+func (c *clientApp) confirmBulkUpload() {
+	uploads := c.bulkUploads()
+	if len(uploads) == 0 {
+		dialog.ShowInformation(tr("ui.differences.bulk_upload", nil),
+			tr("ui.differences.nothing_to_upload", nil), c.window)
+		return
+	}
+	paths := make([]string, 0, len(uploads))
+	for _, upload := range uploads {
+		paths = append(paths, upload.Remote)
+	}
+	dialog.ShowConfirm(tr("ui.differences.bulk_upload_title", map[string]any{"count": formatCount(len(uploads))}),
+		tr("ui.differences.bulk_upload_body", map[string]any{"count": formatCount(len(uploads))}),
+		func(ok bool) {
+			if !ok {
+				return
+			}
+			c.uploadBatch(uploads, 0, func(success bool) {
+				if success {
+					c.markDifferencesResolved(paths)
+				}
+			})
+		}, c.window)
+}
+
+func (c *clientApp) confirmBulkDownload() {
+	paths := make([]string, 0, len(c.diffEntries))
+	for _, diff := range c.diffEntries {
+		paths = append(paths, diff.Path)
+	}
+	if len(paths) == 0 {
+		return
+	}
+	dialog.ShowConfirm(tr("ui.differences.bulk_download_title", map[string]any{"count": formatCount(len(paths))}),
+		tr("ui.differences.bulk_download_body", map[string]any{"count": formatCount(len(paths))}),
+		func(ok bool) {
+			if !ok {
+				return
+			}
+			c.downloadDifferences(paths)
+		}, c.window)
+}
+
+// downloadDifferences takes the NAS copy of every listed file, one after the
+// other (the backend fetches one path at a time), and reports the outcome.
+func (c *clientApp) downloadDifferences(paths []string) {
+	if c.diffProgress != nil {
+		c.diffProgress.SetText(tr("ui.differences.bulk_progress", map[string]any{
+			"done": "0", "total": formatCount(len(paths)),
+		}))
+		c.diffProgress.Show()
+	}
+	go func() {
+		failed := 0
+		resolved := make([]string, 0, len(paths))
+		for index, path := range paths {
+			fyne.Do(func() {
+				if c.diffProgress != nil {
+					c.diffProgress.SetText(tr("ui.differences.bulk_progress", map[string]any{
+						"done": formatCount(index + 1), "total": formatCount(len(paths)),
+					}))
+				}
+			})
+			if err := transfer.DownloadRemotePath(c.client, c.syncTransfers(), path); err != nil {
+				failed++
+				continue
+			}
+			resolved = append(resolved, path)
+		}
+		fyne.Do(func() {
+			if c.diffProgress != nil {
+				c.diffProgress.Hide()
+			}
+			c.appendAction(tr("ui.differences.bulk_download_done", map[string]any{
+				"count": formatCount(len(resolved)), "failed": formatCount(failed),
+			}))
+			c.markDifferencesResolved(resolved)
+			c.refreshBrowse()
+			c.refreshStats()
+		})
+	}()
+}
+
+// ignoreAllDifferences hides the current report entries until the next audit.
+func (c *clientApp) ignoreAllDifferences() {
+	paths := make([]string, 0, len(c.diffEntries))
+	for _, diff := range c.diffEntries {
+		paths = append(paths, diff.Path)
+	}
+	c.markDifferencesResolved(paths)
+}
+
+// markDifferencesResolved retires the entries we just fixed (or ignored), so
+// the list reflects the action immediately instead of waiting for an audit.
+func (c *clientApp) markDifferencesResolved(paths []string) {
+	if c.ignoredDiffs == nil {
+		c.ignoredDiffs = map[string]bool{}
+	}
+	for _, path := range paths {
+		c.ignoredDiffs[path] = true
+	}
+	c.refreshDifferences()
 }

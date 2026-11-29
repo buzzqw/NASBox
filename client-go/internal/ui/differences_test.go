@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nasbox-go/internal/integrity"
 )
 
 func TestDifferencesTabListsLastAudit(t *testing.T) {
@@ -96,5 +98,19 @@ func TestDifferencesHideInternalPathsAndExplain(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("la riga Cosa richiede te non cita il referto (%q): %+v", c.diffAt, c.needs())
+	}
+}
+
+// "Ignore all" must empty the list immediately, not after the next audit.
+func TestDifferencesIgnoreAllEmptiesTheList(t *testing.T) {
+	c := newTestClient(t)
+	c.diffEntries = []integrity.Difference{
+		{Path: "Documenti/a.txt", Detail: "content_mismatch"},
+		{Path: "Foto/b.jpg", Detail: "missing_local"},
+	}
+	c.ignoredDiffs = map[string]bool{}
+	c.ignoreAllDifferences()
+	if len(c.diffEntries) != 0 {
+		t.Fatalf("dopo Ignora tutti restano %d voci", len(c.diffEntries))
 	}
 }

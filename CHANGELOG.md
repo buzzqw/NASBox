@@ -4,6 +4,21 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.29.2 - 2026-11-29
+
+Client 1.29.2, daemon 3.39.5 (unchanged).
+
+- **A way out of the Differences list.** A report with dozens of files used to
+  offer only one dialog per row. The tab now has **Resolve all**: sync now and
+  let NASBox decide file by file, upload every listed file to the NAS, download
+  every NAS copy, or ignore the report until the next audit. Each choice shows
+  the count and asks for confirmation before touching anything.
+- The audit now shows its progress ("1.250 of 4.213") and cannot be started
+  twice from the same window; a stale report is labelled as such in the
+  explanation as well as in the summary.
+- A bulk download retires only the entries that actually succeeded; failed ones
+  stay in the list.
+
 ## 1.29.1 - 2026-11-29
 
 Client 1.29.1, daemon 3.39.5 (unchanged).

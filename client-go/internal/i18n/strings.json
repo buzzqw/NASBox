@@ -7037,5 +7037,89 @@
   "ui.differences.kind_missing_short": {
     "it": "assente qui",
     "en": "missing here"
+  },
+  "ui.differences.resolve_all": {
+    "it": "Risolvi tutti...",
+    "en": "Resolve all..."
+  },
+  "ui.differences.resolve_all_hint": {
+    "it": "Scegli se sincronizzare, caricare o scaricare i file elencati",
+    "en": "Choose whether to sync, upload or download the listed files"
+  },
+  "ui.differences.sync_hint": {
+    "it": "Lascia decidere a NASBox: carica le modifiche locali e scarica quelle del NAS",
+    "en": "Let NASBox decide: upload local changes and download NAS ones"
+  },
+  "ui.differences.explain_stale": {
+    "it": "Il referto è del {when} e potrebbe essere vecchio: prima rieseguilo, poi risolvi quello che resta. Clicca una riga per le opzioni su un singolo file.",
+    "en": "The report is from {when} and may be stale: run it again first, then resolve what remains. Click a row for the options on a single file."
+  },
+  "ui.differences.bulk_title": {
+    "it": "Risolvi tutti i file elencati",
+    "en": "Resolve all listed files"
+  },
+  "ui.differences.bulk_body": {
+    "it": "Ci sono {count} file diversi dal NAS. Scegli come risolverli: l'operazione riguarda solo i file di questo elenco.",
+    "en": "There are {count} files that differ from the NAS. Choose how to resolve them: only the files in this list are affected."
+  },
+  "ui.differences.bulk_sync": {
+    "it": "Sincronizza ora (consigliato)",
+    "en": "Sync now (recommended)"
+  },
+  "ui.differences.bulk_sync_hint": {
+    "it": "NASBox decide file per file: carica le modifiche locali e scarica quelle del NAS",
+    "en": "NASBox decides file by file: uploads local changes and downloads NAS ones"
+  },
+  "ui.differences.bulk_upload": {
+    "it": "Carica tutti sul NAS",
+    "en": "Upload all to the NAS"
+  },
+  "ui.differences.bulk_upload_hint": {
+    "it": "Le copie sul NAS vengono sostituite da quelle di questo PC",
+    "en": "The NAS copies are replaced by the ones on this PC"
+  },
+  "ui.differences.bulk_upload_title": {
+    "it": "Caricare {count} file sul NAS?",
+    "en": "Upload {count} files to the NAS?"
+  },
+  "ui.differences.bulk_upload_body": {
+    "it": "Le copie sul NAS di questi file verranno sostituite da quelle di questo PC. Le versioni precedenti restano nello storico.",
+    "en": "The NAS copies of these files will be replaced by the ones on this PC. Previous versions stay in the history."
+  },
+  "ui.differences.nothing_to_upload": {
+    "it": "Nessun file di questo elenco esiste su questo PC: usa Scarica tutti dal NAS.",
+    "en": "None of the listed files exists on this PC: use Download all from the NAS."
+  },
+  "ui.differences.bulk_download": {
+    "it": "Scarica tutti dal NAS",
+    "en": "Download all from the NAS"
+  },
+  "ui.differences.bulk_download_hint": {
+    "it": "Le copie su questo PC vengono sostituite da quelle del NAS",
+    "en": "The copies on this PC are replaced by the NAS ones"
+  },
+  "ui.differences.bulk_download_title": {
+    "it": "Scaricare {count} file dal NAS?",
+    "en": "Download {count} files from the NAS?"
+  },
+  "ui.differences.bulk_download_body": {
+    "it": "Le copie attuali su questo PC di questi file verranno sostituite da quelle del NAS.",
+    "en": "The current copies of these files on this PC will be replaced by the NAS ones."
+  },
+  "ui.differences.bulk_download_done": {
+    "it": "{count} file scaricati dal NAS · {failed} errori",
+    "en": "{count} files downloaded from the NAS · {failed} errors"
+  },
+  "ui.differences.bulk_progress": {
+    "it": "{done} di {total}",
+    "en": "{done} of {total}"
+  },
+  "ui.differences.ignore_all": {
+    "it": "Ignora tutti (fino al prossimo audit)",
+    "en": "Ignore all (until the next audit)"
+  },
+  "ui.differences.ignore_all_hint": {
+    "it": "Nasconde questo elenco senza toccare i file",
+    "en": "Hides this list without touching the files"
   }
 }

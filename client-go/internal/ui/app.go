@@ -332,9 +332,11 @@ type clientApp struct {
 
 	diffEntries   []integrity.Difference
 	diffExplained *widget.Label
+	diffProgress  *widget.Label
 	diffHidden    int
 	diffAt        string
 	ignoredDiffs  map[string]bool
+	auditRunning  bool
 	diffSummary   *widget.Label
 	diffList      *widget.List
 
@@ -1725,22 +1727,51 @@ func (c *clientApp) pausedForNow() bool {
 }
 
 func (c *clientApp) onAudit() {
+	if c.auditRunning {
+		return
+	}
+	c.auditRunning = true
+	if c.diffProgress != nil {
+		c.diffProgress.SetText(tr("audit.running", nil))
+		c.diffProgress.Show()
+	}
 	c.appendLog(tr("audit.running", nil))
 	go func() {
 		raw, err := c.client.ManifestExport("")
 		if err != nil {
 			c.appendLog(tr("audit.error", map[string]any{"detail": err.Error()}))
+			fyne.Do(func() { c.finishAudit() })
 			return
 		}
 		manifest, err := remote.ParseManifest(raw)
 		if err != nil {
 			c.appendLog(tr("audit.error", map[string]any{"detail": err.Error()}))
+			fyne.Do(func() { c.finishAudit() })
 			return
 		}
-		report := integrity.Run(c.cfg, manifest, version.AppVersion, nil)
+		report := integrity.Run(c.cfg, manifest, version.AppVersion, func(done, total int) {
+			fyne.Do(func() {
+				if c.diffProgress != nil && c.auditRunning {
+					c.diffProgress.SetText(tr("ui.differences.bulk_progress", map[string]any{
+						"done": formatCount(done), "total": formatCount(total),
+					}))
+				}
+			})
+		})
 		c.appendLog(fmt.Sprintf("%s — %d, %d", report.Status, report.FilesChecked, len(report.Differences)))
-		c.refreshStats()
+		fyne.Do(func() {
+			c.finishAudit()
+			c.refreshStats()
+		})
 	}()
+}
+
+// finishAudit clears the running state whether the audit succeeded or not.
+func (c *clientApp) finishAudit() {
+	c.auditRunning = false
+	if c.diffProgress != nil {
+		c.diffProgress.Hide()
+	}
 }
 
 func (c *clientApp) onPreview() {
@@ -2225,17 +2256,19 @@ func (c *clientApp) uploadLocalFiles(locals []string) {
 		c.appendLog(tr("browse.upload_failed_title", nil) + ": " + tr("ui.browse.drop_invalid", nil))
 		return
 	}
-	c.uploadBatch(uploads, skipped)
+	c.uploadBatch(uploads, skipped, nil)
 }
 
 // uploadPairs sends exactly the given local/remote pairs. Used by the
 // difference dialog, where the remote path is known and must not depend on the
 // folder currently shown in the browser.
 func (c *clientApp) uploadPairs(uploads []transfer.LocalUpload) {
-	c.uploadBatch(uploads, 0)
+	c.uploadBatch(uploads, 0, nil)
 }
 
-func (c *clientApp) uploadBatch(uploads []transfer.LocalUpload, skipped int) {
+// uploadBatch sends the files and calls onDone on the UI thread with the
+// outcome: the bulk difference dialog uses it to retire the entries it fixed.
+func (c *clientApp) uploadBatch(uploads []transfer.LocalUpload, skipped int, onDone func(bool)) {
 	if len(uploads) == 0 {
 		return
 	}
@@ -2253,6 +2286,9 @@ func (c *clientApp) uploadBatch(uploads []transfer.LocalUpload, skipped int) {
 				c.appendLog(tr("browse.upload_failed_title", nil) + ": " + uploadErr.Error())
 				c.showDownloadNotice(tr("browse.upload_failed_title", nil) + ": " + uploadErr.Error())
 				dialog.ShowError(uploadErr, c.window)
+				if onDone != nil {
+					onDone(false)
+				}
 				return
 			}
 			done := lt("Caricato sul NAS: ", "Uploaded to the NAS: ") + uploads[0].Remote
@@ -2265,6 +2301,9 @@ func (c *clientApp) uploadBatch(uploads []transfer.LocalUpload, skipped int) {
 			c.appendAction(done)
 			c.showDownloadNotice(done)
 			c.refreshBrowse()
+			if onDone != nil {
+				onDone(true)
+			}
 		})
 	}()
 }
