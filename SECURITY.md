@@ -1,15 +1,16 @@
 # Security Policy
 
-## Versioni supportate
+## Supported versions
 
-Le correzioni di sicurezza vengono applicate alla versione stabile piu recente.
+Security fixes are applied to the most recent stable version.
 
-## Segnalare una vulnerabilita
+## Reporting a vulnerability
 
-Non aprire una issue pubblica con dettagli sfruttabili, chiavi, indirizzi IP o
-configurazioni reali. Dopo la pubblicazione su GitHub, usa la segnalazione
-privata di vulnerabilita del repository, se abilitata; altrimenti contatta in
-privato il proprietario del repository tramite il suo profilo GitHub.
+Do not open a public issue with exploitable details, keys, IP addresses or real
+configurations. After publication on GitHub, use the repository's private
+vulnerability reporting, if enabled; otherwise contact the repository owner
+privately via their GitHub profile.
 
-Includi passi per riprodurre il problema, versioni di client e server coinvolte
-e il possibile impatto. Riceverai conferma e aggiornamenti sul rimedio.
+Include steps to reproduce the issue, the client and server versions involved
+and the possible impact. You will receive confirmation and updates on the
+remedy.

@@ -1,54 +1,54 @@
-# Installazione e deploy — note operative
+# Installation and deployment — operational notes
 
-Questo file registra **dove** gira NASBox e **come** è stato aggiornato. Non
-contiene password, chiavi o segreti: per la configurazione effettiva leggere
-`server/server.conf` sul NAS (non committato).
+This file records **where** NASBox runs and **how** it has been updated. It
+contains no passwords, keys or secrets: for the actual configuration, read
+`server/server.conf` on the NAS (not committed).
 
-## Stato installato (2026-11-27)
+## Installed state (2026-11-27)
 
-| Componente | Versione | Posizione |
+| Component | Version | Location |
 |---|---|---|
-| Demone NAS (Go) | **3.38.0** | `andres@192.168.1.119:/volume1/Varie/nasbox-server/nasbox-server` |
-| Wrapper demone | — | `/volume1/Varie/nasbox-server/nasbox-server.sh` → `nasbox-server -c /volume1/Varie/sync-daemon/server/server.conf "$@"` |
-| Config demone | — | `/volume1/Varie/sync-daemon/server/server.conf` (esclusa da git) |
-| Stato demone | — | `/volume1/Varie/sync-daemon/server/state/` |
-| Condivisione NAS | — | `/volume1/NASBox` |
-| Client Linux | **1.26.0** | `~/.local/bin/nasbox-go` su 122 e 134 |
-| Launcher consultazione | — | `~/.local/bin/nasbox-ghost` → `nasbox-go -ghost "$@"` (senza argomenti apre la GUI; 122 e 134) |
-| Canale update Go | `go-stable` | `/volume1/NASBox/.nasbox-client-update-go/` (`manifest-go.json`, `nasbox-go-<ver>`) |
+| NAS daemon (Go) | **3.38.0** | `andres@192.168.1.119:/volume1/Varie/nasbox-server/nasbox-server` |
+| Daemon wrapper | — | `/volume1/Varie/nasbox-server/nasbox-server.sh` → `nasbox-server -c /volume1/Varie/sync-daemon/server/server.conf "$@"` |
+| Daemon config | — | `/volume1/Varie/sync-daemon/server/server.conf` (excluded from git) |
+| Daemon state | — | `/volume1/Varie/sync-daemon/server/state/` |
+| NAS share | — | `/volume1/NASBox` |
+| Linux client | **1.26.0** | `~/.local/bin/nasbox-go` on 122 and 134 |
+| Browse-only launcher | — | `~/.local/bin/nasbox-ghost` → `nasbox-go -ghost "$@"` (opens the GUI with no arguments; 122 and 134) |
+| Go update channel | `go-stable` | `/volume1/NASBox/.nasbox-client-update-go/` (`manifest-go.json`, `nasbox-go-<ver>`) |
 
-Il demone gira come processo unico con timer interno di **720 minuti** (12 ore).
-`--status` è il modo rapido per verificarne lo stato.
+The daemon runs as a single process with an internal **720-minute** timer
+(12 hours). `--status` is the quick way to check its state.
 
-Nel menu applicazioni ci sono solo due voci NASBox: **NASBox** (client Go, con
-sincronizzazione) e **NASBox GHOST** (sola consultazione, senza sync automatico).
-La vecchia voce `sync-daemon-client.desktop` del client Python è stata rimossa:
-il client Python non è più nel repo.
+There are only two NASBox entries in the applications menu: **NASBox** (the Go
+client, with sync) and **NASBox GHOST** (browse-only, without automatic sync).
+The old `sync-daemon-client.desktop` entry from the Python client was removed:
+the Python client is no longer in the repo.
 
-## Backup fatti durante gli aggiornamenti
+## Backups made during updates
 
-- `nasbox-server.prev-3.37.0-20261127` — demone precedente al rilascio 3.38.0.
-- `nasbox-server.prev-3.36.0-20261126` — demone precedente (anche
-  `nasbox-server.prev-3.36.0` e `.prev-3.35.0` già presenti nella cartella).
+- `nasbox-server.prev-3.37.0-20261127` — daemon before the 3.38.0 release.
+- `nasbox-server.prev-3.36.0-20261126` — previous daemon (also
+  `nasbox-server.prev-3.36.0` and `.prev-3.35.0` already present in the folder).
 - `/volume1/Varie/sync-daemon/server/server.conf.bak-20261126-2000` — config
-  prima dell'aggiunta delle chiavi chunk.
-- I client hanno `~/.local/bin/nasbox-go.bak` gestito dall'updater, con
+  before the chunk keys were added.
+- Clients have `~/.local/bin/nasbox-go.bak` managed by the updater, with
   `nasbox-go.update-state.json` (`NEW_INSTALLED` / `CONFIRMED`).
 
-## Configurazione chunk attiva (valori, non segreti)
+## Active chunk configuration (values, not secrets)
 
 ```
-CHUNK_MAX_MB=4096            # quota store chunk (store reale ~153 MB)
+CHUNK_MAX_MB=4096            # chunk store quota (actual store ~153 MB)
 CHUNK_FSCK_DAYS=7
 CHUNK_SCRUB_HOUR=3
-CHUNK_SCRUB_WINDOW_HOURS=5   # finestra 03:00-07:59; 0 = sempre
-CHUNK_SCRUB_NICE=10          # priorita' CPU di GC e fsck
+CHUNK_SCRUB_WINDOW_HOURS=5   # window 03:00-07:59; 0 = always
+CHUNK_SCRUB_NICE=10          # CPU priority of GC and fsck
 ```
 
-Le stesse chiavi sono accettate anche dal vecchio demone bash
-(allowlist in `server/sync-daemon-server.sh`), così `server.conf`resta condivisa.
+The same keys are also accepted by the old bash daemon (allowlist in
+`server/sync-daemon-server.sh`), so `server.conf` stays shared.
 
-## Capacità dichiarate dal NAS (rilevate, non inventate)
+## Capabilities declared by the NAS (detected, not invented)
 
 ```
 CPU_COUNT=4  MEM_TOTAL_MB=987  DISK_ROTATIONAL=1  FS_TYPE=ext4
@@ -57,82 +57,82 @@ FILE_STATES_PARALLELISM=4  CHUNK_TRANSFER_VERSION=3
 CAPABILITIES=... chunk_quota_v1, chunk_scrub_v1, server_metrics_v1, private_rsync
 ```
 
-## Comandi di verifica usati
+## Verification commands used
 
 ```bash
-# sul NAS
+# on the NAS
 /volume1/Varie/nasbox-server/nasbox-server --status
 /volume1/Varie/nasbox-server/nasbox-server --capabilities
 /volume1/Varie/nasbox-server/nasbox-server --print-config | grep -i chunk
 /volume1/Varie/nasbox-server/nasbox-server --metrics | grep -E 'PERF_|CHUNK_HAS|CHUNK_FSCK'
 
-# dai client
+# from the clients
 nasbox-go version
 nasbox-go doctor --json
-nasbox-ghost version          # launcher modalita' consultazione
+nasbox-ghost version          # browse-only launcher mode
 ```
 
-## Procedura di rilascio usata
+## Release procedure used
 
-1. Modifiche e test in copia di lavoro (`go vet ./... && go test ./...` su un
-   client con Go; il NAS non ha Go).
-2. Commit sul repo, bundle → NAS → `git merge --ff-only` → `git push origin master`.
+1. Changes and tests in a working copy (`go vet ./... && go test ./...` on a
+   client with Go; the NAS has no Go).
+2. Commit to the repo, bundle → NAS → `git merge --ff-only` → `git push origin master`.
 3. Server: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/nasbox-server`
-   (il NAS è ARM64; un binario amd64 dà `Exec format error`). Copia su volume,
-   backup del precedente, `mv`, `--restart`.
-4. Client: `go build ./cmd/nasbox` (amd64), copia sul NAS, poi
+   (the NAS is ARM64; an amd64 binary gives `Exec format error`). Copy to the
+   volume, back up the previous one, `mv`, `--restart`.
+4. Client: `go build ./cmd/nasbox` (amd64), copy to the NAS, then
    `python3 tools/publish_go_client.py --binary ... --dest-dir /volume1/NASBox/.nasbox-client-update-go --keep 2`.
-5. Aggiornamento dei client: `nasbox-go update-install` + riavvio della GUI
-   (122 e 134). Verificare `nasbox-go version`.
+5. Client update: `nasbox-go update-install` + GUI restart
+   (122 and 134). Verify `nasbox-go version`.
 
-Nota: il canale di update Go si chiama `go-stable` e usa `manifest-go.json`;
-quello Python legacy non va più pubblicato.
+Note: the Go update channel is called `go-stable` and uses `manifest-go.json`;
+the legacy Python channel must no longer be published.
 
-## Robustezza operativa (3.39.0 / client 1.27.0)
+## Operational robustness (3.39.0 / client 1.27.0)
 
-Tre cose non si possono fare dal repo e vanno impostate una volta sul NAS.
+There are three things that cannot be done from the repo and need to be set up
+once on the NAS.
 
-1. **Timeout delle sessioni SSH lasciate aperte** (richiede root/amministratore
-   DSM). Senza, un client che sparisce senza chiudere la sessione può tenere la
-   connessione mezza aperta per ore:
+1. **Timeout for SSH sessions left open** (requires root/DSM administrator
+   access). Without it, a client that disappears without closing its session
+   can keep the connection half-open for hours:
 
    ```bash
    sudo vi /etc/ssh/sshd_config
-   # decommentare o aggiungere:
+   # uncomment or add:
    ClientAliveInterval 60
    ClientAliveCountMax 3
-   sudo synosystemctl restart sshd   # oppure: sudo systemctl restart sshd
+   sudo synosystemctl restart sshd   # or: sudo systemctl restart sshd
    ```
 
-   Con questi valori sshd chiude una sessione muta dopo ~3 minuti. Il lease
-   globale viene rilasciato dal `flock` alla chiusura della sessione.
+   With these values sshd closes a silent session after ~3 minutes. The global
+   lease is released by `flock` when the session closes.
 
-2. **Attività pianificata DSM per il watchdog** (Pannello di controllo →
-   Utilità pianificate → Crea → Script definito dall'utente), ogni **30
-   minuti**, utente `andres`:
+2. **DSM scheduled task for the watchdog** (Control Panel → Task Scheduler →
+   Create → User-defined script), every **30 minutes**, user `andres`:
 
    ```bash
    /volume1/Varie/sync-daemon/tools/nasbox-watchdog.sh
    ```
 
-   Lo script esegue `--self-check --quick` (non apre l'indice SQLite, quindi non
-   tocca il disco), riavvia il demone se è fermo e lascia nel log dell'attività
-   una riga per ogni controllo fallito. Il controllo completo gira una volta al
-   giorno. Non scendere sotto i 30 minuti: un controllo completo ogni pochi
-   minuti impedisce l'ibernazione degli hard disk.
+   The script runs `--self-check --quick` (it does not open the SQLite index, so
+   it does not touch the disk), restarts the daemon if it is stopped and leaves
+   one line in the task log for every failed check. The full check runs once a
+   day. Do not go below 30 minutes: a full check every few minutes prevents the
+   hard disks from hibernating.
 
-3. **Scadenza del lease** in `server.conf` (runtime, non si committa):
+3. **Lease expiry** in `server.conf` (runtime, not committed):
 
    ```ini
    SYNC_LOCK_MAX_AGE_MINUTES=120
    ```
 
-   Il demone controlla ogni minuto il file `state/lease-holder.json`; se un
-   client con heartbeat (≥ 1.27.0) è silenzioso da più di 120 minuti, termina
-   il processo `--transfer-wait` e libera il lock. I client più vecchi non
-   mandano heartbeat e non vengono mai interrotti.
+   The daemon checks the `state/lease-holder.json` file every minute; if a
+   client with heartbeats (≥ 1.27.0) has been silent for more than 120 minutes,
+   it terminates the `--transfer-wait` process and frees the lock. Older clients
+   do not send heartbeats and are never terminated.
 
-Verifica dopo il deploy:
+Verification after deployment:
 
 ```bash
 /volume1/Varie/nasbox-server/nasbox-server -c /volume1/Varie/sync-daemon/server/server.conf --self-check
@@ -140,53 +140,53 @@ Verifica dopo il deploy:
 ls -l /volume1/Varie/sync-daemon/server/state/access.log*
 ```
 
-### Ibernazione degli hard disk
+### Hard-disk hibernation
 
-Cosa tocca il disco e quando (misurato il 2026-11-27 sul DS420j):
+What touches the disk and when (measured 2026-11-27 on a DS420j):
 
-- **Heartbeat del lease**: esiste solo mentre un client tiene il lease, cioè
-  durante un trasferimento. A NAS fermo non c'è lease, quindi nessun frame e
-  nessuna scrittura. Scrive due file da poche centinaia di byte ogni 30 s, ma
-  con i dischi già attivi per il trasferimento.
-- **Ticker del demone** (ogni 60 s): legge solo `lease-holder.json`, che di
-  solito non esiste. Misurato a sistema fermo: `read_bytes` e `write_bytes` del
-  processo demone invariati (0 byte) in 90 secondi.
-- **Access log**: scrive solo quando arriva una richiesta alla UI/API. Un
-  monitoraggio che interroga la web UI ogni minuto tiene i dischi svegli: è
-  l'unico caso da evitare.
-- **Watchdog `--self-check`**: la versione completa apre l'indice SQLite e
-  quindi legge/scrive; per questo lo script usa `--quick` a ogni giro e il
-  controllo completo una volta al giorno.
-- **Fuori da NASBox**: sul NAS il sistema scrive comunque ~1 MB ogni 90 secondi
-  sulla partizione di sistema (RAID1), quindi l'ibernazione è già poco
-  praticabile a prescindere dal demone.
+- **Lease heartbeat**: exists only while a client holds the lease, i.e. during
+  a transfer. When the NAS is idle there is no lease, so no frames and no
+  writes. It writes two files of a few hundred bytes every 30 s, but with the
+  disks already active for the transfer.
+- **Daemon ticker** (every 60 s): only reads `lease-holder.json`, which normally
+  does not exist. Measured while idle: the daemon process's `read_bytes` and
+  `write_bytes` unchanged (0 bytes) over 90 seconds.
+- **Access log**: only written when a request arrives at the UI/API. A monitor
+  that queries the web UI every minute keeps the disks awake: it is the only
+  case to avoid.
+- **Watchdog `--self-check`**: the full version opens the SQLite index and
+  therefore reads/writes; that is why the script uses `--quick` on every round
+  and the full check once a day.
+- **Outside NASBox**: the NAS system still writes ~1 MB every 90 seconds to the
+  system partition (RAID1), so hibernation is already hardly practical
+  regardless of the daemon.
 
-## Verifica finale dopo il deploy 1.23.0 / 3.37.0
+## Final verification after the 1.23.0 / 3.37.0 deployment
 
-- `--status` → v3.37.0, demone in esecuzione, ultimo pass registrato.
+- `--status` → v3.37.0, daemon running, last pass recorded.
 - `--capabilities` → `chunk_quota_v1`, `chunk_scrub_v1`, `server_metrics_v1`,
-  `private_rsync`; `RSYNC_VERSION=3.5.1` (sistema 3.1.2).
+  `private_rsync`; `RSYNC_VERSION=3.5.1` (system 3.1.2).
 - `--print-config` → `CHUNK_MAX_MB=4096`, `CHUNK_SCRUB_HOUR=3`,
   `CHUNK_SCRUB_WINDOW_HOURS=5`, `CHUNK_SCRUB_NICE=10`.
-- `--metrics` su dati reali → `CHUNK_HAS_HIT_RATE_PERCENT=85.0`,
-  `MANIFEST_DELTA_REQUESTS=212`, contatori `PERF_*` compilati dai client.
-  `MANIFEST_RENDER_CACHE_HITS=0`: i client hanno cursori dentro
-  `feed_start_revision`, quindi usano il delta per riga (la cache serve ai
-  cursori più vecchi ed è stata verificata con test dedicati).
-- Web UI → pagina "Stato" raggiungibile con `/api/metrics`.
-- Client 122 e 134 → 1.23.0, `doctor` con server raggiungibile e lock libero.
-- `last_manifest_revision` persistito nel `client.json` del 122 (legato al
-  repository id): dopo il riavvio non serve più il manifest completo.
+- `--metrics` on real data → `CHUNK_HAS_HIT_RATE_PERCENT=85.0`,
+  `MANIFEST_DELTA_REQUESTS=212`, `PERF_*` counters populated by the clients.
+  `MANIFEST_RENDER_CACHE_HITS=0`: clients have cursors within
+  `feed_start_revision`, so they use the per-row delta (the cache is for older
+  cursors and was verified with dedicated tests).
+- Web UI → "Status" page reachable via `/api/metrics`.
+- Clients 122 and 134 → 1.23.0, `doctor` with server reachable and lock free.
+- `last_manifest_revision` persisted in 122's `client.json` (tied to the
+  repository id): after a restart the full manifest is no longer needed.
 
-## Verifica finale dopo il deploy 1.26.0 / 3.38.0
+## Final verification after the 1.26.0 / 3.38.0 deployment
 
-- Solo client: il demone resta 3.38.0.
-- Client 122 e 134 → 1.26.0, GUI riavviata.
-- Canale Go: `manifest-go.json` 1.26.0 + `manifest-go.json.sig`; il client
-  rifiuta manifest assente, corrotto o non firmato.
-- Chiave privata **fuori dal NAS**: `~/.config/nasbox-signing/ed25519-private.pem`
-  su 122; pubblica incorporata nel client.
-- Firma del manifest dopo la pubblicazione:
+- Client only: the daemon stays at 3.38.0.
+- Clients 122 and 134 → 1.26.0, GUI restarted.
+- Go channel: `manifest-go.json` 1.26.0 + `manifest-go.json.sig`; the client
+  rejects a missing, corrupt or unsigned manifest.
+- Private key **outside the NAS**: `~/.config/nasbox-signing/ed25519-private.pem`
+  on 122; public key embedded in the client.
+- Manifest signing after publication:
 
   ```bash
   rsync -a andres@192.168.1.119:/volume1/NASBox/.nasbox-client-update-go/manifest-go.json /tmp/manifest.json
@@ -196,29 +196,30 @@ Cosa tocca il disco e quando (misurato il 2026-11-27 sul DS420j):
     andres@192.168.1.119:/volume1/NASBox/.nasbox-client-update-go/manifest-go.json.sig
   ```
 
-- Prova negativa: con `.sig` assente o non valido `update-check` si ferma con
-  errore di firma; ripristinata la firma, torna “nessun aggiornamento”.
-- Conteggi dopo la pulizia delle righe-cartella legacy: 122 `98.169`
-  (attivi `22.856`, tombstone `75.313`, osservati `41.987`), 134 `98.574`
-  (attivi `21.826`, tombstone `76.748`, osservati `40.711`). La differenza 405
-  è storia locale (tombstone/conflitti), non file vivi mancanti.
+- Negative test: with `.sig` absent or invalid `update-check` stops with a
+  signature error; once the signature is restored, it returns to "no update".
+- Counts after cleaning up the legacy folder rows: 122 `98.169`
+  (active `22.856`, tombstone `75.313`, observed `41.987`), 134 `98.574`
+  (active `21.826`, tombstone `76.748`, observed `40.711`). The difference of
+  405 is local history (tombstones/conflicts), not missing live files.
 
-## Verifica finale dopo il deploy 1.25.0 / 3.38.0
+## Final verification after the 1.25.0 / 3.38.0 deployment
 
-- `--status` → v3.38.0, demone in esecuzione, ultimo pass registrato.
-- `--capabilities` → 3.38.0 con le capacità chunk/private_rsync invariate.
-- `--print-config` → `RECOVERY_PENDING=0`, `RECOVERY_ERROR=` vuoto.
-- `--metrics` → demone attivo, lock libero.
-- Client 122 e 134 → 1.25.0, `doctor` con server 3.38.0 raggiungibile,
-  backend `chunks`, lock libero.
-- Web UI: endpoint `/api/delete`, `/api/rename`, `/api/mkdir`, `/api/entry` e
-  card Recovery nella pagina Stato.
-- Canale Go: `manifest-go.json` → 1.25.0, `requires_server=3.38.0`, sha256
+- `--status` → v3.38.0, daemon running, last pass recorded.
+- `--capabilities` → 3.38.0 with the chunk/private_rsync capabilities unchanged.
+- `--print-config` → `RECOVERY_PENDING=0`, `RECOVERY_ERROR=` empty.
+- `--metrics` → daemon active, lock free.
+- Clients 122 and 134 → 1.25.0, `doctor` with server 3.38.0 reachable,
+  `chunks` backend, lock free.
+- Web UI: `/api/delete`, `/api/rename`, `/api/mkdir`, `/api/entry` endpoints and
+  the Recovery card on the Status page.
+- Go channel: `manifest-go.json` → 1.25.0, `requires_server=3.38.0`, sha256
   `401d9aa6cf196bc185a7d354c1afbf2d0f39930c27bebdef6b279f903b7fed85`.
 
-## Verifica finale dopo il deploy 1.24.0 / 3.37.0
+## Final verification after the 1.24.0 / 3.37.0 deployment
 
-- Solo client: il demone resta 3.37.0, `--status` e `--capabilities` invariati.
-- Client 122 e 134 → 1.24.0, `nasbox-go version` dopo il riavvio della GUI.
-- Dialog «Versioni»: pannello dettagli con data completa, byte esatti e
-  percorso della copia nello storico; data non più «—» sulle versioni recenti.
+- Client only: the daemon stays at 3.37.0, `--status` and `--capabilities`
+  unchanged.
+- Clients 122 and 134 → 1.24.0, `nasbox-go version` after the GUI restart.
+- «Versions» dialog: details panel with full date, exact bytes and path of the
+  copy in the history; date no longer «—» on recent versions.

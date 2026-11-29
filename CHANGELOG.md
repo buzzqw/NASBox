@@ -1,2527 +1,2480 @@
 # Changelog
 
-Tutte le modifiche rilevanti di NASBox sono documentate in questo file.
+All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
 ## 1.28.6 - 2026-11-29
 
-Client 1.28.6, demone 3.39.4 (invariato).
+Client 1.28.6, daemon 3.39.4 (unchanged).
 
-- **Pulsante Dona** ispirato a NotePadPQ: nella barra laterale, nella home e
-  nella scheda Informazioni → apre la pagina PayPal del progetto.
-- **Link al progetto GitHub** sotto il numero di versione nella barra laterale,
-  più collegamenti rapidi (GitHub, Dona, Manuale) nella home.
-- **Migliore uso dello spazio vuoto in Stato**: quando "Strumenti avanzati" è
-  chiuso, la home mostra un riepilogo dei file movimentati negli ultimi 7 giorni
-  (caricati, scaricati, eliminati, conflitti) calcolato dagli eventi locali,
-  senza alcuna richiesta aggiuntiva al NAS.
-- Nuovi test per i link esterni (solo HTTPS, hook injectable), per i conteggi
-  del riepilogo e per la parità tra digest letti dall'indice SQLite e dal
-  manifesto renderizzato sul server.
+- **Dona button** inspired by NotePadPQ: in the sidebar, on the home page and
+  in the Informazioni tab → opens the project's PayPal page.
+- **Link to the GitHub project** below the version number in the sidebar, plus
+  quick links (GitHub, Dona, Manuale) on the home page.
+- **Better use of empty space in Status:** when "Strumenti avanzati" is closed,
+  the home shows a summary of files moved in the last 7 days (uploaded,
+  downloaded, deleted, conflicts) computed from local events, with no
+  additional requests to the NAS.
+- New tests for external links (HTTPS only, injectable hooks), for summary
+  counts and for parity between digest read from the SQLite index and from the
+  manifest rendered on the server.
 
 ## 1.28.5 / 3.39.4 - 2026-11-29
 
-Client 1.28.5, demone 3.39.4.
+Client 1.28.5, daemon 3.39.4.
 
-- **Manutenzione automatica dei DB SQLite**: `PRAGMA optimize` una volta al
-  giorno e `VACUUM` solo quando il `freelist` supera ~8 MB e il 20% del file,
-  al massimo ogni 30 giorni. Sul demone il `VACUUM` gira solo nella finestra
-  notturna di scrub e con `nice=10`; sui client scatter all'apertura del
-  client, con due stamp file che rendono il controllo economico.
-- Le pagine libere dei DB vengono comunque riusate da SQLite: il `VACUUM`
-  serve solo a restituire spazio al filesystem, non a evitare crescita.
+- **Automatic SQLite DB maintenance:** `PRAGMA optimize` once a day and
+  `VACUUM` only when the `freelist` exceeds ~8 MB and 20% of the file, at most
+  every 30 days. On the daemon `VACUUM` runs only in the nightly scrub window
+  and with `nice=10`; on clients it fires on client startup, with two stamp
+  files that make the check cheap.
+- Free DB pages are anyway reused by SQLite: `VACUUM` only returns space to the
+  filesystem, it does not prevent growth.
 
 ## 3.39.3 - 2026-11-29
 
-Demone 3.39.3, client 1.28.4 (invariato).
+Daemon 3.39.3, client 1.28.4 (unchanged).
 
-- **`--file-states-current` più veloce**: le query SQLite vengono raggruppate
-  (`WHERE path IN (...)` invece di una per file), le directory senza symlink
-  sono verificate una volta per batch e l'hashing usa il pool parallelo già
-  configurato (`FILE_STATES_PARALLELISM`, buffer da 256 KB).
-- **Upload chunk senza hash doppio**: il digest arriva già verificato dal
-  client, ora `PutWithDigest` lo riutilizza e risparmia un hash e uno stat per
-  chunk; `--chunk-has` fa già un solo stat per digest.
-- **GC chunk legge i digest vivi direttamente da SQLite** con un nuovo indice
-  su `entry(digest)`, invece di costruire ~98k righe di manifesto da scartare.
-- **Publish: un solo hash per file** (calcolato durante l'assemblaggio invece
-  di rileggere il file appena scritto) e un solo `fsync` di directory per
-  prefisso nei batch. La durabilità resta invariata.
-- Buffer di I/O da 4–32 KB portati a 256 KB nei percorsi chunk e publish.
+- **Faster `--file-states-current`:** SQLite queries are grouped
+  (`WHERE path IN (...)` instead of one per file), directories without symlinks
+  are checked
+  once per batch and hashing uses the already configured parallel pool
+  (`FILE_STATES_PARALLELISM`, 256 KB buffers).
+- **Chunk upload without double hashing:** the digest arrives already verified
+  by the client, `PutWithDigest` now reuses it and saves one hash and one stat
+  per chunk; `--chunk-has` already does a single stat per digest.
+- **Chunk GC reads live digests directly from SQLite** with a new index on
+  `entry(digest)`, instead of building ~98k manifest rows to discard.
+- **Publish: a single hash per file** (computed during assembly instead of
+  rereading the just-written file) and a single directory `fsync` per prefix in
+  batches. Durability is unchanged.
+- I/O buffers from 4–32 KB raised to 256 KB in chunk and publish paths.
 
 ## 3.39.2 - 2026-11-29
 
-Demone 3.39.2, client 1.28.4 (invariato).
+Daemon 3.39.2, client 1.28.4 (unchanged).
 
-- **Manutenzione finalmente nella finestra notturna**: il primo passo dopo
-  l'avvio viene allineato a `CHUNK_SCRUB_HOUR`, poi resta la cadenza di 12 h.
-  Con un avvio alle 08:19 i passi cadevano alle 08:19 e 20:19 e GC, fsck e
-  quota chunk non giravano mai.
-- **Manifesto renderizzato una volta per passo** invece di due o tre volte
-  (audit orfani, fantasmi e digest chunk): meno lock sul journal e ~11 MB di
-  stringhe in meno per passo. L'audit di drift ora ha il suo stamp giornaliero.
-- **`--chunk-has` con un solo `stat` per digest** invece di due, e
-  **`--print-config` calcola le capability una sola volta** (~14 fork in meno).
-- **Web UI**: `/api/metrics` usa uno snapshot condiviso di 3 secondi e `statfs`
-  invece di forkare `df` a ogni richiesta (la scheda Stato lo chiama ogni 5 s).
-- **Correzioni**: `chunk-ingest` non registra più digest di un file troncato in
-  caso di errore di lettura; `fsck --repair` non rimuove più un chunk corrotto
-  se è ancora referenziato da uno snapshot; `LOG_RETENTION_DAYS` finalmente
-  rimuove i log ruotati vecchi.
+- **Maintenance finally in the nightly window:** the first pass after startup
+  is aligned with `CHUNK_SCRUB_HOUR`, then the 12 h interval applies. With an
+  08:19 startup the passes fell at 08:19 and 20:19 and chunk GC, fsck and quota
+  never ran.
+- **Manifest rendered once per pass** instead of two or three times (orphan,
+  phantom and chunk digest audits): fewer journal locks and ~11 MB fewer
+  strings per pass. The drift audit now has its own daily stamp.
+- **`--chunk-has` with a single `stat` per digest** instead of two, and
+  **`--print-config` computes capabilities only once** (~14 fewer forks).
+- **Web UI:** `/api/metrics` uses a shared 3-second snapshot and `statfs`
+  instead of forking `df` on every request (the Status tab calls it every 5 s).
+- **Fixes:** `chunk-ingest` no longer records digests of a truncated file on a
+  read error; `fsck --repair` no longer removes a corrupt chunk if it is still
+  referenced by a snapshot; `LOG_RETENTION_DAYS` finally removes old rotated
+  logs.
 
 ## 1.28.4 - 2026-11-29
 
-Client 1.28.4, server 3.39.1 (invariato).
+Client 1.28.4, server 3.39.1 (unchanged).
 
-- **Banner più compatto**: via la riga "Cosa fare ora" dalla scheda in alto (il
-  suggerimento resta nel tooltip del pulsante) e ridotto il padding verticale.
-  Con "Strumenti avanzati" aperto la pagina Stato non costringe più a scrollare
-  su una finestra alta 760 px.
-- Il banner resta della stessa dimensione in tutti gli stati anche a finestre
-  strette: il motivo viene troncato con "…" al secondo rigo invece di allargare
-  il riquadro da "Tutto sincronizzato" a "Controllo in corso".
+- **More compact banner:** removed the "Cosa fare ora" row from the top tab
+  (the hint stays in the button tooltip) and reduced vertical padding. With
+  "Strumenti avanzati" open, the Status page no longer forces scrolling on a
+  760 px tall window.
+- The banner keeps the same size in all states even in narrow windows: the
+  reason is truncated with "…" on the second line instead of widening the box
+  from "Tutto sincronizzato" to "Controllo in corso".
 
 ## 1.28.3 - 2026-11-29
 
-Client 1.28.3, server 3.39.1 (invariato).
+Client 1.28.3, server 3.39.1 (unchanged).
 
-- **Banner a dimensione fissa**: passando da "Tutto sincronizzato" a "Controllo
-  in corso" la scheda non cambia più altezza (né larghezza). Lo spazio per la
-  riga dei suggerimenti e per il pulsante resta riservato in ogni stato, quindi
-  le schede sottostanti non si spostano più sotto il cursore.
-- **Stato del NAS in prima pagina**: la scheda "Il tuo NAS" mostra ora CPU, RAM,
-  uptime e giudizio sul carico oltre a spazio disco e dispositivi. I dati
-  arrivano dal poll metriche già attivo (30 s a finestra aperta): nessuna
-  richiesta SSH aggiuntiva e nessun carico extra sul NAS.
-- **"Differenze trovate" apre l'elenco**: il riquadro in Stato porta ora alla
-  nuova scheda **Differenze** in File, con i percorsi e i motivi dell'ultimo
-  audit completo e il pulsante per avviarne uno nuovo, invece delle
-  impostazioni di integrità.
+- **Fixed-size banner:** switching from "Tutto sincronizzato" to "Controllo
+  in corso" no longer changes the tab's height (or width). Space for the hint
+  row and the button remains reserved in every state, so the tabs below no
+  longer shift under the cursor.
+- **NAS status on the front page:** the "Il tuo NAS" tab now shows CPU, RAM,
+  uptime and load assessment in addition to disk space and devices. Data comes
+  from the already active metrics polling (30 s while the window is open): no
+  additional SSH requests and no extra load on the NAS.
+- **"Differenze trovate" opens the list:** the box in Status now leads to the
+  new **Differenze** tab in File, with paths and reasons from the last full
+  audit and a button to start a new one, instead of integrity settings.
 
 ## 1.28.2 - 2026-11-28
 
-Client 1.28.2, server 3.39.1 (invariato).
+Client 1.28.2, server 3.39.1 (unchanged).
 
-- **La ricerca entra in Sfoglia NAS**: via la voce "Cerca" dalla barra in alto e
-  via la scheda "Cerca" da File. Il campo di ricerca ora sta in cima a Sfoglia
-  NAS: digitando, i risultati sostituiscono la cartella aperta con le loro
-  azioni (Apri, Mostra cartella, Versioni, Copia percorso); svuotando il campo
-  tornano breadcrumb e comandi della cartella. Ctrl+F porta il cursore nel
-  campo da qualsiasi schermata. File resta con tre schede: Sfoglia NAS,
-  Conflitti, Storico / Cestino.
-- Colonne di stato più leggibili in Sfoglia NAS ("Solo sul NAS · 5,0 KB" non
-  viene più troncato).
+- **Search comes to Sfoglia NAS:** via the "Cerca" item in the top bar and the
+  "Cerca" tab in File. The search field is now at the top of Sfoglia NAS: as
+  you type, results replace the open folder with their actions (Apri, Mostra
+  cartella, Versioni, Copia percorso); clearing the field brings back
+  breadcrumbs and folder commands. Ctrl+F moves the cursor to the field from
+  any screen. File keeps three tabs: Sfoglia NAS, Conflitti, Storico /
+  Cestino.
+- More readable status columns in Sfoglia NAS ("Solo sul NAS · 5,0 KB" is no
+  longer truncated).
 
 ## 1.28.1 - 2026-11-28
 
-Client 1.28.1, server 3.39.1 (invariato).
+Client 1.28.1, server 3.39.1 (unchanged).
 
-- **Attività ancora più semplice**: via i quattro filtri (Tutto, File, Problemi,
-  Tecnici), il contatore delle voci e la riga di stato duplicata. Resta una sola
-  lista: i file che si sono mossi, le azioni dell'utente e — fissati in cima —
-  i file in attesa e le cancellazioni da decidere. "Riprova ora" compare nella
-  barra solo quando c'è davvero qualcosa in attesa; il log tecnico si apre con
-  un unico comando "Tecnici" e torna con "Attività".
-- La ricerca resta una sola, sulla riga della barra, e filtra ciò che si sta
-  guardando (lista normale o log tecnico).
+- **Even simpler Attività:** gone are the four filters (Tutto, File, Problemi,
+  Tecnici), the item counter and the duplicated status line. A single list
+  remains: files that moved, user actions and — pinned to the top — waiting
+  files and deletions to decide. "Riprova ora" appears in the bar only when
+  something is really waiting; the technical log opens with a single "Tecnici"
+  command and returns with "Attività".
+- Search remains a single one, on the bar row, and filters what you are looking
+  at (normal list or technical log).
 
 ## 1.28.0 - 2026-11-28
 
-Client 1.28.0, server 3.39.1 (invariato). Nessun cambio di formato su manifest,
-journal e intent: i client 1.27.0 continuano a funzionare.
+Client 1.28.0, server 3.39.1 (unchanged). No format changes to manifest, journal
+and intent: clients 1.27.0 keep working.
 
-- **Attività in un solo pannello**: le quattro schede Recenti, Trasferimenti,
-  In attesa e Log mostravano lo stesso flusso di eventi (la stessa riga di
-  riepilogo compariva in tre schede) e solo Trasferimenti riportava i nomi dei
-  file. Ora c'è una sola timeline con i filtri **Tutto**, **File**, **Problemi**
-  e **Tecnici**: le righe mostrano `nome — cartella`, i file in attesa restano
-  in cima con il pulsante "Riprova ora" e la ricerca filtra qualunque filtro.
-  Le vecchie destinazioni (banner, Ctrl+L, "Vedi elenco") selezionano il
-  filtro corrispondente.
-- **Niente più riepiloghi a zero**: un passaggio di sync che non sposta file
-  non produce più la riga "Ultime 24h: ↑ 0 caricamenti · ↓ 0 download…", che
-  durante una raffica appariva ogni 1-2 secondi. Le righe dei passaggi con
-  trasferimenti dicono ora "Sincronizzato:" e riportano i numeri reali di quel
-  passaggio; la dicitura "Ultime 24h" era sbagliata perché i contatori erano
-  quelli del singolo passaggio.
-- **Notifica di riepilogo più chiara**: "{N} file sincronizzati: ↑ … ↓ …"
-  invece di "5 sincronizzazioni: …", dove il 5 era il numero di passaggi
-  interni raggruppati e veniva letto come numero di file.
-- Il pulsante Log nell'anteprima delle cancellazioni apre il filtro Tecnici
-  (prima apriva In attesa).
+- **Attività in a single panel:** the four tabs Recenti, Trasferimenti, In
+  attesa and Log showed the same event stream (the same summary line appeared
+  in three tabs) and only Trasferimenti reported file names. There is now a
+  single timeline with filters **Tutto**, **File**, **Problemi** and
+  **Tecnici**: rows show `nome — cartella`, waiting files stay on top with the
+  "Riprova ora" button and search filters within any filter.
+  Old destinations (banner, Ctrl+L, "Vedi elenco") select the corresponding
+  filter.
+- **No more zero summaries:** a sync pass that moves no files no longer produces
+  the line "Ultime 24h: ↑ 0 caricamenti · ↓ 0 download…", which during a burst
+  appeared every 1-2 seconds. Lines for passes with transfers now say
+  "Sincronizzato:" and report the real numbers for that pass; the "Ultime 24h"
+  wording was wrong because the counters were those of the single pass.
+- **Clearer summary notification:** "{N} file sincronizzati: ↑ … ↓ …" instead of
+  "5 sincronizzazioni: …", where 5 was the number of grouped internal passes and
+  was read as a file count.
+- The Log button in the deletion preview opens the Tecnici filter (previously it
+  opened In attesa).
 
 ## 3.39.1 - 2026-11-27
 
-Server 3.39.1 (client 1.27.0 invariato).
+Server 3.39.1 (client 1.27.0 unchanged).
 
-- **`--self-check --quick`**: salta il controllo del journal, l'unico che apre
-  l'indice SQLite e quindi tocca il disco. Serve al watchdog frequente: un
-  `--self-check` completo ogni pochi minuti impediva l'ibernazione degli hard
-  disk. Misurato a sistema fermo: demone con 0 byte di lettura e scrittura in
-  90 secondi, heartbeat del lease assente (esiste solo durante un trasferimento).
-- `tools/nasbox-watchdog.sh` usa `--quick` a ogni esecuzione e il controllo
-  completo una volta al giorno (stamp `state/self-check-full.stamp`). Cadenza
-  consigliata: ogni 30 minuti.
+- **`--self-check --quick`:** skips the journal check, the only one that opens
+  the SQLite index and thus touches the disk. It is for the frequent watchdog:
+  a full `--self-check` every few minutes prevented hard disks from
+  hibernating. Measured on an idle system: daemon with 0 bytes read or written
+  in 90 seconds, no lease heartbeat (it exists only during a transfer).
+- `tools/nasbox-watchdog.sh` uses `--quick` on every run and the full check once
+  a day (`state/self-check-full.stamp` stamp). Recommended interval: every 30
+  minutes.
 
 ## 1.27.0 / 3.39.0 - 2026-11-27
 
-Client 1.27.0, server 3.39.0. Nessun cambio di formato su manifest, journal e
-intent: i client 1.26.0 continuano a funzionare con il server nuovo.
+Client 1.27.0, server 3.39.0. No format changes to manifest, journal and intent:
+clients 1.26.0 keep working with the new server.
 
-- **Lease che non resta bloccato**: il client manda un frame `ACTIVITY_V1` ogni
-  30 secondi mentre tiene il lease; il server registra PID e ultimo battito in
-  `state/lease-holder.json` e, con `SYNC_LOCK_MAX_AGE_MINUTES > 0`, termina un
-  `--transfer-wait` rimasto senza heartbeat oltre la soglia (0 = disabilitato).
-  Prima di terminarlo verifica che il PID sia ancora un `nasbox-server
-  --transfer-wait`, così un PID riusato non fa danni. I client che non mandano
-  heartbeat non vengono mai interrotti.
-- **`--self-check`**: un controllo per voce (`CHECK_DAEMON`, `CHECK_JOURNAL`,
+- **Lease that does not stay stuck:** the client sends an `ACTIVITY_V1` frame
+  every 30 seconds while holding the lease; the server records the PID and last
+  beat in `state/lease-holder.json` and, with `SYNC_LOCK_MAX_AGE_MINUTES > 0`,
+  terminates a `--transfer-wait` left without heartbeat beyond the threshold
+  (0 = disabled). Before terminating it verifies that the PID is still a
+  `nasbox-server
+  --transfer-wait`, so a reused PID does no harm. Clients that do not send
+  heartbeats are never interrupted.
+- **`--self-check`:** a per-item check (`CHECK_DAEMON`, `CHECK_JOURNAL`,
   `CHECK_LAST_RUN`, `CHECK_DISK_*`, `CHECK_CHUNK_QUOTA`, `CHECK_LEASE`,
-  `CHECK_TEMP_DIRS`) con exit code non-zero se qualcosa non va, pensato per un
-  watchdog esterno. Aggiunto `tools/nasbox-watchdog.sh` per l'attività
-  pianificata DSM (riavvia il demone fermo).
-- **Access log della web UI/API** in `state/access.log`: una riga per richiesta
-  (data, IP, metodo, percorso, stato, byte, durata, utente), con rotazione a
-  dimensione (`ACCESS_LOG_MAX_BYTES`, default 5 MB, `ACCESS_LOG_KEEP` default 3).
-  I token `/s/<token>` diventano `/s/[token]` e la query string non viene
-  scritta. `--status` mostra la dimensione corrente.
-- **Restore verificato**: `--chunk-restore` ricalcola lo SHA-256 del file
-  ricomposto e, se non coincide con lo snapshot, elimina il risultato e
-  fallisce invece di lasciare su disco un file sbagliato.
-- **Export manifest più veloce**: una sola scrittura bufferizzata da 256 KB
-  invece di un `Println` per riga (~100k righe su un manifest pieno) e nessuna
-  riscrittura del render cache quando la revisione è già in cache.
-- **Pulizia dei temporanei completa**: vengono rimosse anche le directory
-  `.manifest-delta.<pid>.<rand>` e le copie SQLite messe in quarantena, dopo
-  `STATE_TEMP_MAX_AGE_HOURS` e solo se il PID non è più vivo. Sul NAS erano
-  rimaste 44 MB di delta orfani.
-- **Stato del lease trasparente**: `--status` e `--print-config` riportano
-  `SYNC_LOCK_IDLE_SECONDS`, `SYNC_LOCK_STALE`, `SYNC_LOCK_HEARTBEAT` e la
-  soglia reale; la pagina Stato espone `LEASE_*` e `ACCESS_LOG_BYTES`.
-- `--web` limita gli header a 16 KB; i link condivisi inviano anche
+  `CHECK_TEMP_DIRS`) with a non-zero exit code if something is wrong, designed
+  for an external watchdog. Added `tools/nasbox-watchdog.sh` for DSM scheduled
+  tasks (restarts a stopped daemon).
+- **Web UI/API access log** in `state/access.log`: one line per request (date,
+  IP, method, path, status, bytes, duration, user), with size-based rotation
+  (`ACCESS_LOG_MAX_BYTES`, default 5 MB, `ACCESS_LOG_KEEP` default 3).
+  `/s/<token>` tokens become `/s/[token]` and the query string is not written.
+  `--status` shows the current size.
+- **Verified restore:** `--chunk-restore` recomputes the SHA-256 of the
+  reassembled file and, if it does not match the snapshot, deletes the result
+  and fails instead of leaving a wrong file on disk.
+- **Faster manifest export:** a single buffered 256 KB write instead of one
+  `Println` per line (~100k lines in a full manifest) and no render cache
+  rewrite when the revision is already cached.
+- **Complete temp cleanup:** `.manifest-delta.<pid>.<rand>` directories and
+  quarantined SQLite copies are also removed, after `STATE_TEMP_MAX_AGE_HOURS`
+  and only if the PID is no longer alive. 44 MB of orphaned deltas were left on
+  the NAS.
+- **Transparent lease status:** `--status` and `--print-config` report
+  `SYNC_LOCK_IDLE_SECONDS`, `SYNC_LOCK_STALE`, `SYNC_LOCK_HEARTBEAT` and the real
+  threshold; the Status page exposes `LEASE_*` and `ACCESS_LOG_BYTES`.
+- `--web` limits headers to 16 KB; shared links also send
   `X-Frame-Options: DENY`.
 
 ## 1.26.0 - 2026-11-27
 
-Client 1.26.0, server 3.38.0 (invariato).
+Client 1.26.0, server 3.38.0 (unchanged).
 
-- **Aggiornamenti firmati**: il manifest `manifest-go.json` ha una firma
-  detached Ed25519 in `manifest-go.json.sig`; il client verifica la firma prima
-  di accettare versione, artifact o hash. La chiave privata resta fuori dal NAS;
-  nel client è incorporata solo la chiave pubblica. Un manifest senza firma,
-  con firma errata o modificato viene rifiutato.
-- **Conteggio file più chiaro**: `doctor` separa baseline attive, tombstone e
-  file osservati localmente. Le righe legacy che rappresentavano cartelle con
-  una barra finale vengono rimosse all'apertura dello stato; il conteggio
-  “tracciato” non viene più confuso con un numero di file vivi.
-- Aggiunto `tools/sign_update_manifest.py` per firmare il manifest con la chiave
-  privata offline.
+- **Signed updates:** the `manifest-go.json` manifest has a detached Ed25519
+  signature in `manifest-go.json.sig`; the client verifies the signature before
+  accepting version, artifact or hash. The private key stays off the NAS; only
+  the public key is embedded in the client. A manifest without a signature, with
+  a wrong signature or modified is rejected.
+- **Clearer file count:** `doctor` separates active baselines, tombstones and
+  locally observed files. Legacy rows representing folders with a trailing
+  slash are removed when state is opened; the “tracked” count is no longer
+  confused with a number of live files.
+- Added `tools/sign_update_manifest.py` to sign the manifest with the offline
+  private key.
 
 ## 1.25.0 / 3.38.0 - 2026-11-27
 
-Client 1.25.0 e server 3.38.0.
+Client 1.25.0 and server 3.38.0.
 
-- **Recovery durevole per delete, rename e restore**: ogni operazione scrive un
-  intent persistente prima dello spostamento su disco; se il processo si
-  interrompe, il lease successivo completa il journal o annulla l’operazione in
-  modo idempotente. Lo stato è visibile in `doctor`, nella schermata di controllo
-  e nella pagina Stato della web UI (`RECOVERY_PENDING`); gli stati ambigui
-  falliscono chiusi e richiedono intervento.
-- **Diagnostica allineata al backend reale**: la schermata di controllo e
-  `doctor` mostrano il backend effettivo (`chunks` o `rsync`); rsync locale e
-  sul NAS vengono verificati solo quando quel backend lo usa; il rilevamento
-  modifiche riporta lo stato del watcher `fsnotify` invece di cercare
-  `inotifywait`. README e installer non chiedono più `inotify-tools`.
-- **Stato per file nel browser NAS**: ogni file mostra Sincronizzato, In
-  caricamento, In scaricamento, Conflitto, Solo sul NAS o Non sincronizzato,
-  con una spiegazione nella barra di selezione. Lo stato è indicativo (presenza
-  e dimensione); conflitto e trasferimento in corso hanno priorità. Restano
-  disponibili Versioni per il ripristino e Annulla per fermare il batch.
-- **Web UI: elimina, rinomina e crea cartelle**: dalla pagina File si possono
-  eliminare file e cartelle (spostati nel cestino del NAS, con conferma e
-  conteggio dei file), rinominare file e cartelle senza sovrascrivere, e creare
-  una nuova cartella. Le operazioni usano lo stesso lease, journal e cestino del
-  client desktop; richiedono `WEB_PASSWORD`, l'header anti-CSRF e il percorso
-  sicuro già usato da browse/upload. Una cartella vuota creata dal web compare
-  sugli altri PC quando contiene almeno un file.
+- **Durable recovery for delete, rename and restore:** each operation writes a
+  persistent intent before the disk move; if the process stops, the next lease
+  completes the journal or cancels the operation idempotently. The state is
+  visible in `doctor`, in the check screen and in the web UI Status page
+  (`RECOVERY_PENDING`); ambiguous states fail closed and require intervention.
+- **Diagnostics aligned with the real backend:** the check screen and `doctor`
+  show the effective backend (`chunks` or `rsync`); local and NAS rsync are
+  checked only when that backend uses them; change detection reports the
+  `fsnotify` watcher status instead of looking for `inotifywait`. README and
+  installer no longer ask for `inotify-tools`.
+- **Per-file status in the NAS browser:** each file shows Sincronizzato, In
+  caricamento, In scaricamento, Conflitto, Solo sul NAS or Non sincronizzato,
+  with an explanation in the selection bar. The status is indicative (presence
+  and size); conflict and transfer in progress take priority. Versioni for
+  restore and Annulla for stopping the batch remain available.
+- **Web UI: delete, rename and create folders:** from the File page you can
+  delete files and folders (moved to the NAS trash, with confirmation and file
+  count), rename files and folders without overwriting, and create a new
+  folder. Operations use the same lease, journal and trash as the desktop
+  client; they require `WEB_PASSWORD`, the anti-CSRF header and the safe path
+  already used by browse/upload. An empty folder created via the web appears on
+  other PCs once it contains at least one file.
 
 ## 1.24.0 - 2026-11-27
 
-Client 1.24.0 e server 3.37.0 (invariato).
+Client 1.24.0 and server 3.37.0 (unchanged).
 
-- **Dettagli completi nel dialog «Versioni»**: selezionando una versione ora
-  compare un pannello con percorso del file, data e ora completa (secondi e
-  offset), dimensione leggibile e byte esatti, dove è conservata la copia
-  (questo PC o NAS), percorso della copia nello storico e identificativo della
-  versione. Anche le righe della lista mostrano timestamp con secondi e
-  dimensione esatta.
-- **Date delle versioni corrette**: il parser del dialog accettava solo un
-  letterale `-000000Z`, quindi le versioni recenti (con microsecondi) non
-  avevano data e venivano ordinate male. Usa ora lo stesso parser dello storico.
+- **Full details in the «Versioni» dialog:** selecting a version now shows a
+  panel with the file path, full date and time (seconds and offset),
+  human-readable size and exact bytes, where the copy is stored (this PC or
+  NAS), the copy's path in history and the version identifier. List rows also
+  show timestamps with seconds and exact size.
+- **Correct version dates:** the dialog parser accepted only a literal
+  `-000000Z`, so recent versions (with microseconds) had no date and were
+  sorted incorrectly. It now uses the same parser as history.
 
 ## 1.23.0 / 3.37.0 - 2026-11-26
 
-Client 1.23.0 e server 3.37.0.
+Client 1.23.0 and server 3.37.0.
 
-- **Delta del manifest anche per cursori vecchi**: l'indice SQLite continua a
-  servire il delta per riga ai client recenti; per gli altri il server tiene
-  una cache del render completo per revisione e restituisce solo le righe
-  cambiate (con `REMOVED=`) invece dell'export da 11 MB. Lo snapshot resta
-  byte-identico a quello del renderer storico; se la cache non c'è scatta
-  ancora `FALLBACK_FULL=1`.
-- **Il cursore del manifest sopravvive al riavvio** del client (`last_manifest_revision`,
-  legato al `repository_id`): dopo un riavvio non serve più scaricare il
-  manifest intero.
-- **Statistiche lato NAS**: `--metrics` e `/api/metrics` espongono tempi delle
-  fasi lato server, hit rate di `--chunk-has` e byte risparmiati, byte di delta
-  serviti e fallback, attesa/durata del lease per dispositivo, esito dell'ultimo
-  fsck dei chunk. I contatori sono su disco, quindi visibili anche dai comandi
-  SSH di breve durata.
-- **Web UI: pagina Stato** con lock, coda, deduplica, manifest, lock per
-  dispositivo, integrità e tempi delle fasi (nessuna libreria esterna).
-- **Quota dello store chunk** (`CHUNK_MAX_MB`) con rimozione dei chunk non
-  referenziati più vecchi: non tocca mai chunk vivi o di snapshot e, se la quota
-  non è raggiungibile, segnala `chunk_quota_blocked` invece di cancellare dati.
-- **Manutenzione in finestra notturna** (`CHUNK_SCRUB_HOUR`,
-  `CHUNK_SCRUB_WINDOW_HOURS`) ed eseguita con priorità CPU bassa
-  (`CHUNK_SCRUB_NICE`): GC e fsck non girano più in qualsiasi momento.
-- Nuove capacità dichiarate: `chunk_quota_v1`, `chunk_scrub_v1`,
-  `server_metrics_v1`. Il lease resta globale per le mutazioni: una sua
-  suddivisione per prefisso richiederebbe journal, revisione e tx-intent
-  separati e non è stata fatta.
+- **Manifest delta for old cursors too:** the SQLite index keeps serving
+  per-row deltas to recent clients; for others the server keeps a full render
+  cache per revision and returns only changed lines (with `REMOVED=`) instead of
+  the 11 MB export. The snapshot stays byte-identical to the historical
+  renderer's; if there is no cache, `FALLBACK_FULL=1` still kicks in.
+- **The manifest cursor survives client restart** (`last_manifest_revision`,
+  tied to `repository_id`): after a restart there is no need to download the
+  whole manifest.
+- **NAS-side statistics:** `--metrics` and `/api/metrics` expose server-side
+  phase timings, `--chunk-has` hit rate and bytes saved, delta bytes served and
+  fallbacks, lease wait/duration per device, result of the last chunk fsck.
+  Counters are on disk, so visible even from short-lived SSH commands.
+- **Web UI: Status page** with lock, queue, deduplication, manifest, per-device
+  lock, integrity and phase timings (no external library).
+- **Chunk store quota** (`CHUNK_MAX_MB`) with removal of older unreferenced
+  chunks: it never touches live or snapshot chunks and, if the quota cannot be
+  reached, reports `chunk_quota_blocked` instead of deleting data.
+- **Maintenance in a nightly window** (`CHUNK_SCRUB_HOUR`,
+  `CHUNK_SCRUB_WINDOW_HOURS`) and run at low CPU priority (`CHUNK_SCRUB_NICE`):
+  GC and fsck no longer run at any time.
+- New declared capabilities: `chunk_quota_v1`, `chunk_scrub_v1`,
+  `server_metrics_v1`. The lease remains global for mutations: splitting it per
+  prefix would require separate journal, revision and tx-intent and has not
+  been done.
 
 ## 1.22.0 - 2026-11-26
 
-Client 1.22.0 e server 3.36.0 (invariato).
+Client 1.22.0 and server 3.36.0 (unchanged).
 
-- **Modalità consultazione (`-ghost`)**: `nasbox -ghost gui` (oppure
-  `"mode": "ghost"` in `client.json`) avvia un client che **non sincronizza
-  nulla**: non parte il watcher, non parte il change feed, non ci sono passate
-  periodiche né caricamenti automatici. La GUI si apre direttamente su
-  *File › Sfoglia NAS* e nasconde le sezioni legate alla sincronizzazione.
-- **Sfoglia qualsiasi cartella del NAS**: nuovo campo «Vai a cartella» per
-  aprire direttamente un sottoalbero condiviso, senza toccare le cartelle di
-  sync. Funziona anche da riga di comando con `nasbox browse [percorso]`.
-- **Caricamento su richiesta**: pulsante *Carica* nella Sfoglia NAS e comando
-  `nasbox upload <file> [percorso-remoto]`. I file nuovi vengono pubblicati con
-  il consueto journal; quelli già esistenti vengono sostituiti con
-  precondizione e conservano la versione precedente nel cestino del NAS.
-- **Download di cartelle con entrambi i backend**: `nasbox download <percorso>`
-  (alias di `browse-download`) e il pulsante «Scarica cartella» attraversano
-  l'albero lato client, quindi funzionano anche col backend a chunk.
-- La modalità predefinita resta `normal`: un client esistente non cambia
-  comportamento.
+- **Browsing mode (`-ghost`):** `nasbox -ghost gui` (or `"mode": "ghost"` in
+  `client.json`) starts a client that **syncs nothing**: no watcher, no change
+  feed, no periodic passes and no automatic uploads. The GUI opens directly on
+  *File › Sfoglia NAS* and hides sync-related sections.
+- **Browse any folder on the NAS:** new «Vai a cartella» field to open a shared
+  subtree directly, without touching sync folders. Also works from the command
+  line with `nasbox browse [percorso]`.
+- **On-demand upload:** *Carica* button in Sfoglia NAS and command
+  `nasbox upload <file> [percorso-remoto]`. New files are published with the
+  usual journal;
+  existing ones are replaced with a precondition and keep the previous version
+  in the NAS trash.
+- **Folder downloads with both backends:** `nasbox download <percorso>` (alias
+  of `browse-download`) and the «Scarica cartella» button walk the tree
+  client-side, so they work with the chunk backend too.
+- The default mode remains `normal`: an existing client does not change
+  behavior.
 
 ## 1.21.3 - 2026-11-26
 
-Client 1.21.3 e server 3.36.0.
+Client 1.21.3 and server 3.36.0.
 
-- **«Scarica selezionato» non sembra più un pulsante morto**: se il file è già
-  sul PC con la stessa dimensione e data del NAS non viene riscaricato (prima
-  un PDF da 90 MB veniva ricopiato per intero e non cambiava nulla); l'esito
-  compare nell'etichetta della scheda File e in una finestra, anche in caso di
-  errore. Un file non ancora presente viene trasferito come prima, ma ora il
-  progresso si vede nella scheda Trasferimenti: il trasferimento manuale non
-  aveva osservatori, quindi restava muto fino alla fine.
-- Un solo download manuale per volta: un secondo click non lancia un rsync in
-  parallelo ma avvisa che ce n'è già uno in corso.
+- **«Scarica selezionato» no longer looks like a dead button:** if the file is
+  already on the PC with the same size and date as the NAS it is not downloaded
+  again (previously a 90 MB PDF was copied in full and nothing changed); the
+  outcome appears in the File tab label and in a window, even on error. A file
+  not yet present is transferred as before, but now progress is visible in the
+  Trasferimenti tab: manual transfers had no observers, so they stayed silent
+  until the end.
+- Only one manual download at a time: a second click does not launch a parallel
+  rsync but warns that one is already in progress.
 
 ## 1.21.2 - 2026-11-26
 
-Client 1.21.2 e server 3.36.0.
+Client 1.21.2 and server 3.36.0.
 
-- **La finestra non lampeggia più quando sincronizza un file**: un solo
-  caricamento causava più passate ravvicinate e il banner passava ogni volta da
-  «in corso» a «sincronizzato». Ora «sincronizzato» attende 1,2 secondi e viene
-  annullato se parte subito un'altra passata; uno stato identico non ridisegna il
-  banner; la scheda del trasferimento compare solo se dura più di 0,6 secondi
-  (prima spostava tutta la schermata su e giù); l'icona della tray non viene
-  reimpostata se è già quella giusta.
+- **The window no longer flickers when syncing a file:** a single upload caused
+  several closely spaced passes and the banner switched from «in corso» to
+  «sincronizzato» each time. «sincronizzato» now waits 1.2 seconds and is
+  canceled if another pass starts immediately; an identical state does not
+  redraw the banner; the transfer tab appears only if it lasts more than 0.6
+  seconds (previously it moved the whole screen up and down); the tray icon is
+  not reset if it is already correct.
 
 ## 1.21.1 - 2026-11-26
 
-Client 1.21.1 e server 3.36.0.
+Client 1.21.1 and server 3.36.0.
 
-- Rimossa una copia obsoleta dello script del demone (`sync-daemon-server-3.8.2.sh`).
-- La build Windows (sperimentale) in CI ha un limite di 20 minuti: se il runner è
-  lento non blocca più la release.
+- Removed an obsolete copy of the daemon script
+  (`sync-daemon-server-3.8.2.sh`).
+- The Windows build (experimental) in CI has a 20-minute limit: if the runner is
+  slow it no longer blocks the release.
 
 ## 1.21.0 - 2026-11-26
 
-Client 1.21.0 e server 3.36.0.
+Client 1.21.0 and server 3.36.0.
 
-Pulizia:
-- **Rimosso il client Python/PyQt6** (ritirato da tempo) con i suoi strumenti di
-  build e di pubblicazione: ~37.000 righe in meno. L'ultima versione resta nel tag
-  Git `python-legacy-final`. `client-go/install.sh --migrate` resta per chi passa al
-  client Go; configurazione e stato mantengono lo stesso formato.
-- **CI più chiara**: il workflow `Tests` esegue ora anche vet e test Go a ogni push
-  (prima solo sui tag) e i test del demone a script; il workflow `Package` non ha
-  più il job Python.
-- `CONTRIBUTING.md` riscritto in inglese; `server/install.sh` non rimanda più a un
-  installer che non esiste.
+Cleanup:
+- **Removed the Python/PyQt6 client** (long retired) with its build and
+  publishing tools: ~37,000 fewer lines. The last version remains in the Git
+  tag `python-legacy-final`. `client-go/install.sh --migrate` remains for those
+  moving to the Go client; configuration and state keep the same format.
+- **Clearer CI:** the `Tests` workflow now also runs Go vet and tests on every
+  push (previously only on tags) plus the script-based daemon tests; the
+  `Package` workflow no longer has the Python job.
+- `CONTRIBUTING.md` rewritten in English; `server/install.sh` no longer points
+  to a nonexistent installer.
 
 ## 1.20.1 - 2026-11-26
 
-Client 1.20.1 e server 3.36.0.
+Client 1.20.1 and server 3.36.0.
 
-Documentazione:
-- **README e manuale riscritti, in inglese**: il README è una guida per chi usa
-  NASBox (cosa fa, avvio rapido, uso quotidiano, sicurezza) e `MANUAL.md` sostituisce
-  il vecchio manuale, che descriveva ancora il client Python ritirato.
-- **Documentazione interna resa privata**: note operative, roadmap, backlog, parità
-  con il client Python, note di design e procedura di rilascio non sono più nel
-  repository (restano nelle copie private di chi sviluppa). Restano nella cronologia
-  di Git dei commit precedenti.
-- **Le release includono il demone per il NAS** (`nasbox-server-linux-arm64` e
-  `-amd64`) e `server.conf.example`, con le istruzioni di installazione nel manuale.
+Documentation:
+- **README and manual rewritten in English:** the README is a guide for NASBox
+  users (what it does, quick start, everyday use, security) and `MANUAL.md`
+  replaces the old manual, which still described the retired Python client.
+- **Internal documentation made private:** operational notes, roadmap, backlog,
+  parity with the Python client, design notes and release procedure are no
+  longer in the repository (they remain in developers' private copies). They
+  remain in the Git history of previous commits.
+- **Releases include the NAS daemon** (`nasbox-server-linux-arm64` and
+  `-amd64`) and `server.conf.example`, with installation instructions in the
+  manual.
 
 ## 1.20.0 - 2026-11-26
 
-Client 1.20.0 e server 3.36.0.
+Client 1.20.0 and server 3.36.0.
 
-- **Tray più compatta** (da ~27 a ~15 voci): ultimi 3 file senza duplicati, pausa
-  «1 ora» e «fino a domani» (le altre durate in «Altre pause…»), un solo
-  interruttore per il limite di velocità (spuntato = limitato; ricorda l'ultimo
-  limite scelto) più «Altri limiti…», «Conflitti» solo quando ce ne sono, e
-  tolte «Cerca un file…» e «Controlla aggiornamenti» (restano nella finestra).
+- **More compact tray** (from ~27 to ~15 items): last 3 files without
+  duplicates, pause «1 ora» and «fino a domani» (other durations under «Altre
+  pause…»), a single toggle for the speed limit (checked = limited; remembers
+  the last chosen limit) plus «Altri limiti…», «Conflitti» only when there are
+  any, and removed «Cerca un file…» and «Controlla aggiornamenti» (they remain in
+  the window).
 
 ## 1.19.1 - 2026-11-26
 
-Client 1.19.1 e server 3.36.0.
+Client 1.19.1 and server 3.36.0.
 
 ## 1.19.0 - 2026-11-26
 
-Client 1.19.0 e server 3.36.0.
+Client 1.19.0 and server 3.36.0.
 
-Windows (sperimentale, **non ancora provato su un PC Windows**):
-- **Il client ora compila per Windows**: nuovi pacchetti `filelock` (flock su Unix,
-  `LockFileEx` su Windows) e `osx` (aprire file/cartelle, processo staccato, spazio
-  libero, riavvio), identità dei file e del volume con versioni per sistema.
-  Nessun cambiamento di comportamento su Linux.
-- La release GitHub allega `nasbox-go-X-windows-amd64-sperimentale.exe` se la
-  build su runner Windows riesce; se fallisce la release Linux non è toccata.
-- Limiti noti su Windows: nessun aggiornamento automatico (si installa a mano),
-  stato locale in `~/.config/sync-daemon`, trasporto solo via backend a chunk su
-  `ssh` (OpenSSH di Windows non ha ControlMaster, quindi più lento), cache dei
-  file senza inode/ctime.
+Windows (experimental, **not yet tested on a Windows PC**):
+- **The client now builds for Windows:** new `filelock` (flock on Unix,
+  `LockFileEx` on Windows) and `osx` packages (open files/folders, detached
+  process, free space, restart), file and volume identity with per-system
+  versions. No behavior change on Linux.
+- The GitHub release attaches `nasbox-go-X-windows-amd64-sperimentale.exe` if
+  the build on a Windows runner succeeds; if it fails, the Linux release is
+  unaffected.
+- Known limitations on Windows: no automatic update (install manually), local
+  state in `~/.config/sync-daemon`, transport only via chunk backend over `ssh`
+  (Windows OpenSSH has no ControlMaster, so slower), file cache without
+  inode/ctime.
 
 ## 1.18.1 - 2026-11-26
 
-Client 1.18.1 e server 3.36.0.
+Client 1.18.1 and server 3.36.0.
 
-- **Test della GUI stabili su CI**: il caricamento in background dell'albero delle
-  cartelle (sync selettiva) gareggiava con i ridisegni dei test; nei test non
-  parte più (nell'app è invariato). Il rilascio 1.18.0 era fallito su GitHub per
-  questo motivo: il demone 3.36.0 e il canale erano già aggiornati, la release
-  GitHub arriva con 1.18.1.
-- `tools/release_all.sh` ferma la consegna se il workflow GitHub fallisce.
+- **Stable GUI tests on CI:** background loading of the folder tree (selective
+  sync) raced with test redraws; in tests it no longer starts (unchanged in the
+  app). Release 1.18.0 had failed on GitHub for this reason: daemon 3.36.0 and
+  the channel were already updated, the GitHub release arrives with 1.18.1.
+- `tools/release_all.sh` stops the delivery if the GitHub workflow fails.
 
 ## 1.18.0 - 2026-11-26
 
-Client 1.18.0 e server 3.36.0.
+Client 1.18.0 and server 3.36.0.
 
 Web UI:
-- **Link di condivisione**: dal pulsante «Condividi» su un file si crea un link
-  (1, 7, 30 giorni o senza scadenza) scaricabile da chiunque senza password, e
-  «Link condivisi» li elenca, li copia e li revoca. Token casuale a 192 bit in
-  `state/share-links.json` (0600); il file è servito sempre come allegato, mai
-  inline; 404 per token sconosciuti e 429 dopo 5 tentativi falliti; un file
-  sostituito da un symlink non viene mai servito. Solo file reali (non cartelle,
-  non percorsi interni). Creare, elencare e revocare richiedono `WEB_PASSWORD`.
-  `WEB_PUBLIC_URL` imposta l'indirizzo scritto nei link (proxy o nome DNS).
+- **Share links:** from the «Condividi» button on a file you create a link (1,
+  7, 30 days or no expiry) downloadable by anyone without a password, and
+  «Link condivisi» lists, copies and revokes them. Random 192-bit token in
+  `state/share-links.json` (0600); the file is always served as an attachment,
+  never inline; 404 for unknown tokens and 429 after 5 failed attempts; a file
+  replaced by a symlink is never served. Real files only (not folders, not
+  internal paths). Creating, listing and revoking require `WEB_PASSWORD`.
+  `WEB_PUBLIC_URL` sets the address written in links (proxy or DNS name).
 
 ## 1.17.0 - 2026-11-26
 
-Client 1.17.0 e server 3.35.0.
+Client 1.17.0 and server 3.35.0.
 
-Interfaccia:
-- **Impostazioni in vista semplice**: solo Generale, Cartelle e mirror,
-  Informazioni. Sicurezza, Integrità e Avanzate compaiono con «Strumenti
-  avanzati». I rimandi interni alle schede nascoste le rivelano da soli.
+Interface:
+- **Settings in simple view:** only Generale, Cartelle e mirror, Informazioni.
+  Sicurezza, Integrità and Avanzate appear with «Strumenti avanzati». Internal
+  links to hidden tabs reveal them automatically.
 
-Demone (server):
-- **Verifiche di coerenza anche nel demone Go**: `--audit-orphans [--list]`,
-  `--audit-adopt [--dry-run]`, `--audit-phantoms [--forget] [--dry-run]` e
-  `--journal-forget` non esistevano più dopo il passaggio dallo script bash.
-  Gli orfani adottati hanno l'mtime in nanosecondi esatti (il bash lo salvava in
-  secondi e `--file-states` li rileggeva a ogni controllo); l'hashing è parallelo
-  secondo i core del NAS; un file cambiato mentre lo si leggeva non viene adottato.
-- **Manutenzione notturna più completa** (`--run-once`): GC dei chunk, verifica
-  d'integrità settimanale (`CHUNK_FSCK_DAYS`), backup giornaliero di journal e
-  manifest in `state/backup` (`STATE_BACKUP_KEEP`) e controllo del disallineamento
-  manifest/disco (`AUDIT_AUTO=report|adopt|off`). Le righe fantasma non si
-  dimenticano mai da sole. Gli esiti vanno in `events.jsonl`.
-- **Notifiche** (`NOTIFY_URL`, compatibile con ntfy): disco oltre la soglia,
-  problemi dei chunk, manifest e disco non coerenti. Solo conteggi, mai nomi di
-  file; un messaggio per tipo ogni `NOTIFY_MIN_HOURS`.
-- Lo script bash accetta le nuove chiavi di `server.conf`.
+Daemon (server):
+- **Consistency checks in the Go daemon too:** `--audit-orphans [--list]`,
+  `--audit-adopt [--dry-run]`, `--audit-phantoms [--forget] [--dry-run]` and
+  `--journal-forget` no longer existed after the switch from the bash script.
+  Adopted orphans have exact nanosecond mtime (bash saved it in seconds and
+  `--file-states` reread it on every check); hashing is parallel according to
+  NAS cores; a file changed while being read is not adopted.
+- **More complete nightly maintenance** (`--run-once`): chunk GC, weekly
+  integrity check (`CHUNK_FSCK_DAYS`), daily backup of journal and manifest in
+  `state/backup` (`STATE_BACKUP_KEEP`) and manifest/disk misalignment check
+  (`AUDIT_AUTO=report|adopt|off`). Phantom rows are never forgotten on their
+  own. Results go to `events.jsonl`.
+- **Notifications** (`NOTIFY_URL`, ntfy-compatible): disk over threshold, chunk
+  problems, inconsistent manifest and disk. Counts only, never file names; one
+  message per type every `NOTIFY_MIN_HOURS`.
+- The bash script accepts the new `server.conf` keys.
 
 ## 1.16.0 - 2026-11-26
 
-Client 1.16.0 e server 3.34.0.
+Client 1.16.0 and server 3.34.0.
 
-Web UI e tray:
-- **Web UI di consultazione e caricamento** (server): pagina unica, chiara/scura,
-  adatta al telefono. Sfoglia le cartelle, cerca per nome, anteprima di immagini,
-  PDF, audio, video e testo, scarica file e versioni precedenti, carica file con
-  trascinamento. Un caricamento passa dal publish transazionale sotto lo stesso
-  lease dei PC (device `web`): finisce nel journal e nel manifest, quindi arriva
-  agli altri PC, e non sovrascrive mai un file esistente (`nota (1).txt`).
-  Sicurezza: senza `WEB_PASSWORD` è di sola lettura e `--web` rifiuta di ascoltare
-  fuori da loopback; le scritture richiedono password, header `X-NASBox-Web` e
-  Origin coerente (anti-CSRF); blocco dopo 5 password errate; HTML/SVG dell'utente
-  non sono mai mostrati inline; TLS con `WEB_TLS_CERT`/`WEB_TLS_KEY`. Chiavi in
-  `server/server.conf.example`.
-- **Tray**: «File recenti» e «Pausa» erano vuoti su XFCE (e altri desktop) perché
-  usavano sottomenu. Il menu ora è piatto, mostra gli ultimi 5 file, le pause
-  (15 min, 1 ora, 4 ore, fino a domani, finché non riprendo) e «Riprendi». Si
-  ricostruisce solo quando cambia qualcosa, al massimo ogni 2 secondi.
-- **Limite di banda** a portata di mano: voce «Velocità massima» nella tray (con
-  spunta sul limite attivo) e nella Home (Illimitata, 256 KB/s … 10 MB/s, valore
-  libero). Vale per caricamenti e scaricamenti ed è immediato; i tre campi
-  separati restano nelle impostazioni avanzate.
+Web UI and tray:
+- **Read-and-upload Web UI** (server): single page, light/dark, phone-friendly.
+  Browse folders, search by name, preview images, PDFs, audio, video and text,
+  download files and previous versions, upload by drag & drop. An upload goes
+  through transactional publish under the same lease as PCs (device `web`): it
+  ends up in the journal and manifest, thus reaching other PCs, and never
+  overwrites an existing file (`nota (1).txt`). Security: without `WEB_PASSWORD`
+  it is read-only and `--web` refuses to listen outside loopback; writes require
+  a password, the `X-NASBox-Web` header and a consistent Origin (anti-CSRF);
+  lockout after 5 wrong passwords; user HTML/SVG is never shown inline; TLS with
+  `WEB_TLS_CERT`/`WEB_TLS_KEY`. Keys in `server/server.conf.example`.
+- **Tray:** «File recenti» and «Pausa» were empty on XFCE (and other desktops)
+  because they used submenus. The menu is now flat, showing the last 5 files,
+  the pauses (15 min, 1 ora, 4 ore, fino a domani, finché non riprendo) and
+  «Riprendi». It is rebuilt only when something changes, at most every 2
+  seconds.
+- **Bandwidth limit** at hand: «Velocità massima» item in the tray (with a check
+  on the active limit) and in Home (Illimitata, 256 KB/s … 10 MB/s, custom
+  value). Applies to uploads and downloads and takes effect immediately; the
+  three separate fields remain in advanced settings.
 
-Interfaccia più semplice (feedback: «la GUI è complessa, un utente si perde»):
-- **Vista semplice di default**: barra laterale con Stato, File, Impostazioni.
-  Attività (coda, log) e NAS (monitor, dispositivi, storage) stanno sotto
-  «Strumenti avanzati» (`ui_advanced`); i rimandi interni li mostrano da soli.
-- **Home essenziale**: banner, attività recente, spazio NAS. Contatori e
-  strumenti tecnici solo in avanzato; niente più «cosa fare ora» ridondante
-  quando è tutto sincronizzato.
-- **File › Sfoglia** su due righe (navigazione e azioni sulla selezione), senza
-  percorso duplicato né campo «Percorso remoto»; «Scarica cartella» a un clic.
-- Etichette senza gergo (Audit → Verifica, «Differenze audit» → «Differenze
+Simpler interface (feedback: «la GUI è complessa, un utente si perde»):
+- **Simple view by default:** sidebar with Stato, File, Impostazioni. Attività
+  (queue, log) and NAS (monitor, devices, storage) are under «Strumenti
+  avanzati» (`ui_advanced`); internal links show them automatically.
+- **Essential Home:** banner, recent activity, NAS space. Counters and technical
+  tools only in advanced; no more redundant «cosa fare ora» when everything is
+  synced.
+- **File › Sfoglia** on two rows (navigation and actions on the selection),
+  without a duplicate path or a «Percorso remoto» field; one-click «Scarica
+  cartella».
+- Jargon-free labels (Audit → Verifica, «Differenze audit» → «Differenze
   trovate»).
 
-Fase 0 della roadmap (`roadmap-claude.md`):
-- **La conferma delle cancellazioni di massa sblocca davvero la protezione
-  cartella**: `confirm-delete` (CLI e pulsante della GUI) valeva solo per la
-  guardia cumulativa; ora vale anche per la guardia "cartella" e per il limite di
-  cancellazioni locali (`max_delete_files`). Le sentinelle mancanti restano un
-  blocco duro, perché di solito indicano un disco non montato.
-- **Garbage collection dei chunk** (server): `--chunk-gc [--dry-run]
-  [--grace-hours N]` rimuove chunk e meta-file non raggiungibili da manifest vivo
-  o snapshot, con periodo di grazia di 24 ore; non cancella nulla se uno snapshot
-  è illeggibile. `--chunk-has` aggiorna la data dei chunk riusati, così la GC non
-  li raccoglie tra la domanda e la pubblicazione.
-- **`--chunk-fsck [--repair]`** (server): rilegge ogni chunk e ne verifica lo
-  SHA-256, controlla meta-file e snapshot; con `--repair` rimuove solo ciò che è
-  ricostruibile (mai gli snapshot). Esce con codice 2 se restano problemi.
+Roadmap phase 0 (`roadmap-claude.md`):
+- **Bulk deletion confirmation really unlocks the folder guard:** `confirm-delete`
+  (CLI and GUI button) applied only to the cumulative guard; it now applies to
+  the "cartella" guard as well and to the local deletion limit
+  (`max_delete_files`). Missing sentinels remain a hard block, because they
+  usually indicate an unmounted disk.
+- **Chunk garbage collection** (server): `--chunk-gc [--dry-run]
+  [--grace-hours N]` removes chunks and meta-files unreachable from a live
+  manifest or snapshot, with a 24-hour grace period; it deletes nothing if a
+  snapshot is unreadable. `--chunk-has` updates the date of reused chunks, so GC
+  does not collect them between the request and publish.
+- **`--chunk-fsck [--repair]`** (server): rereads every chunk and verifies its
+  SHA-256, checks meta-files and snapshots; with `--repair` it removes only what
+  is reconstructible (never snapshots). Exits with code 2 if problems remain.
 
 ## 1.15.3 - 2026-11-26
 
-Client 1.15.3 e server 3.33.0:
-- **Metadata NAS indicizzata da SQLite**: `server/state/metadata.sqlite3` è un
-  indice derivato e ricostruibile di manifest e journal. Export delta, lookup
-  manifest e `file-states-current` non rendono più l'intero repository; journal e
-  TSV restano il formato compatibile e il livello di recupero.
-- **Delta manifest realmente incrementale**: ogni transazione aggiorna la
-  revisione della riga nell'indice. Snapshot e revisione sono coerenti sotto il
-  lock del journal; i client troppo indietro ricevono ancora `FALLBACK_FULL`.
-- **Recovery del cursore**: un retry dopo un crash tra commit del journal e bump
-  della revisione ripara il cursore. La compattazione avvenuta dopo un commit non
-  può più far rollbackare filesystem e metadati.
-- **Database client versionato**: migrazioni additive transazionali, schema
-  compatibile con Python, pragma WAL/busy timeout/foreign key e `Observe` atomica.
-- **Manifest client più sicuro**: revisione letta prima dell'export completo,
-  validazione della base del delta e nessun secondo download quando il server
-  invia già `FALLBACK_FULL`.
-- **File states precisi**: lookup indicizzato che include il journal recente e
-  mtime in nanosecondi, senza rihash inutili sui file invariati.
-- **Upload chunk in streaming**: il file viene riletto e inviato un chunk alla
-  volta, senza mantenere in RAM l'intero contenuto; il lease NAS è tenuto solo
-  per precondition e pubblicazione.
-- **Deduplica di rete e compressione**: il client chiede al NAS quali chunk
-  mancano e comprime solo quelli da inviare quando conviene; gli oggetti sul NAS
-  restano raw e content-addressed.
-- **Limiti di banda e ripresa**: upload/download rispettano i limiti KB/s già
-  presenti nelle Impostazioni; il download conserva un checkpoint verificato e
-  riprende dai chunk mancanti dopo un'interruzione.
-- **Progresso e cancellazione chunk**: callback di avanzamento per upload e
-  download e propagazione del context di annullamento alle operazioni SSH.
-- **File vuoti e digest intero**: pubblicazione/download dei file da zero byte e
-  verifica SHA-256 dell'intero file scaricato.
-- **Pubblicazioni atomiche**: rollback completo dei nuovi target, retry
-  idempotenti e modalità `create` che rifiuta un percorso creato nel frattempo.
-- **Capability del backend**: il client negozia `chunk_transfer_v3` e ripiega su
-  rsync se il server non la supporta.
-- **Recovery delle pubblicazioni**: intent persistente `PREPARED/READY/COMMITTED`,
-  recupero sotto lease e nessun rollback dopo il commit.
-- **Restore batch**: ripristino NAS multiplo con backup, journal, retry idempotente
-  e protezioni sui percorsi.
-- **Sicurezza web e protocollo**: rifiuto di symlink antenati e validazione dei
-  percorsi/operazioni server.
+Client 1.15.3 and server 3.33.0:
+- **SQLite-indexed NAS metadata:** `server/state/metadata.sqlite3` is a derived,
+  rebuildable index of manifest and journal. Delta export, manifest lookup and
+  `file-states-current` no longer render the entire repository; journal and TSV
+  remain the compatible format and recovery layer.
+- **Truly incremental manifest delta:** every transaction updates the row
+  revision in the index. Snapshot and revision are consistent under the journal
+  lock; clients too far behind still receive `FALLBACK_FULL`.
+- **Cursor recovery:** a retry after a crash between journal commit and revision
+  bump repairs the cursor. Compaction after a commit can no longer roll back
+  filesystem and metadata.
+- **Versioned client database:** additive transactional migrations,
+  Python-compatible schema, WAL/busy timeout/foreign key pragmas and atomic
+  `Observe`.
+- **Safer client manifest:** revision read before full export, delta baseline
+  validation and no second download when the server already sends
+  `FALLBACK_FULL`.
+- **Accurate file states:** indexed lookup including recent journal and
+  nanosecond mtime, without useless rehashing of unchanged files.
+- **Streaming chunk upload:** the file is reread and sent one chunk at a time,
+  without keeping the whole content in RAM; the NAS lease is held only for
+  precondition and publish.
+- **Network deduplication and compression:** the client asks the NAS which
+  chunks are missing and compresses only those to be sent when worthwhile;
+  objects on the NAS stay raw and content-addressed.
+- **Bandwidth limits and resume:** uploads/downloads respect the KB/s limits
+  already in Settings; download keeps a verified checkpoint and resumes from
+  missing chunks after an interruption.
+- **Chunk progress and cancellation:** progress callbacks for upload and
+  download and cancellation context propagation to SSH operations.
+- **Empty files and full digest:** publish/download of zero-byte files and
+  SHA-256 verification of the entire downloaded file.
+- **Atomic publishes:** full rollback of new targets, idempotent retries and
+  `create` mode that rejects a path created in the meantime.
+- **Backend capability:** the client negotiates `chunk_transfer_v3` and falls
+  back to rsync if the server does not support it.
+- **Publish recovery:** persistent `PREPARED/READY/COMMITTED` intent, recovery
+  under lease and no rollback after commit.
+- **Batch restore:** multiple NAS restores with backup, journal, idempotent
+  retries and path protections.
+- **Web and protocol security:** rejection of ancestor symlinks and validation
+  of server paths/operations.
 
 ## 1.15.2 - 2026-11-26
 
-Client e server Go:
+Go client and server:
 
-- **Publishing in batch**: più file vengono pubblicati in una sola transazione
-  journal (`FILE_PUBLISH_BATCH_V1`), con rollback di tutti gli spostamenti in
-  caso di errore. Molto meno journal e una sola revisione per batch.
-- **Web UI utilizzabile**: storico versioni, download di file e versioni via
-  `/api/download`, autenticazione Basic opzionale (`WEB_USER`/`WEB_PASSWORD`)
-  e avvio automatico nel demone con `WEB_LISTEN`.
+- **Batch publishing:** multiple files are published in a single journal
+  transaction (`FILE_PUBLISH_BATCH_V1`), with rollback of all moves on error.
+  Far less journal and a single revision per batch.
+- **Usable Web UI:** version history, download of files and versions via
+  `/api/download`, optional Basic auth (`WEB_USER`/`WEB_PASSWORD`) and automatic
+  startup in the daemon with `WEB_LISTEN`.
 
 ## 1.15.1 - 2026-11-26
 
-Client Go:
+Go client:
 
-- **`rsync` rimosso anche da `show` e dal ripristino delle versioni**: questi
-  percorsi usano ora lo store a chunk (`--history-chunks` lato NAS), quindi
-  il backend `chunks` copre tutti i trasferimenti.
-- `doctor` mostra il backend attivo e indica che rsync non è più usato per i
-  trasferimenti.
+- **`rsync` removed from `show` and version restore too:** these paths now use
+  the chunk store (`--history-chunks` on the NAS side), so the `chunks` backend
+  covers all transfers.
+- `doctor` shows the active backend and indicates that rsync is no longer used
+  for transfers.
 
 ## 1.15.0 - 2026-11-26
 
-Client Go:
+Go client:
 
-- **Trasferimenti senza rsync**: il backend predefinito è il protocollo a chunk
-  del demone Go (`transfer_backend=chunks`). Vengono inviati solo i chunk che
-  il NAS non ha già, con dedup tra file e versioni; `rsync` resta disponibile
-  impostando `transfer_backend=rsync`.
-- Il client richiede il demone NAS Go con i verbi a chunk; lo script bash
-  non è più sufficiente per i trasferimenti.
-- Aggiornato il change feed lato server (`--wait-for-revision`).
+- **Transfers without rsync:** the default backend is the Go daemon's chunk
+  protocol (`transfer_backend=chunks`). Only chunks the NAS does not already
+  have are sent, with dedup across files and versions; `rsync` remains available
+  by setting `transfer_backend=rsync`.
+- The client requires the Go NAS daemon with chunk verbs; the bash script is no
+  longer sufficient for transfers.
+- Updated the server-side change feed (`--wait-for-revision`).
 
 ## 1.14.1 - 2026-11-26
 
-Client Go:
+Go client:
 
-- **Corretto l'aggiornamento avviato dalla GUI.** Il pulsante *Controlla
-  aggiornamenti* mostrava il dialog e accettava la conferma, ma l'installazione
-  falliva sempre con `versione server sconosciuta, impossibile verificare
-  requires_server`: il client passato all'updater non esponeva `ServerVersion()`
-  (solo la CLI lo avvolgeva in un adapter). Ora `remote.Client` implementa
-  direttamente l'interfaccia, quindi il controllo `requires_server` funziona
-  sia dalla GUI sia dalla CLI. In caso di errore, il dialog di conferma mostra
-  anche una notifica nella tray invece di limitarsi a scrivere nella scheda
-  Attività.
+- **Fixed update started from the GUI.** The *Controlla aggiornamenti* button
+  showed the dialog and accepted confirmation, but installation always failed
+  with `versione server sconosciuta, impossibile verificare
+  requires_server`: the client passed to the updater did not expose `ServerVersion()`
+  (only the CLI wrapped it in an adapter). `remote.Client` now
+  implements the interface directly, so the `requires_server` check works from
+  both GUI and CLI. On error, the confirmation dialog also shows a tray
+  notification instead of only writing to the Attività tab.
 
 ## 1.14.0 - 2026-11-26
 
-Client Go:
+Go client:
 
-- **Notifiche di sincronizzazione raggruppate.** Con il tempo reale attivo una
-  passata può concludersi ogni pochi secondi e ogni completamento apriva un
-  popup quasi identico, fino a riempire il desktop. Ora i completamenti vengono
-  accumulati e inviati come unico riepilogo dopo 45 secondi di quiete (al più
-  ogni 10 minuti durante un'attività ininterrotta), con il numero di
-  sincronizzazioni e i totali di caricamenti, download, eliminazioni e
-  conflitti del gruppo. Le voci nella cronologia attività restano una per
-  passata.
+- **Grouped sync notifications.** With real time active a pass can finish every
+  few seconds and each completion opened an almost identical popup, until the
+  desktop filled up. Completions are now accumulated and sent as a single
+  summary after 45 seconds of quiet (at most every 10 minutes during
+  uninterrupted activity), with the number of syncs and totals of uploads,
+  downloads, deletions and conflicts for the group. Entries in the activity
+  history remain one per pass.
 
 ## 3.32.4 - 2026-11-25
 
 Server:
-
-- **`--audit-phantoms [--forget]`**: il controllo simmetrico di
-  `--audit-orphans`. Una riga viva nel manifest il cui file non è più sul disco
-  resta lì per sempre: il manifest continua a dichiarare file che non esistono
-  (un client con la copia locale verrebbe invitato a cancellarla, uno senza non
-  riuscirebbe a scaricarla). `--forget` le mette a tombstone nel journal senza
-  toccare il disco; i percorsi che esistono come cartella o link sono lasciati a
-  un intervento umano.
+- **`--audit-phantoms [--forget]`**: the symmetric check to `--audit-orphans`.
+  A live row in the manifest whose file is no longer on disk stays there forever:
+  the manifest keeps declaring files that do not exist (a client with a local
+  copy would be invited to delete it, one without would fail to download it).
+  `--forget` tombstones them in the journal without touching the disk; paths
+  that exist as a folder or link are left to human intervention.
 
 ## 3.32.3 - 2026-11-25
 
 Server:
 
-- **Il manifest non esporta mai un percorso interno**, nemmeno come tombstone:
-  una sola riga con `.sync-trash` (anche annidata), `.sync-staging`, `@eaDir`…
-  faceva rifiutare il manifest intero a ogni client. Il filtro è nel render,
-  quindi vale per export completo, delta e compattazione.
+- **The manifest never exports an internal path**, not even as a tombstone: a
+  single row with `.sync-trash` (even nested), `.sync-staging`, `@eaDir`… caused
+  every client to reject the whole manifest. The filter is in the renderer, so
+  it applies to full export, delta and compaction.
 
 ## 3.32.2 - 2026-11-25
 
 Server:
 
-- `--journal-forget` accetta i percorsi interni: sono esattamente quelli che
-  deve poter togliere dal manifest, quindi non può usare la validazione delle
-  operazioni normali (che li rifiuta). Restano esclusi percorsi assoluti, `..` e
-  antenati che sono link simbolici.
+- `--journal-forget` accepts internal paths: these are exactly the ones it must
+  be able to remove from the manifest, so it cannot use normal operation
+  validation (which rejects them). Absolute paths, `..` and ancestors that are
+  symbolic links remain excluded.
 
 ## 3.32.1 - 2026-11-25
 
 Server:
 
-- **Le cartelle interne vengono riconosciute a qualsiasi profondità.** Il primo
-  giro di `--audit-adopt` ha registrato 3 file dentro `RPG/.sync-trash/…` (una
-  cartella di storico che era stata sincronizzata a suo tempo): quei percorsi
-  sono interni per i client, che rifiutano il manifest per intero. Ora
-  `.sync-trash`, `.nasbox-staging`, `.sync-partial`, `@eaDir` e i canali di
-  update sono esclusi come *componente* del percorso, non solo alla radice.
-- Nuovo `--journal-forget` (input NUL): mette a tombstone percorsi che il
-  manifest non dovrebbe contenere, senza toccare il disco. Usato per riparare i
-  3 percorsi adottati per errore.
+- **Internal folders are recognized at any depth.** The first run of
+  `--audit-adopt` recorded 3 files inside `RPG/.sync-trash/…` (a history folder
+  that had been synced at the time): those paths are internal for clients, which
+  reject the whole manifest. Now `.sync-trash`, `.nasbox-staging`,
+  `.sync-partial`, `@eaDir` and update channels are excluded as a path
+  *component*, not only at the root.
+- New `--journal-forget` (NUL-delimited input): tombstones paths that the
+  manifest should not contain, without touching the disk. Used to repair the 3
+  paths adopted by mistake.
 
 ## 3.32.0 - 2026-11-25
 
 Server:
 
-- **Riallineamento manifest↔disco.** Un file può arrivare nella share senza
-  transazione nel journal (backup ripristinato, copia a mano, append perso in un
-  crash). Il manifest è scritto solo dal journal, quindi quel file resta
-  invisibile: nessun client lo scarica, nessun altro PC lo vede, e un client
-  nuovo non lo riceve mai.
-  - `--audit-orphans [--list]` elenca i file sul disco senza riga viva nel
-    manifest (sola lettura; esclude cestino, staging, canali di update, `@eaDir`
-    e i temporanei di rsync).
-  - `--audit-adopt [--dry-run]` scrive per loro una transazione con digest,
-    dimensione e data reali: diventano file tracciati normali, con versioni e
-    cancellazioni, senza spostare un byte. I file scritti negli ultimi 2 minuti
-    sono lasciati al giro successivo (potrebbero essere trasferimenti in corso).
-  - In più: `exec 9>>... 2>/dev/null` nella lettura del journal silenziava
-    stderr per il resto del comando, nascondendo ogni errore successivo.
+- **Manifest↔disk realignment.** A file can arrive in the share without a
+  journal transaction (restored backup, manual copy, append lost in a crash).
+  The manifest is written only from the journal, so that file stays invisible:
+  no client downloads it, no other PC sees it, and a new client never receives
+  it.
+  - `--audit-orphans [--list]` lists files on disk with no live row in the
+    manifest (read-only; excludes trash, staging, update channels, `@eaDir` and
+    rsync temporaries).
+  - `--audit-adopt [--dry-run]` writes a transaction for them with real digest,
+    size and date: they become normal tracked files, with versions and
+    deletions, without moving a byte. Files written in the last 2 minutes are
+    left to the next run (they could be transfers in progress).
+  - In addition: `exec 9>>... 2>/dev/null` in journal reading silenced stderr
+    for the rest of the command, hiding any subsequent error.
 
 ## 1.13.0 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **Un file che il NAS non conosce viene caricato.** Se un percorso locale non ha
-  nessuna riga nel manifest, il pianificatore rispondeva "vince il remoto" e il
-  ciclo non faceva nulla: il file restava solo su quel PC, il riepilogo diceva
-  "0 operazioni" e un client nuovo non l'avrebbe mai visto. Ora viene caricato
-  (se i byte sono già sul disco del NAS la pubblicazione lo adotta senza
-  trasferire nulla).
+- **A file the NAS does not know is uploaded.** If a local path had no row in
+  the manifest, the planner answered "vince il remoto" and the cycle did
+  nothing: the file stayed only on that PC, the summary said "0 operazioni" and
+  a new client would never have seen it. It is now uploaded (if the bytes are
+  already on the NAS disk, publish adopts it without transferring anything).
 
 ## 1.12.0 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **Le stesse esclusioni su tutti i PC.** Le regole che ignorano file generati
-  (build, dist, target, cache di IDE, classi, oggetti, log, LaTeX, venv,
-  node_modules...) vivono ora nel codice e non nella configurazione del singolo
-  client: due macchine non possono più divergere perché una delle due le ha
-  diverse. Resta possibile aggiungere esclusioni locali (es. `sync-daemon/`),
-  ma solo in aggiunta.
-- **Le voci di stato dei percorsi esclusi vengono potate** (una volta per ogni
-  insieme di regole): erano righe che nessuna passata avrebbe più guardato e
-  facevano sembrare diversi due stati identici — è così che un buco reale nel
-  set tracciato era rimasto nascosto dai numeri. Il riepilogo di `sync` dice
-  quante voci sono state rimosse.
+- **The same exclusions on all PCs.** The rules that ignore generated files
+  (build, dist, target, IDE caches, classes, objects, logs, LaTeX, venv,
+  node_modules…) now live in the code rather than in each client's
+  configuration: two machines can no longer diverge because one has different
+  rules. Local exclusions (e.g. `sync-daemon/`) can still be added, but only in
+  addition.
+- **Status entries for excluded paths are pruned** (once per rule set): they
+  were rows no pass would ever look at again and made two identical states look
+  different — that is how a real hole in the tracked set stayed hidden in the
+  numbers. The `sync` summary says how many entries were removed.
 
 ## 1.11.1 - 2026-11-25
 
-Client Go:
+Go client:
 
-- `doctor` mostra il rsync che i trasferimenti usano davvero: con il rsync
-  privato del NAS stampa `NAS 3.5.1 privato, sistema 3.1.2` invece del solo
-  3.1.2 letto dalla shell di login (che resta la versione di sistema).
+- `doctor` shows the rsync that transfers really use: with the NAS's private
+  rsync it prints `NAS 3.5.1 privato, sistema 3.1.2` instead of only 3.1.2 read
+  from the login shell (which remains the system version).
 
 ## 3.31.0 - 2026-11-25
 
 Server:
 
-- **Un rsync più recente accanto al demone, senza toccare quello di sistema.**
-  `tools/install_server_rsync.sh` scarica da Entware (sha256 fissati nello
-  script) rsync 3.5.1 per aarch64 e lo mette in `server/bin/` con le sue
-  librerie e un wrapper. Il demone lo dichiara in `--capabilities`
+- **Newer rsync next to the daemon, without touching the system one.**
+  `tools/install_server_rsync.sh` downloads rsync 3.5.1 for aarch64 from Entware
+  (sha256 pinned in the script) and places it in `server/bin/` with its
+  libraries and a wrapper. The daemon declares it in `--capabilities`
   (`RSYNC_PATH`, `RSYNC_VERSION=3.5.1`, `RSYNC_SYSTEM_VERSION=3.1.2`,
-  capacità `private_rsync`) solo se parte davvero; i client lo chiedono con
-  `--rsync-path`, quindi il rsync di DSM resta intatto e nessun altro servizio
-  cambia. Se il binario manca o non funziona, non viene dichiarato e i client
-  tornano al 3.1.2 come prima. Rimozione: `--remove` dello stesso script.
-  Verificato sul NAS: il wrapper risponde 3.5.1 (protocollo 33), `--old-args`
-  e `--compress-choice=zstd` disponibili, trasferimenti normali.
+  `private_rsync` capability) only if it really starts; clients request it with
+  `--rsync-path`, so DSM's rsync stays intact and no other service changes. If
+  the binary is missing or does not work, it is not declared and clients fall
+  back to 3.1.2 as before. Removal: `--remove` of the same script. Verified on
+  the NAS: the wrapper reports 3.5.1 (protocol 33), `--old-args` and
+  `--compress-choice=zstd` available, normal transfers.
 
 ## 1.11.0 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **Usa il rsync privato quando il NAS lo dichiara**, con `--rsync-path`: nessuna
-  opzione nuova, nessun cambio di comportamento se il NAS non ce l'ha (un NAS
-  vecchio continua a funzionare identico). Il percorso è letto dalle capacità
-  al bootstrap e usato da trasferimenti, download singoli e ripristini dallo
-  storico.
+- **Use private rsync when the NAS declares it**, via `--rsync-path`: no new
+  option and no behavior change if the NAS does not have it (an old NAS keeps
+  working identically). The path is read from capabilities at bootstrap and
+  used by transfers, single downloads and restores from history.
 
 ## 3.30.1 - 2026-11-25
 
 Server:
 
-- **Export del manifest in streaming**: `--manifest-export` e
-  `--manifest-export-delta` tenevano l'intero manifest renderizzato (11 MB) in
-  una variabile di bash, che lo copia due volte: su questo NAS erano ~5 s di
-  CPU per export, e il delta viene chiesto a ogni passata che vede un cambiamento
-  remoto — era il vero limite del "tempo reale", più del trasferimento. Ora il
-  render va direttamente su file: **delta da 6,9 s a 2,2 s**, export completo da
-  2,1 s a 1,4 s, uscita identica byte per byte.
-- Resta da fare (prossimo passo): un delta *per client* basato su un indice
-  revisione→offset del journal. Oggi lo snapshot è uno solo, quindi il client
-  riceve spesso il manifest completo invece delle poche righe cambiate.
+- **Streaming manifest export:** `--manifest-export` and
+  `--manifest-export-delta` held the entire rendered manifest (11 MB) in a bash
+  variable, which copies it twice: on this NAS that was ~5 s of CPU per export,
+  and the delta is requested on every pass that sees a remote change — it was
+  the real limit of "real time", more than the transfer. Rendering now goes
+  directly to file: **delta from 6.9 s to 2.2 s**, full export from 2.1 s to
+  1.4 s, byte-identical output.
+- Still to do (next step): a *per-client* delta based on a journal
+  revision→offset index. Today there is only one snapshot, so the client often
+  receives the full manifest instead of the few changed lines.
 
 ## 3.30.0 - 2026-11-25
 
 Server:
 
-- **Il NAS dichiara le proprie capacità** con `--capabilities` (e le include in
-  `--print-config`): change feed, protocolli di rinomina, core, memoria, tipo di
-  dischi, versione di rsync, filesystem, parallelismo dell'hashing. I client se
-  ne servono e ogni chiave ha un ripiego, quindi un client vecchio continua a
-  funzionare identico.
-- **Parallelismo dell'hashing derivato dal NAS**: `--file-states` lanciava
-  sempre 8 job in parallelo, troppi per 2 core e pochi per 16. Ora è un job per
-  core (massimo 8) e si può forzare con `FILE_STATES_PARALLELISM` in
-  `server.conf` (1-64, valore non valido rifiutato all'avvio).
+- **The NAS declares its capabilities** with `--capabilities` (and includes them
+  in `--print-config`): change feed, rename protocols, cores, memory, disk
+  type, rsync version, filesystem, hashing parallelism. Clients use them and
+  every key has a fallback, so an old client keeps working identically.
+- **NAS-derived hashing parallelism:** `--file-states` always launched 8
+  parallel jobs, too many for 2 cores and too few for 16. It is now one job per
+  core (maximum 8) and can be forced with `FILE_STATES_PARALLELISM` in
+  `server.conf` (1-64, invalid value rejected at startup).
 
 ## 1.10.0 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **Il sync in tempo reale segue le capacità del NAS**: il change feed
-  (long-poll su `manifest.revision`, 4-6 s misurati su dati veri) resta attivo
-  quando il NAS lo dichiara; se non lo dichiara si usa il timer normale. Nuova
-  impostazione `realtime` con tre valori: automatico (default), sempre (se il
-  NAS non sa avvisare controlla ogni minuto) e disattivato.
-- **Risparmio energetico solo dove serve**: con `power_saving: auto` il client
-  smette di rallentare il change feed quando il NAS dichiara dischi a stato
-  solido; con dischi rotanti o tipo sconosciuto resta il comportamento di prima.
-- **`doctor` mostra lo stato vero**: una riga `tempo reale:` (attivo con change
-  feed / senza change feed / disattivato) e una `capacità NAS:` con core,
-  memoria, dischi, rsync e filesystem letti dal NAS.
+- **Real-time sync follows NAS capabilities:** the change feed (long-poll on
+  `manifest.revision`, 4-6 s measured on real data) stays active when the NAS
+  declares it; if it does not, the normal timer is used. New `realtime` setting
+  with three values: automatic (default), always (if the NAS cannot notify,
+  check every minute) and disabled.
+- **Power saving only where it helps:** with `power_saving: auto` the client
+  stops slowing the change feed when the NAS declares solid-state disks; with
+  rotating disks or an unknown type the previous behavior remains.
+- **`doctor` shows the real state:** a `tempo reale:` line (active with change
+  feed / without change feed / disabled) and a `capacità NAS:` line with cores,
+  memory, disks, rsync and filesystem read from the NAS.
 
 ## 3.29.0 - 2026-11-25
 
 Server:
 
-- **Le cartelle rimaste vuote non restano più sul NAS.** Cancellare una
-  cartella da un PC svuotava i file ma lasciava le cartelle nella share (i
-  client non creano mai directory sul NAS: esistono solo come genitori di un
-  file). Ora dopo una cancellazione riuscita, e dopo una cancellazione dal
-  browser (`--browse-delete`), i genitori rimasti vuoti vengono rimossi
-  risalendo la gerarchia: `rmdir` non tocca una cartella che contiene ancora
-  qualcosa, quindi un trasferimento in corso o un file di un altro PC restano
-  al loro posto, e cestino e staging sono esclusi.
+- **Empty folders no longer stay on the NAS.** Deleting a folder from a PC
+  emptied the files but left the folders in the share (clients never create
+  directories on the NAS: they exist only as parents of a file). Now after a
+  successful deletion, and after a deletion from the browser (`--browse-delete`),
+  empty parents are removed walking up the hierarchy: `rmdir` does not touch a
+  folder that still contains something, so an in-progress transfer or another
+  PC's file stays in place, and trash and staging are excluded.
 
 ## 1.9.0 - 2026-11-25
 
-Client Go, logica di sincronizzazione:
+Go client, sync logic:
 
-- **Una rinomina fatta su un altro PC non si riscarica più.** Il journal arriva
-  come `DELETE vecchio` + `PUT nuovo`; quando digest e dimensione coincidono con
-  un file presente in locale sotto il vecchio nome, il pull lo sposta con un
-  rename locale invece di scaricare di nuovo gli stessi byte. Vale per cartelle
-  intere (una cartella da 2.000 file rinominata altrove = 2.000 rename locali,
-  zero trasferimenti) e per i file singoli. Se qualcosa non torna — byte
-  diversi, file modificato dopo la scansione, destinazione già occupata — resta
-  il percorso normale di download e cancellazione, quindi non si perde nulla.
-- La cartella vecchia non resta più come guscio vuoto nemmeno sul PC che segue
-  una rinomina, e il riepilogo del comando `sync` riporta gli spostamenti
-  applicati in locale (`rinominati in locale N`).
+- **A rename made on another PC is no longer re-downloaded.** The journal
+  arrives as `DELETE vecchio` + `PUT nuovo`; when digest and size match a file
+  present locally under the old name, pull moves it with a local rename instead
+  of downloading the same bytes again. This applies to whole folders (a
+  2,000-file folder renamed elsewhere = 2,000 local renames, zero transfers)
+  and to single files. If something does not add up — different bytes, file
+  modified after the scan, destination already occupied — the normal
+  download-and-delete path remains, so nothing is lost.
+- The old folder no longer remains as an empty shell on the PC following a
+  rename either, and the `sync` command summary reports the moves applied
+  locally (`rinominati in locale N`).
 
 ## 3.28.0 - 2026-11-25
 
 Server:
 
-- **`--checked-delete` in blocco**: un solo append al journal e un solo
-  avanzamento della revisione per richiesta, invece di uno per file (due fsync
-  a file: il costo reale su un NAS piccolo). Ogni file resta spostato sotto una
-  propria transazione e un crash prima del commit si recupera file per file.
-  Tolta la riscrittura inutile dello stadio "MOVED" e le chiamate `mkdir` ripetute.
-  Misurato: 300 file in 3,7 s contro 9,6 s anche su un SSD veloce (sul NAS il
-  guadagno è maggiore, dominano gli fsync). Se il journal rifiuta il blocco, tutti i
-  file tornano al loro posto.
-- **`--browse-rename` V3**: rinomina un'intera cartella in una richiesta, con
-  digest/dimensione/data già noti al client: il NAS non rilegge né calcola
-  l'hash di ogni file, controlla solo dimensione e data e che la cartella
-  contenga esattamente quei file.
-- **Corretto il controllo della data nella V2**: confrontava secondi con
-  nanosecondi e rifiutava ("la sorgente è cambiata") i file con data
-  sub-secondo nel manifest, cioè quelli caricati da un client.
+- **Batch `--checked-delete`:** a single journal append and a single revision
+  advance per request instead of one per file (two fsyncs per file: the real
+  cost on a small NAS). Each file remains moved under its own transaction and a
+  crash before commit is recovered file by file. Removed the useless rewrite of
+  the "MOVED" stage and repeated `mkdir` calls. Measured: 300 files in 3.7 s
+  versus 9.6 s even on a fast SSD (on the NAS the gain is greater, fsyncs
+  dominate). If the journal rejects the batch, all files return to their place.
+- **`--browse-rename` V3:** renames an entire folder in one request, with
+  digest/size/date already known to the client: the NAS does not reread or hash
+  every file, it only checks size and date and that the folder contains exactly
+  those files.
+- **Fixed date checking in V2:** it compared seconds with nanoseconds and
+  rejected ("la sorgente è cambiata") files with sub-second dates in the
+  manifest, i.e. those uploaded by a client.
 
 ## 1.8.0 - 2026-11-25
 
-Client Go, logica di sincronizzazione:
+Go client, sync logic:
 
-- **Rinomina di cartelle in una sola richiesta.** Una cartella da 2.000 file
-  rinominata era 2.000 richieste SSH, ognuna con il lock preso e rilasciato.
-  Ora è una (con ripiego automatico sui rinomina per file se il server è più
-  vecchio, la cartella è cambiata o la destinazione è occupata).
-- **Cartelle vuote rimosse** sugli altri PC quando una cartella viene rinominata
-  o eliminata altrove (prima restava il guscio vuoto).
-- **Cancellazioni sul NAS più veloci** grazie al server 3.28.0 (vedi sotto);
-  il client non cambia.
-- **I mirror non svegliano più il motore.** Prima, ogni 5 minuti, il timer dei
-  mirror faceva partire una passata completa anche senza modifiche. Ora i
-  mirror vengono eseguiti e, se rsync non ha cambiato nulla, la passata non
-  parte affatto.
-- **Base del download corretta.** Se un file cambia sul NAS tra il manifest e il
-  download, la base ricordata è l'hash reale dei byte arrivati (controllo
-  economico su dimensione e data; l'hash si calcola solo se non coincidono),
-  non quello vecchio del manifest.
+- **Folder renames in a single request.** Renaming a 2,000-file folder was
+  2,000 SSH requests, each taking and releasing the lock. It is now one (with
+  automatic fallback to per-file renames if the server is older, the folder
+  changed or the destination is occupied).
+- **Empty folders removed** on other PCs when a folder is renamed or deleted
+  elsewhere (previously the empty shell remained).
+- **Faster deletions on the NAS** thanks to server 3.28.0 (see below); the
+  client is unchanged.
+- **Mirrors no longer wake the engine.** Previously, every 5 minutes the mirror
+  timer started a full pass even with no changes. Mirrors now run and, if rsync
+  changed nothing, the pass does not start at all.
+- **Correct download baseline.** If a file changes on the NAS between the
+  manifest and the download, the remembered baseline is the real hash of the
+  bytes received (cheap check on size and date; hashing only if they do not
+  match), not the old one from the manifest.
 
 ## 1.7.0 - 2026-11-25
 
-Client Go, installazione e avvio più semplici:
+Go client, simpler installation and startup:
 
-- **Il NAS si trova da solo.** Nel primo avvio il client cerca in rete (mDNS,
-  come fanno Synology e QNAP, più una ricerca di host con SSH nella sottorete)
-  e mostra i NAS trovati: un tocco e l'indirizzo è compilato. Se un solo NAS
-  si annuncia da solo, viene proposto già scritto. Da terminale:
-  `nasbox-go find-nas` (5 secondi, esclude il PC stesso).
-- **Chiave SSH automatica.** Se il NAS risponde ma non conosce questo PC, il
-  primo avvio chiede la password del NAS *una volta*, crea la chiave
-  (ed25519) se manca, la installa in `authorized_keys` correggendo i permessi
-  della cartella home (causa tipica del rifiuto su Synology), verifica che il
-  login con chiave funzioni e dimentica la password: non viene salvata né
-  passata in argomenti.
-- **Prima sincronizzazione grande con avanzamento vero**: durante l'analisi
-  iniziale il banner dice "Analizzo i file di questo PC: 23.400 controllati ·
-  1.200 letti (3,4 GB)" invece di un generico "in corso".
-- **Client Python ritirato.** `tools/publish_client.py` rifiuta di pubblicare
-  senza `--i-know-it-is-retired`; tolta dalle Impostazioni la voce del canale
-  Python. La cartella del canale sul NAS è stata archiviata fuori dalla share.
-- **Diagnostica passate**: ogni passata registra quali percorsi locali l'hanno
-  avviata, per individuare cosa le fa partire a raffica.
+- **The NAS finds itself.** On first startup the client searches the network
+  (mDNS, as Synology and QNAP do, plus an SSH host scan on the subnet) and shows
+  the NAS devices found: one tap fills in the address. If only one NAS announces
+  itself, it is proposed already filled in. From the terminal:
+  `nasbox-go find-nas` (5 seconds, excludes the PC itself).
+- **Automatic SSH key.** If the NAS responds but does not know this PC, first
+  startup asks for the NAS password *once*, creates the key (ed25519) if
+  missing, installs it in `authorized_keys` fixing home folder permissions (a
+  typical cause of rejection on Synology), verifies that key-based login works
+  and forgets the password: it is neither saved nor passed in arguments.
+- **First large sync with real progress:** during the initial analysis the
+  banner says "Analizzo i file di questo PC: 23.400 controllati · 1.200 letti
+  (3,4 GB)" instead of a generic "in corso".
+- **Python client retired.** `tools/publish_client.py` refuses to publish
+  without `--i-know-it-is-retired`; the Python channel entry has been removed
+  from Settings. The channel folder on the NAS has been archived outside the
+  share.
+- **Pass diagnostics:** each pass records which local paths triggered it, to
+  identify what makes them start in bursts.
 
 ## 1.6.1 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **Niente più passate a raffica.** Se il NAS rifiutava la cancellazione di
-  alcuni file (cambiati nel frattempo), il client li riproponeva a ogni passata
-  e, con il proseguimento automatico delle cancellazioni, rilanciava subito
-  un'altra passata ogni secondo circa. Ora un file non cancellabile va in
-  «In attesa» con le pause crescenti (1, 2, 5, 15, 60 minuti) e il
-  proseguimento riparte solo se è stato fatto progresso.
-- **Stato per file nel gestore file**: i file in attesa mostrano l'emblema di
-  problema (Nautilus, Nemo, Caja…) e lo perdono appena passano.
+- **No more burst passes.** If the NAS refused to delete some files (changed in
+  the meantime), the client reproposed them on every pass and, with automatic
+  continuation of deletions, immediately launched another pass about every
+  second. An undeletable file now goes to «In attesa» with increasing pauses
+  (1, 2, 5, 15, 60 minutes) and continuation restarts only if progress has been
+  made.
+- **Per-file status in the file manager:** waiting files show the problem emblem
+  (Nautilus, Nemo, Caja…) and lose it as soon as they pass.
 
 ## 1.6.0 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **File eliminati ripristinabili in un clic.** File › Storico / Cestino ora
-  si apre su «File eliminati di recente»: i file spariti da questo PC, l'ultima
-  copia di ciascuno, con "Eliminato · ieri 18:05 · 1,5 MB". Un menu permette di
-  passare a «Tutte le versioni precedenti». Dopo il ripristino un messaggio
-  conferma e offre «Mostra cartella».
-- **Primo avvio in tre passi**: dove tieni i file (cartella proposta
-  `~/NASBox`), collegati al NAS (solo indirizzo e utente: porta, cartella e
-  script del server vengono trovati da soli e restano sotto «Impostazioni
-  avanzate»), tutto pronto. Se il collegamento fallisce il messaggio dice cosa
-  controllare (accesso SSH, NAS spento, chiave diversa).
+- **Deleted files restorable in one click.** File › Storico / Cestino now opens
+  on «File eliminati di recente»: files that disappeared from this PC, the
+  latest copy of each, with "Eliminato · ieri 18:05 · 1,5 MB". A menu lets you
+  switch to «Tutte le versioni precedenti». After restore a message confirms
+  and offers «Mostra cartella».
+- **Three-step first startup:** where you keep your files (proposed folder
+  `~/NASBox`), connect to the NAS (only address and user: port, folder and
+  server script are discovered automatically and remain under «Impostazioni
+  avanzate»), all set. If the connection fails the message says what to check
+  (SSH access, NAS powered off, different key).
 
 ## 1.5.0 - 2026-11-25
 
-Client Go, più pratico e più vicino a Dropbox:
+Go client, more practical and closer to Dropbox:
 
-- **Ricerca file immediata** (File › Cerca, pulsante «Cerca» in alto, voce nel
-  menu della tray e **Ctrl+F** da qualsiasi schermata). Cerca per nome o
-  cartella su tutti i file sincronizzati mentre scrivi, senza interrogare il
-  NAS: più parole = tutte devono comparire, gli accenti non contano
-  ("perche" trova "Perché"), i match nel nome vengono prima di quelli nella
-  cartella, a parità vince il file modificato più di recente. Per ogni
-  risultato: **Apri**, **Mostra cartella**, **Versioni**, **Copia percorso**.
-- **«Apri cartella»** sempre a portata di mano nell'intestazione.
-- **Attività recente apre il file** con un clic (le serie di file aprono la
-  cartella); il tooltip dice cosa fa il clic.
-- Corretto un crash raro nei test del selettore cartelle (aggiornamento UI a
-  finestra già chiusa).
+- **Instant file search** (File › Cerca, «Cerca» button at the top, item in the
+  tray menu and **Ctrl+F** from any screen). Searches by name or folder across
+  all synced files as you type, without querying the NAS: multiple words = all
+  must appear, accents do not matter ("perche" finds "Perché"), name matches
+  come before folder matches, ties are won by the most recently modified file.
+  For each result: **Apri**, **Mostra cartella**, **Versioni**, **Copia
+  percorso**.
+- **«Apri cartella»** always at hand in the header.
+- **Recent activity opens the file** with one click (file series open the
+  folder); the tooltip says what the click does.
+- Fixed a rare crash in folder picker tests (UI update with the window already
+  closed).
 
 ## 1.4.4 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **Stato: «Sincronizza» e «Pausa» non compaiono più due volte.** Erano
-  nell'intestazione e di nuovo nel banner. Il pulsante del banner resta solo
-  quando porta altrove (Trasferimenti, Log, Impostazioni).
+- **Status: «Sincronizza» and «Pausa» no longer appear twice.** They were in the
+  header and again in the banner. The banner button remains only when it leads
+  elsewhere (Trasferimenti, Log, Impostazioni).
 
 ## 1.4.3 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **«Pulisci storico» non faceva nulla — corretto.** Le date delle versioni nel
-  cestino ("…-851296Z", con i microsecondi) non venivano lette (il formato
-  Go non accetta i microsecondi dopo un "-"), quindi la pulizia le scartava
-  tutte in silenzio, anche quella automatica giornaliera. Ora le date sono
-  lette correttamente (anche l'ordinamento dello storico).
-- **La pulizia dice cosa ha fatto**: scelta tra "solo le versioni più vecchie
-  di N giorni" e "tutto lo storico", con numero di versioni e spazio; al
-  termine un riepilogo ("Rimosse 120 versioni, liberati 3,4 GB") oppure il
-  motivo per cui non c'era nulla da rimuovere.
+- **«Pulisci storico» did nothing — fixed.** Version dates in the trash
+  ("…-851296Z", with microseconds) were not read (the Go format does not accept
+  microseconds after a "-"), so cleanup silently discarded all of them,
+  including the automatic daily one. Dates are now read correctly (as is
+  history sorting).
+- **Cleanup says what it did:** choice between "solo le versioni più vecchie di
+  N giorni" and "tutto lo storico", with number of versions and space; at the
+  end a summary ("Rimosse 120 versioni, liberati 3,4 GB") or the reason there
+  was nothing to remove.
 
 ## 1.4.2 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **Finestra stretta anche nell'app vera.** Sul PC con la cronologia reale la
-  Stato imponeva ancora 1385 px: la riga "Storico versioni sul NAS: … quota
-  piena: …" non andava a capo e le due schede affiancate raddoppiavano la
-  larghezza. Ora le etichette delle schede NAS vanno a capo; minimo misurato
-  nell'app in esecuzione: 574 px (finestra iniziale 980×700).
+- **Narrow window in the real app too.** On the PC with real history the Status
+  page still imposed 1385 px: the line "Storico versioni sul NAS: … quota
+  piena: …" did not wrap and the two side-by-side tabs doubled the width. NAS
+  tab labels now wrap; minimum measured in the running app: 574 px (initial
+  window 980×700).
 
 ## 1.4.1 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **Controllo dei nomi già presenti sul NAS senza calcolare hash.** Per capire
-  se un rename ha come destinazione un file esistente il client faceva
-  calcolare lo SHA-256 di migliaia di file al NAS (minuti, con il lock
-  tenuto). Ora basta un controllo di esistenza (secondi); l'hash serve solo
-  per i file effettivamente già presenti.
-- **Finestra davvero meno larga.** Sul PC reale la pagina Stato imponeva circa
-  1300 px di larghezza minima (il testo "Audit completo: mai eseguito" nella
-  tessera dell'audit, ripetuto su quattro tessere uguali): la finestra si
-  allargava a 1634 px. Ora il valore è breve e troncato, e la larghezza minima
-  della Stato è circa 570 px. Strumento di diagnostica: build con
-  `-tags debugsize` e `NASBOX_UI_DEBUG_MINSIZE=1` stampa la catena di widget
-  che impone la larghezza minima.
+- **Check for names already on the NAS without hashing.** To determine whether
+  a rename targeted an existing file, the client had the NAS calculate SHA-256
+  for thousands of files (minutes, with the lock held). Now a simple existence
+  check suffices (seconds); hashing is needed only for files that actually
+  already exist.
+- **Window really narrower.** On the real PC the Status page imposed about 1300
+  px minimum width (the text "Audit completo: mai eseguito" in the audit tile,
+  repeated across four identical tiles): the window grew to 1634 px. The value
+  is now short and truncated, and Status minimum width is about 570 px.
+  Diagnostic tool: build with `-tags debugsize` and `NASBOX_UI_DEBUG_MINSIZE=1`
+  prints the widget chain imposing the minimum width.
 
 ## 1.4.0 - 2026-11-25
 
-Client Go, "come Dropbox": un file non ferma più gli altri.
+Go client, "come Dropbox": one file no longer stops the others.
 
-- **Errori per singolo file, mai per passata.** Un upload o download che fallisce
-  viene isolato dividendo il blocco a metà finché si trova il file
-  responsabile; tutti gli altri passano. Il file problematico entra in
-  "In attesa" e viene riprovato da solo dopo 1, 2, 5, 15, 60 minuti. Errori
-  globali (rete, lock di un altro PC, disco pieno) continuano a fermare la
-  passata e a essere ritentati.
-- **File illeggibili o in uso** (permessi, documento aperto che cambia) non
-  interrompono più la scansione: vengono tenuti fermi (mai caricati e mai
-  scambiati per cancellati) e riprovati.
-- **La protezione cancellazioni ferma solo le cancellazioni.** Upload, download
-  e rename continuano; prima una cartella duplicata eliminata a mano congelava
-  l'intera sincronizzazione.
-- **Scelta in un clic** per le cancellazioni trattenute: «Elimina anche dal
-  NAS» (resta nello storico) o «Ripristina qui» (riscarica i file). Si vede
-  quanti file e in quali cartelle.
-- **Nuova tab Attività › In attesa** con un motivo in italiano per ogni file e
-  «Riprova ora»; badge sul menu e scheda nello Stato.
-- **rsync exit 24** (file sparito durante il trasferimento) non è più un errore.
-- **Messaggi di stato senza gergo tecnico**: "Il NAS non risponde…" invece di
-  "ssh: exit status 255", "Serve una tua scelta" invece di "Bloccato".
+- **Per-file errors, never per-pass.** A failing upload or download is isolated
+  by splitting the batch in half until the responsible file is found; all
+  others go through. The problematic file goes to "In attesa" and is retried
+  automatically after 1, 2, 5, 15, 60 minutes. Global errors (network, another
+  PC's lock, disk full) still stop the pass and are retried.
+- **Unreadable or in-use files** (permissions, an open document that changes)
+  no longer interrupt scanning: they are held (never uploaded and never
+  mistaken for deleted) and retried.
+- **The deletion guard stops only deletions.** Uploads, downloads and renames
+  continue; previously a manually deleted duplicate folder froze the entire
+  sync.
+- **One-click choice** for held deletions: «Elimina anche dal NAS» (it stays in
+  history) or «Ripristina qui» (re-downloads the files). You can see how many
+  files and in which folders.
+- **New Attività › In attesa tab** with an Italian reason for each file and
+  «Riprova ora»; badge on the menu and tab in Status.
+- **rsync exit 24** (file disappeared during transfer) is no longer an error.
+- **Status messages without jargon:** "Il NAS non risponde…" instead of "ssh:
+  exit status 255", "Serve una tua scelta" instead of "Bloccato".
 
 ## 1.3.0 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **Corretto "Offline / ssh exit status 1" che bloccava ogni sincronizzazione.**
-  Il rilevamento dei rename considerava come destinazione anche un file che il
-  NAS già conosceva (una copia identica in un'altra cartella, es.
-  `SADE/images` accanto a `SADE/SADE/images`). Il server rifiutava lo
-  spostamento con exit 1 e la passata veniva interrotta a ogni ciclo. Ora una
-  destinazione già tracciata non è un rename: i file mancanti passano dalla
-  normale protezione cancellazioni (conferma). Il rifiuto del NAS riporta il
-  motivo e non viene più scambiato per "offline": Offline solo per problemi
-  di connessione (ssh 255, timeout, host non raggiungibile).
-- **Un rifiuto del NAS non ferma più la sincronizzazione.** Se il NAS rifiuta
-  un singolo rename (destinazione già presente, sorgente cambiata dopo il
-  manifest) il file viene caricato col nuovo nome e il vecchio passa dalle
-  normali protezioni cancellazioni (con copia nello storico). I file che il
-  NAS ha già su disco ma il manifest non conosce vengono adottati nel journal
-  (se identici, senza ritrasferirli) o sostituiti sotto lease (se diversi)
-  invece di far fallire `staging-publish` a ogni passata.
-- **Log leggibili**: frasi complete ("Scaricato dal NAS: …", "Il NAS ha
-  rifiutato un'operazione…"), icone per livello, orario breve, voci ripetute
-  raggruppate ("19.445 file scaricati in …") e filtro predefinito "Eventi
-  principali" che nasconde la diagnostica (PERF, DOCTOR).
-- **Sfoglia NAS ordinabile**: cartelle prima, file prima, nome A→Z / Z→A,
-  dimensione, data. La scelta viene ricordata; compare anche la data.
-- **Tooltip veri** su pulsanti, voci del menu, tessere dello stato e righe
-  recenti (nuvoletta vicino al puntatore, non intercetta i clic).
-- **Finestra meno larga**: larghezza minima da circa 1210 a circa 810 px e
-  dimensione iniziale 980×700. Le barre di pulsanti vanno su più righe e le
-  liste hanno colonne più strette.
-- **Scheda NAS più stretta**: contenuto limitato a 760 px, tessere su quattro
-  colonne.
-- **Impostazioni**: lingua, tema e backend su un'unica riga; i parametri in
-  due colonne (le righe lunghe, come la pausa programmata, restano a tutta
-  larghezza). Il backend è stato spostato da Avanzate.
+- **Fixed "Offline / ssh exit status 1" blocking every sync.** Rename detection
+  also considered as a destination a file the NAS already knew (an identical
+  copy in another folder, e.g. `SADE/images` next to `SADE/SADE/images`). The
+  server rejected the move with exit 1 and the pass was interrupted on every
+  cycle. An already tracked destination is now not a rename: missing files go
+  through the normal deletion guard (confirmation). NAS rejection reports the
+  reason and is no longer mistaken for "offline": Offline only for connection
+  problems (ssh 255, timeout, host unreachable).
+- **A NAS refusal no longer stops sync.** If the NAS refuses a single rename
+  (destination already present, source changed after the manifest) the file is
+  uploaded with the new name and the old one goes through the normal deletion
+  guards (with a copy in history). Files that the NAS already has on disk but
+  the manifest does not know are adopted in the journal (if identical, without
+  retransferring) or replaced under lease (if different) instead of making
+  `staging-publish` fail on every pass.
+- **Readable logs:** full sentences ("Scaricato dal NAS: …", "Il NAS ha
+  rifiutato un'operazione…"), icons per level, short timestamps, grouped
+  repeated entries ("19.445 file scaricati in …") and a default "Eventi
+  principali" filter hiding diagnostics (PERF, DOCTOR).
+- **Sortable Sfoglia NAS:** folders first, files first, name A→Z / Z→A, size,
+  date. The choice is remembered; the date is also shown.
+- **Real tooltips** on buttons, menu items, status tiles and recent rows (popup
+  near the pointer, does not intercept clicks).
+- **Narrower window:** minimum width from about 1210 to about 810 px and initial
+  size 980×700. Button bars wrap onto multiple rows and lists have narrower
+  columns.
+- **Narrower NAS tab:** content limited to 760 px, tiles in four columns.
+- **Settings:** language, theme and backend on a single row; parameters in two
+  columns (long rows, such as scheduled pause, stay full width). The backend
+  was moved out of Avanzate.
 
 ## 1.2.1 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **Attività recente più compatta**: le righe non hanno più il doppio
-  padding (circa 33 px l'una invece di 48) e niente spazio extra tra una e
-  l'altra.
+- **More compact Recent activity:** rows no longer have double padding (about
+  33 px each instead of 48) and no extra space between them.
 
 ## 1.2.0 - 2026-11-25
 
-Client Go, interfaccia e avanzamento (dalla revisione degli screenshot della 1.1.1):
+Go client, interface and progress (from the screenshot review of 1.1.1):
 
-- **Avanzamento dei trasferimenti coerente.** Prima la barra seguiva la stima di
-  rsync (79%) mentre il contatore dei file diceva 53% e il tempo residuo
-  implicava circa metà dei byte ancora da fare. Ora il client conosce la
-  dimensione pianificata di ogni batch: percentuale, velocità (media mobile) e
-  tempo residuo derivano dagli stessi byte, la percentuale non torna mai
-  indietro e resta al 99% finché il batch non termina. Il contatore "N di M
-  file" usa `xfr#N` di rsync (file realmente completati) invece dei nomi
-  stampati, che andavano un file avanti. Il dettaglio mostra "35,4 GB di 66,1 GB".
-- **Il file corrente non resta più indietro.** Ogni file faceva scrivere
-  `events.jsonl` in modo sincrono e ricostruire i widget, nello stesso thread
-  che legge rsync: con 25 file/s l'interfaccia accumulava ritardo (e rallentava
-  rsync). Ora i file sono accodati e applicati a 4 Hz; l'ultimo
-  aggiornamento di una raffica viene sempre disegnato.
-- **Attività recente compatta e raggruppata**: righe da una riga, e una serie
-  di file dello stesso tipo e cartella diventa una voce ("1.240 file
-  scaricati · SADE/SADE/images"). La tab Trasferimenti ha lo stesso blocco di
-  avanzamento della Stato (con barra).
-- **Impostazioni**: i campi non si allungano più fino all'altezza della
-  descrizione (box da 90 px per scrivere "22"); numeri e scelte sono compatti,
-  righe separate, descrizioni piccole. Unità corrette: i limiti di banda sono
-  KB/s (l'etichetta diceva kbps). Esclusioni: parte dalla prima riga.
-- **Scheda NAS**: schede di altezza naturale (la griglia uniforme le faceva
-  alte quanto la più alta), valore sotto l'etichetta, grafici a tutta
-  larghezza con riga di dettaglio (iowait, carico 5/15 min, rete) al posto dei
-  riquadri duplicati, barra disco senza percentuale sovrapposta, versione del
-  server sempre visibile (non più "—"), "Questo PC" nei dispositivi, "Assegna"
-  attivo solo con un dispositivo selezionato, tab con scorrimento proprio.
-- **Storage**: "Non ancora analizzato" invece di "Nessun file duplicato" prima
-  dell'analisi; barra visibile solo durante l'analisi.
-- **Stato**: separatori delle migliaia, plurale corretto, "Differenze audit"
-  (il numero è quello delle differenze), avviso a quota storico piena,
-  percentuale e velocità nella barra laterale durante il trasferimento,
-  pulsanti "Ripristina eliminati" e "Ferma trasferimento" non più ambigui.
-- Intestazioni delle tab non più ripetute; margini a destra delle pagine
-  scorrevoli; separatore sotto le tab più leggero.
+- **Consistent transfer progress.** Previously the bar followed rsync's estimate
+  (79%) while the file counter said 53% and the remaining time implied about
+  half the bytes still to go. The client now knows the planned size of each
+  batch: percentage, speed (moving average) and remaining time derive from the
+  same bytes, the percentage never goes backwards and stays at 99% until the
+  batch finishes. The "N di M file" counter uses rsync's `xfr#N` (actually
+  completed files) instead of printed names, which were one file ahead. The
+  detail shows "35,4 GB di 66,1 GB".
+- **Current file no longer lags.** Every file made `events.jsonl` writes
+  synchronously and rebuilt widgets in the same thread that reads rsync: at 25
+  files/s the interface accumulated lag (and slowed rsync). Files are now
+  queued and applied at 4 Hz; the last update of a burst is always drawn.
+- **Compact, grouped Recent activity:** single-line rows, and a series of files
+  of the same type and folder becomes one entry ("1.240 file scaricati ·
+  SADE/SADE/images"). The Trasferimenti tab has the same progress block as
+  Status (with bar).
+- **Settings:** fields no longer stretch to the height of the description (a
+  90 px box to type "22"); numbers and choices are compact, rows separated,
+  small descriptions. Correct units: bandwidth limits are KB/s (the label said
+  kbps). Exclusions: starts from the first row.
+- **NAS tab:** naturally sized tiles (the uniform grid made them all as tall as
+  the tallest), value below the label, full-width charts with a detail row
+  (iowait, 5/15 min load, network) instead of duplicate boxes, disk bar without
+  overlaid percentage, server version always visible (no longer "—"), "Questo
+  PC" in devices, "Assegna" active only with a device selected, tabs with their
+  own scrolling.
+- **Storage:** "Non ancora analizzato" instead of "Nessun file duplicato" before
+  analysis; bar visible only during analysis.
+- **Status:** thousands separators, correct plural, "Differenze audit" (the
+  number is that of differences), warning when history quota is full,
+  percentage and speed in the sidebar during transfer, "Ripristina eliminati"
+  and "Ferma trasferimento" buttons no longer ambiguous.
+- Tab headers no longer repeated; right margins on scrollable pages; lighter
+  separator under tabs.
 
 ## 1.1.1 - 2026-11-25
 
-Client Go:
+Go client:
 
-- **I link simbolici e i file speciali non fermano più la sincronizzazione.**
-  La scansione locale li tratta come fa il client Python (ignorati, mai
-  caricati, mai interpretati come cancellazioni) e li riporta una volta nel log
-  come `UNSUPPORTED`. Prima il primo link simbolico nell'albero bloccava
-  l'intera passata (`percorso locale non regolare, sync interrotto`), cosa che
-  accadeva per esempio sui backup della configurazione di sistema.
-- `nasbox-go sync` indica quanti percorsi non regolari ha ignorato.
-- Resta fail-closed sui file regolari illeggibili o che cambiano durante la
-  lettura.
+- **Symbolic links and special files no longer stop sync.** Local scanning
+  treats them as the Python client does (ignored, never uploaded, never
+  interpreted as deletions) and reports them once in the log as `UNSUPPORTED`.
+  Previously the first symlink in the tree blocked the entire pass
+  (`percorso locale non regolare, sync interrotto`), which happened for example
+  on system
+  configuration backups.
+- `nasbox-go sync` reports how many non-regular paths it ignored.
+- Remains fail-closed on unreadable regular files or files that change during
+  reading.
 
 ## 3.27.1 - 2026-11-25
 
-- Server: con `--dry-run` il riepilogo della quota dello storico dice
-  "verrebbero rimosse" invece di "rimosse".
+- Server: with `--dry-run` the history quota summary says "verrebbero rimosse"
+  instead of "rimosse".
 
 ## 1.1.0 - 2026-11-25
 
-Client Go, efficienza (misurata sul PC con 119.000 file e sul DS420j):
+Go client, efficiency (measured on the PC with 119,000 files and on the DS420j):
 
-- **Passata di sync da circa 10 s a circa 0,6 s.** Le regole di esclusione
-  venivano valutate con ~40 `path.Match` per file e per cartella, tre volte
-  per passata (5,2 s ogni 120.000 file): ora sono compilate una volta
-  (0,18 s, risultato identico, verificato contro l'implementazione precedente).
-- **Niente più passata completa ogni 5 minuti**: il timer dei mirror forzava
-  manifest completo e scansione di tutto l'albero anche senza mirror
-  configurati. Senza inotify il ripiego forzava una passata completa ogni
-  2 secondi: ora ogni 60.
-- **Scansione locale incrementale** con inotify: si riesaminano solo i
-  percorsi cambiati. Sicurezza: ogni file che risulterebbe sparito viene
-  verificato su disco (altrimenti scansione completa), scansione completa
-  comunque ogni 30 minuti (`full_scan_interval_seconds`) e quando inotify non
-  sorveglia tutte le cartelle.
-- Osservazioni locali lette con una sola query invece di una per file.
-- **Risparmio energetico NAS** (`power_saving`: off/auto, Impostazioni ›
-  Sincronizzazione): dopo 15 minuti senza attività il client smette di
-  interrogare il NAS di continuo (controllo ogni `power_saving_poll_minutes`,
-  default 10) e tiene aperta una sola connessione SSH, così i dischi possono
-  andare in standby. Una modifica locale riattiva subito la sync.
-- Il monitor NAS non interroga il NAS quando la finestra è chiusa nella tray.
-- Comandi pesanti sul NAS (`du`, storico, hash) a bassa priorità (`nice`).
-- Eventi `PERF` per fase della passata nel log, per diagnosticare i
-  rallentamenti sui PC reali.
-- Storico versioni del NAS (occupazione e limite) nella scheda "Il tuo NAS" e
-  in "Controlla il sistema", con verifica che il demone del server sia attivo.
+- **Sync pass from about 10 s to about 0.6 s.** Exclusion rules were evaluated
+  with ~40 `path.Match` calls per file and folder, three times per pass (5.2 s
+  per 120,000 files): they are now compiled once (0.18 s, identical result,
+  verified against the previous implementation).
+- **No more full pass every 5 minutes:** the mirror timer forced a full manifest
+  and a scan of the whole tree even with no mirrors configured. Without inotify
+  the fallback forced a full pass every 2 seconds: now every 60.
+- **Incremental local scan** with inotify: only changed paths are re-examined.
+  Safety: any file that appears missing is verified on disk (otherwise a full
+  scan), full scan anyway every 30 minutes (`full_scan_interval_seconds`) and
+  when inotify is not watching all folders.
+- Local observations read with a single query instead of one per file.
+- **NAS power saving** (`power_saving`: off/auto, Impostazioni ›
+  Sincronizzazione): after 15 minutes of inactivity the client stops polling the
+  NAS continuously (check every `power_saving_poll_minutes`, default 10) and
+  keeps a single SSH connection open, so disks can go to standby. A local change
+  immediately reactivates sync.
+- The NAS monitor does not query the NAS when the window is closed to the tray.
+- Heavy commands on the NAS (`du`, history, hash) at low priority (`nice`).
+- `PERF` events per pass phase in the log, to diagnose slowdowns on real PCs.
+- NAS version history (usage and limit) in the "Il tuo NAS" tab and in
+  "Controlla il sistema", with a check that the server daemon is active.
 
 ## 3.27.0 - 2026-11-25
 
 Server:
 
-- **Dischi a riposo**: i file di lock venivano aperti con troncamento
-  (`exec 9>file`), aggiornando la data di modifica a ogni comando anche di
-  sola lettura: i dischi non potevano andare in standby. Ora in append (21
-  aperture), nessuna scrittura senza modifiche.
-- **Quota dello storico** `TRASH_MAX_MB` (0 = nessun limite): oltre la soglia
-  si rimuovono prima le versioni più vecchie, mai quelle più recenti di
-  `TRASH_MIN_KEEP_DAYS` (default 7). L'occupazione viene registrata a ogni
-  manutenzione e pubblicata da `--print-config` (`TRASH_USED_BYTES`,
-  `TRASH_FILES`) senza ripercorrere l'albero.
-- La manutenzione gira a bassa priorità (`renice`).
+- **Disks at rest:** lock files were opened with truncation (`exec 9>file`),
+  updating the modification time on every command even read-only ones: disks
+  could not go to standby. Now append mode (21 opens), no writes without
+  changes.
+- **History quota** `TRASH_MAX_MB` (0 = no limit): above the threshold the
+  oldest versions are removed first, never those newer than
+  `TRASH_MIN_KEEP_DAYS` (default 7). Usage is recorded at every maintenance run
+  and published by `--print-config` (`TRASH_USED_BYTES`, `TRASH_FILES`) without
+  walking the tree again.
+- Maintenance runs at low priority (`renice`).
 
 ## 1.0.0 - 2026-11-24
 
-NASBox Go diventa il client definitivo ("NASBox"):
+NASBox Go becomes the definitive client ("NASBox"):
 
-- **Integrazione con il file manager**: voce "NASBox: versioni precedenti" nel
-  clic destro di Thunar, Nautilus, Nemo, Dolphin e Caja (Impostazioni ›
-  Generale o `nasbox-go integrate`, reversibile; `uca.xml` di Thunar salvato
-  prima della modifica). Emblema di stato sulla cartella NASBox e sulle copie
-  di conflitto.
-- **Controllo locale** (socket utente): riaprire NASBox porta in primo piano
-  la finestra esistente; `nasbox-go versions <file>`, `show`, `status`.
-- **Sync selettiva sull'albero del NAS** con dimensioni calcolate sul NAS. Le
-  cartelle escluse restano visibili e reincludibili (prima l'elenco era quello
-  locale: una cartella esclusa spariva e non si poteva più includere).
-- **Corretto: esclusioni selettive** ancorate e complete. `Documenti/Progetti`
-  escludeva solo la voce della cartella, non i file al suo interno; `Foto`
-  escludeva anche `Lavoro/Foto`. Test end-to-end dedicato.
-- **Avvio senza NAS**: un PC già configurato parte anche con il NAS
-  irraggiungibile (stato "NAS non raggiungibile", nuovi tentativi in
-  background) invece di non aprirsi.
-- **Installazione**: `install.sh` (utente, menu, avvio automatico, `--migrate`
-  dal client Python, `--uninstall`) e `packaging/build-deb-go.sh` (pacchetto
-  `.deb` senza bisogno di `dpkg-deb`). Con installazione da pacchetto
-  l'aggiornamento passa dal gestore pacchetti.
-- README riscritto: funzioni, requisiti, migrazione dal Python, CLI, sviluppo.
+- **File manager integration:** "NASBox: versioni precedenti" entry in the
+  right-click menu of Thunar, Nautilus, Nemo, Dolphin and Caja (Impostazioni ›
+  Generale or `nasbox-go integrate`, reversible; Thunar's `uca.xml` saved before
+  modification). Status emblem on the NASBox folder and on conflict copies.
+- **Local control** (user socket): reopening NASBox brings the existing window
+  to the foreground; `nasbox-go versions <file>`, `show`, `status`.
+- **Selective sync on the NAS tree** with sizes calculated on the NAS. Excluded
+  folders stay visible and can be re-included (previously the list was local: an
+  excluded folder disappeared and could not be included again).
+- **Fixed: selective exclusions** anchored and complete. `Documenti/Progetti`
+  excluded only the folder entry, not the files inside it; `Foto` also excluded
+  `Lavoro/Foto`. Dedicated end-to-end test.
+- **Startup without NAS:** an already configured PC starts even with the NAS
+  unreachable (status "NAS non raggiungibile", retries in the background)
+  instead of failing to open.
+- **Installation:** `install.sh` (user, menu, autostart, `--migrate` from the
+  Python client, `--uninstall`) and `packaging/build-deb-go.sh` (`.deb` package
+  without needing `dpkg-deb`). With a package installation, updates go through
+  the package manager.
+- README rewritten: features, requirements, migration from Python, CLI,
+  development.
 
 ## 0.21.0 - 2026-11-24
 
-Client Go, parità completa con il client Python:
+Go client, full parity with the Python client:
 
-- **Aggiornamento automatico del client**, come il Python: controllo 2 minuti
-  dopo l'avvio e ogni 6 ore, installazione solo quando non ci sono
-  trasferimenti in corso, notifica e riavvio automatico (rollback se la nuova
-  versione non parte). Disattivabile con `go_auto_update=false`.
-- **Note di rilascio**: il manifest Go contiene la sezione del CHANGELOG della
-  versione (estratta da `publish_go_client.py`); "Controlla aggiornamenti"
-  la mostra prima di installare.
-- **Aggiornamento del server dal client**: `sync-daemon-server-<versione>.sh`
-  accanto allo script attivo viene proposto (mai una versione più vecchia),
-  installato dopo conferma, il demone riavviato e la versione verificata; lo
-  script precedente resta come `.prev`. Comandi CLI `server-update-check` e
-  `server-update-install`. Il client notifica i nuovi server disponibili.
-- **Versioni del file**: per ogni file, un'unica lista delle versioni salvate
-  su questo PC e sul NAS, ripristinabili con un clic (da File › Sfoglia NAS e
-  da Storico). Il ripristino non cancella mai la versione attuale: finisce a
-  sua volta nello storico. Se il file esiste, la versione del NAS viene
-  scaricata e poi caricata come modifica normale (il server rifiuta di
-  ripristinare sopra un file esistente).
-- **Grafici del NAS**: andamento di CPU, carico e rete (ultimi 120 campioni)
-  nel monitor NAS.
-- Nuovi test end-to-end: aggiornamento del server e ripristino dallo storico.
+- **Automatic client update**, as in Python: check 2 minutes after startup and
+  every 6 hours, install only when no transfers are in progress, notification
+  and automatic restart (rollback if the new version does not start). Can be
+  disabled with `go_auto_update=false`.
+- **Release notes:** the Go manifest contains the version's CHANGELOG section
+  (extracted by `publish_go_client.py`); "Controlla aggiornamenti" shows it
+  before installing.
+- **Server update from the client:** `sync-daemon-server-<versione>.sh` next to
+  the active script is offered (never an older version), installed after
+  confirmation, the daemon restarted and the version verified; the previous
+  script stays as `.prev`. CLI commands `server-update-check` and
+  `server-update-install`. The client notifies about new available servers.
+- **File versions:** for each file, a single list of versions saved on this PC
+  and on the NAS, restorable with one click (from File › Sfoglia NAS and from
+  Storico). Restore never deletes the current version: it ends up in history in
+  turn. If the file exists, the NAS version is downloaded and then uploaded as
+  a normal change (the server refuses to restore over an existing file).
+- **NAS charts:** CPU, load and network trends (last 120 samples) in the NAS
+  monitor.
+- New end-to-end tests: server update and restore from history.
 
 ## 0.20.0 - 2026-11-24
 
-Client Go, affidabilità:
+Go client, reliability:
 
-- **Test end-to-end con lo script server vero.** Il binario `nasbox`, rsync e
-  `sync-daemon-server.sh` girano contro una share temporanea con due PC
-  simulati (ssh finto locale): creazione, modifica, download, cancellazioni,
-  conflitti concorrenti, cancellazioni di massa e modifiche fatte direttamente
-  sul NAS. Girano con `go test ./...`.
-- **Le cancellazioni arrivano agli altri PC.** Le tombstone del manifest
-  venivano scartate prima della pianificazione: un file cancellato su un PC
-  restava per sempre sugli altri. Ora il file locale viene spostato nel
-  cestino locale (sempre recuperabile); oltre `max_delete_files` la sync si
-  blocca senza toccare nulla.
-- **Nessuna perdita della versione locale nei conflitti.** Quando vince la
-  versione del NAS, il download conserva prima la copia locale nello storico
-  locale (`rsync --backup`, come il client Python).
-- **Modifiche fatte direttamente sul NAS** (SMB, File Station): se la
-  sostituzione di un file viene saltata perché il NAS contiene una versione
-  sconosciuta al manifest, quella versione viene registrata nel journal e il
-  passaggio successivo applica la regola dei conflitti, invece di saltare il
-  file all'infinito.
-- Storico locale: `MoveToTrash` ripeteva la cartella nel percorso
-  (`trash/a/a/b.txt-…`), quindi lo storico mostrava l'originale sbagliato.
-- "NAS occupato" non è più un errore: evento `LOCK_DEFERRED` (avviso), stato
+- **End-to-end tests with the real server script.** The `nasbox` binary, rsync
+  and `sync-daemon-server.sh` run against a temporary share with two simulated
+  PCs (local fake ssh): creation, modification, download, deletions, concurrent
+  conflicts, bulk deletions and changes made directly on the NAS. They run with
+  `go test ./...`.
+- **Deletions reach the other PCs.** Manifest tombstones were discarded before
+  planning: a file deleted on one PC stayed forever on the others. The local
+  file is now moved to the local trash (always recoverable); beyond
+  `max_delete_files` sync stops without touching anything.
+- **No loss of the local version in conflicts.** When the NAS version wins, the
+  download first saves the local copy in local history (`rsync --backup`, as in
+  the Python client).
+- **Changes made directly on the NAS** (SMB, File Station): if a file
+  replacement is skipped because the NAS holds a version unknown to the
+  manifest, that version is recorded in the journal and the next pass applies
+  the conflict rule, instead of skipping the file forever.
+- Local history: `MoveToTrash` repeated the folder in the path
+  (`trash/a/a/b.txt-…`), so history showed the wrong original.
+- "NAS occupato" is no longer an error: `LOCK_DEFERRED` event (warning), status
   "Il NAS è occupato da un altro PC: riprovo tra poco".
-- `RunLocked` lasciava il file owner del lock con fase "checking" (la `trap`
-  non scattava per via di `exec`): diagnostica fuorviante.
-- **Controlla il sistema** (Impostazioni › Informazioni): cartella locale e
-  spazio, associazione al repository, server e journal NAS, rsync locale e
-  del NAS, rilevamento modifiche (inotify), errori delle ultime 24 ore; per
-  ogni problema indica cosa fare. `doctor` mostra le versioni di rsync.
-- Con rsync locale < 3.1 il client rinuncia al progresso in tempo reale invece
-  di fallire. La CLI `nasbox sync` elenca i file trasferiti.
+- `RunLocked` left the lock owner file with phase "checking" (the `trap` did not
+  fire because of `exec`): misleading diagnostics.
+- **Controlla il sistema** (Impostazioni › Informazioni): local folder and
+  space, repository association, NAS server and journal, local and NAS rsync,
+  change detection (inotify), errors from the last 24 hours; for each problem it
+  says what to do. `doctor` shows rsync versions.
+- With local rsync < 3.1 the client gives up real-time progress instead of
+  failing. The `nasbox sync` CLI lists transferred files.
 
 ## 0.19.0 - 2026-11-24
 
-Client Go, nuova interfaccia e feedback in tempo reale:
+Go client, new interface and real-time feedback:
 
-- **Interfaccia ridisegnata.** Barra laterale con icone ed evidenziazione,
-  colore d'accento blu, schede pulite, tema chiaro e scuro coerenti. Corretto
-  alla radice il difetto che disegnava pulsanti senza sfondo (testo bianco su
-  bianco) e voci di menu tagliate: `hintButton` ora è un vero pulsante Fyne.
-- **Home in stile client di sync:** grande stato con icona semantica e azione
-  suggerita, riquadri numerici cliccabili, "Attività recente" con i file
-  caricati/scaricati e scheda "Il tuo NAS" (disco, server, dispositivi).
-  Le azioni rare sono raccolte in "Altre azioni"; "Conferma cancellazioni"
-  compare solo quando una guardia ha bloccato la sync.
-- **Trasferimenti in tempo reale:** file corrente, "file 3 di 12",
-  percentuale, velocità e tempo stimato, letti da rsync
-  (`--info=progress2,name1`, solo opzioni di output locali, compatibili con
-  rsync 3.1.2 del NAS). La scheda Attività › Trasferimenti mostra lo storico
-  dettagliato; clic su un file apre la sua cartella.
-- **Tray completa:** stato in tempo reale in cima al menu, file recenti,
-  pausa 15 min/30 min/1 h/4 h/8 h/fino a domani e riprendi, conflitti da
-  rivedere, collegamenti rapidi. Notifiche per blocchi, NAS non raggiungibile
-  e nuovi conflitti, senza ripetizioni.
-- Barra laterale con stato e "Ultima sincronizzazione: 2 min fa"; badge con
-  il numero di conflitti sulla voce File.
-- I file trasferiti vengono registrati in `events.jsonl`, così la cronologia
-  sopravvive ai riavvii ed è condivisa con il client Python.
-- Le schermate si possono renderizzare senza display (renderer software di
-  Fyne) per la revisione grafica: `NASBOX_UI_CAPTURE=<dir>`.
+- **Redesigned interface.** Sidebar with icons and highlighting, blue accent
+  color, clean tabs, consistent light and dark themes. Fixed at the root the
+  defect that drew buttons without background (white text on white) and clipped
+  menu items: `hintButton` is now a real Fyne button.
+- **Sync-client-style home:** large status with semantic icon and suggested
+  action, clickable numeric tiles, "Attività recente" with uploaded/downloaded
+  files and the "Il tuo NAS" tab (disk, server, devices). Rare actions are
+  grouped in "Altre azioni"; "Conferma cancellazioni" appears only when a guard
+  has blocked sync.
+- **Real-time transfers:** current file, "file 3 di 12", percentage, speed and
+  estimated time, read from rsync (`--info=progress2,name1`, local output-only
+  options, compatible with the NAS's rsync 3.1.2). The Attività › Trasferimenti
+  tab shows detailed history; clicking a file opens its folder.
+- **Full tray:** real-time status at the top of the menu, recent files, pause
+  15 min/30 min/1 h/4 h/8 h/until tomorrow and resume, conflicts to review,
+  quick links. Notifications for blocks, unreachable NAS and new conflicts,
+  without repetitions.
+- Sidebar with status and "Ultima sincronizzazione: 2 min fa"; badge with the
+  number of conflicts on the File item.
+- Transferred files are recorded in `events.jsonl`, so history survives
+  restarts and is shared with the Python client.
+- Screens can be rendered without a display (Fyne software renderer) for visual
+  review: `NASBOX_UI_CAPTURE=<dir>`.
 
 ## 0.18.1 - 2026-11-24
 
-Client Go, correzione urgente:
+Go client, urgent fix:
 
-- **Trasferimenti di nuovo funzionanti con il NAS.** Il client Go passava
-  `--mkpath` a rsync; l'opzione viene inoltrata al rsync del NAS (3.1.2 su
-  Synology), che la rifiuta (`--mkpath: unknown option`): da 0.18.0 nessun
-  upload né download riusciva. Con `--files-from` le cartelle intermedie sono
-  già create da rsync; per il download singolo la cartella locale viene creata
-  dal client. Test di regressione che vieta le opzioni sconosciute a rsync 3.1.2.
-- **Modifiche a file già presenti sul NAS di nuovo caricate.** Il client Go
-  mandava ogni upload nello staging, ma `staging-publish` crea solo file nuovi
-  e rifiutava l'intero blocco se un file esisteva già. Ora, come nel client
-  Python, i file esistenti vengono sostituiti sotto il lease NAS: verifica che
-  sul NAS ci sia ancora la versione attesa (altrimenti il file viene saltato e
-  ripianificato), rsync diretto con la versione precedente conservata in
-  `.sync-trash` (storico NAS ripristinabile) e journal con lo stato reale del
-  NAS. I file nuovi continuano a usare lo staging atomico.
-- **Lease NAS rilasciato davvero.** `AcquireLease` (usato da mirror, browse e
-  sostituzioni) teneva il lock con `sleep 3600` e lo rilasciava terminando il
-  processo ssh locale: attraverso la connessione SSH multiplexata la sessione
-  remota sopravviveva e il NAS restava bloccato fino a un'ora per tutti i PC.
-  Ora usa `--transfer-wait` del server come il client Python (coda equa, file
-  owner gestito dal server) e rilascia chiudendo stdin; attesa massima 45 s,
-  poi il lease viene richiesto di nuovo alla passata successiva.
-- Updater: un binario avviato da dentro una cartella NASBox sincronizzata (per
-  esempio direttamente dal canale `.nasbox-client-update-go`) non scrive più
-  stato e lock accanto a sé e rifiuta l'auto-aggiornamento: quei file finivano
-  sul NAS e su tutti i PC.
-- `doctor` mostra solo gli errori delle ultime 24 ore, raggruppando le
-  ripetizioni: gli errori storici del client Python non sembrano più guasti in
-  corso.
-- `tools/publish_go_client.py` conserva solo le ultime versioni nel canale
-  (`--keep`, default 2) e rimuove file spuri (lock e stati dell'updater).
+- **Transfers working again with the NAS.** The Go client passed `--mkpath` to
+  rsync; the option is forwarded to the NAS's rsync (3.1.2 on Synology), which
+  rejects it (`--mkpath: unknown option`): since 0.18.0 no upload or download
+  succeeded. With `--files-from` intermediate folders are already created by
+  rsync; for a single download the local folder is created by the client.
+  Regression test forbidding options unknown to rsync 3.1.2.
+- **Changes to files already on the NAS are uploaded again.** The Go client sent
+  every upload to staging, but `staging-publish` creates only new files and
+  rejected the entire batch if a file already existed. Now, as in the Python
+  client, existing files are replaced under the NAS lease: it verifies that the
+  expected version is still on the NAS (otherwise the file is skipped and
+  replanned), direct rsync with the previous version kept in `.sync-trash`
+  (restorable NAS history) and a journal with the real NAS state. New files
+  continue to use atomic staging.
+- **NAS lease actually released.** `AcquireLease` (used by mirrors, browse and
+  replacements) held the lock with `sleep 3600` and released it by terminating
+  the local ssh process: through the multiplexed SSH connection the remote
+  session survived and the NAS stayed locked for up to an hour for all PCs. It
+  now uses the server's `--transfer-wait` as the Python client does (fair queue,
+  owner file managed by the server) and releases by closing stdin; maximum wait
+  45 s, then the lease is requested again on the next pass.
+- Updater: a binary launched from inside a synced NASBox folder (for example
+  directly from the `.nasbox-client-update-go` channel) no longer writes state
+  and lock next to itself and refuses self-update: those files ended up on the
+  NAS and on all PCs.
+- `doctor` shows only errors from the last 24 hours, grouping repetitions:
+  historical Python client errors no longer look like ongoing failures.
+- `tools/publish_go_client.py` keeps only the latest versions in the channel
+  (`--keep`, default 2) and removes stray files (updater locks and states).
 
 ## 0.18.0 - 2026-11-24
 
-Client Go, parità con il client Python 1.35.2:
+Go client, parity with Python client 1.35.2:
 
-- Storage insights nel client Go: cartelle più grandi, duplicati con SHA-256 e
-  riepilogo del cestino locale, con scansione limitata e conteggio degli errori.
-- Pulizia guidata dei duplicati: selezione per gruppo, file "Mantieni" protetto,
-  spostamento nel cestino locale con ripristino.
-- Monitor NAS completo: CPU e attesa I/O, rete, I/O disco, swap, uptime,
-  staging, journal/manifest e giudizio di salute.
-- Log filtrabile per categoria, ricerca testuale e ricarica dagli eventi
-  persistenti condivisi con il client Python.
-- Anteprima modifiche strutturata con cartelle, anomalie, spostamenti e
-  cancellazioni sospette.
-- Pausa programmata con giorni e finestre notturne (corretto il salvataggio che
-  perdeva i giorni) e pausa temporizzata `pause_until`.
-- Setup guidato al primo avvio: cartella locale, SSH, rilevamento dello script
-  server e verifica della connessione.
-- Tray con notifiche di completamento e collegamenti a conflitti, storico, log e
-  impostazioni; editor delle esclusioni per pattern.
-- Change feed NAS (`--wait-for-revision`) con manifest delta, così una modifica
-  di un altro PC arriva subito invece di attendere il polling.
-- Nuovi test Go per storage, metriche, pianificazione, change feed, filtri log e
-  nuove schermate. Stato e lacune residue in `client-go/PARITY.md`.
+- Storage insights in the Go client: largest folders, duplicates with SHA-256
+  and local trash summary, with limited scanning and error counting.
+- Guided duplicate cleanup: selection by group, "Mantieni" file protected, move
+  to local trash with restore.
+- Full NAS Monitor: CPU and I/O wait, network, disk I/O, swap, uptime, staging,
+  journal/manifest and health assessment.
+- Log filterable by category, text search and reload from persistent events
+  shared with the Python client.
+- Structured change preview with folders, anomalies, moves and suspicious
+  deletions.
+- Scheduled pause with days and night windows (fixed saving that lost the days)
+  and timed pause `pause_until`.
+- Guided first-run setup: local folder, SSH, server script detection and
+  connection check.
+- Tray with completion notifications and links to conflicts, history, log and
+  settings; pattern exclusions editor.
+- NAS change feed (`--wait-for-revision`) with delta manifest, so a change from
+  another PC arrives immediately instead of waiting for polling.
+- New Go tests for storage, metrics, scheduling, change feed, log filters and
+  new screens. Status and remaining gaps in `client-go/PARITY.md`.
 
 ## 3.26.0 - 2026-11-24
 
-- `restore-batch` transazionale con marker `STARTED`/`MOVED`, recovery idempotente
-  e rollback journal/revisione; restore ripetuto non duplica il PUT.
-- Ordine journal/revisione durable con `sync` esplicito e backup rollback.
-- `log_event()` ora escape correttamente newline, tab e caratteri di controllo
-  nei nomi file, mantenendo `events.jsonl` JSON valido.
-- Nuovi test di crash, bump failure, path con caratteri di controllo.
+- Transactional `restore-batch` with `STARTED`/`MOVED` markers, idempotent
+  recovery and journal/revision rollback; a repeated restore does not duplicate
+  the PUT.
+- Durable journal/revision ordering with explicit `sync` and rollback backup.
+- `log_event()` now correctly escapes newlines, tabs and control characters in
+  file names, keeping `events.jsonl` valid JSON.
+- New crash, bump failure and control-character path tests.
 
 ## 1.35.2 - 2026-11-24
 
-- Correzione critica di sicurezza: un file locale illeggibile, non regolare o
-  instabile durante l'hash non viene più interpretato come assente. La
-  sincronizzazione si interrompe in modo sicuro invece di propagare una
-  cancellazione remota.
-- Aggiunti test per permessi negati e symlink nel percorso di un file tracciato.
+- Critical security fix: an unreadable, non-regular or unstable local file
+  during hashing is no longer interpreted as absent. Sync stops safely instead
+  of propagating a remote deletion.
+- Added tests for denied permissions and symlinks in the path of a tracked file.
 
 ## 1.35.1 - 2026-11-24
 
-- Backfill dell'identità filesystem dell'intero albero locale (solo `stat`,
-  nessun hashing): la classificazione riconosce gli spostamenti di cartelle
-  anche per file mai inviati in precedenza, riducendo i falsi positivi nella
-  guardia alle cancellazioni.
+- Backfill of filesystem identity for the entire local tree (`stat` only, no
+  hashing): classification recognizes folder moves even for files never sent
+  before, reducing false positives in the deletion guard.
 
 ## 1.35.0 - 2026-11-24
 
-- **Anteprima modifiche**: quando una cancellazione viene bloccata, lo Stato
-  mostra il pulsante "Anteprima modifiche" con una tabella per cartella (file
-  coinvolti e presenti sul NAS), le cartelle anomale evidenziate, esempi di
-  spostamenti e cancellazioni, e pulsanti per aprire il Log o confermare.
-- L'anteprima è calcolata sul PC, in sola lettura: nessun nuovo lavoro per il
-  NAS ARM.
+- **Anteprima modifiche**: when a deletion is blocked, Status shows the
+  "Anteprima modifiche" button with a table per folder (files involved and
+  present on the NAS), anomalous folders highlighted, examples of moves and
+  deletions, and buttons to open the Log or confirm.
+- The preview is computed on the PC, read-only: no new work for the ARM NAS.
 
 ## 1.34.1 - 2026-11-24
 
-- Timer `PERF` nelle operazioni che possono causare picchi CPU (scan completa,
-  export del manifest, pianificazione dei blocchi push, manifest dell'audit):
-  il log registra solo le operazioni oltre 0,5 secondi, senza overhead nelle
-  sync normali. Serve a misurare prima di ottimizzare, non a cambiare il motore.
+- `PERF` timers in operations that can cause CPU spikes (full scan, manifest
+  export, push block planning, audit manifest): the log records only operations
+  over 0.5 seconds, with no overhead in normal syncs. It is meant to measure
+  before optimizing, not to change the engine.
 
 ## 1.34.0 - 2026-11-24
 
-- **Undo stile Rewind**: le cancellazioni recenti vengono registrate nel DB
-  locale con la loro versione nel cestino; il pulsante "Annulla eliminazioni
-  recenti" ripristina i file dal NAS in batch streaming, senza nuovi servizi.
-- Nuovo verbo server `--restore-batch` (3.25.0): sposta i file dal cestino al
-  loro percorso e aggiorna journal e manifest, sempre con il lock globale e con
-  memoria costante (adatto al NAS ARM da 1 GB).
-- L'anteprima di sicurezza include ora le informazioni necessarie a capire se
-  una cancellazione è un errore e come annullarla.
+- **Rewind-style undo:** recent deletions are recorded in the local DB with
+  their version in the trash; the "Annulla eliminazioni recenti" button restores
+  files from the NAS in streaming batches, without new services.
+- New server verb `--restore-batch` (3.25.0): moves files from trash to their
+  path and updates journal and manifest, always under the global lock and with
+  constant memory (suited to the 1 GB ARM NAS).
+- The safety preview now includes the information needed to understand whether
+  a deletion is a mistake and how to undo it.
 
 ## 1.33.0 - 2026-11-24
 
-- Intelligenza lato client nella guardia alle cancellazioni: i percorsi spiegati
-  da un rename non vengono più contati come eliminazioni e una cartella che
-  perde più della metà dei propri file viene bloccata con una spiegazione
-  dedicata, invece del solo conteggio globale.
-- Identità filesystem (`dev`, `ino`, `ctime`, dimensione, digest) salvata nel DB
-  locale senza hashing aggiuntivo, usata per riconoscere spostamenti di cartelle
-  e unità non montate.
-- Sentinelle opzionali: se un file segnaposto manca nella cartella locale, la
-  sincronizzazione distruttiva viene rifiutata perché l'albero non è quello
-  atteso.
-- Anteprima delle modifiche nel messaggio di blocco: categorie, conteggi per
-  cartella e rename esclusi, con il dettaglio mostrato anche nella guida "Cosa
-  fare ora".
-- Nessun nuovo processo o database sul NAS: tutta la classificazione gira sui PC.
+- Client-side intelligence in the deletion guard: paths explained by a rename
+  are no longer counted as deletions and a folder that loses more than half of
+  its files is blocked with a dedicated explanation, instead of only a global
+  count.
+- Filesystem identity (`dev`, `ino`, `ctime`, size, digest) saved in the local DB
+  without additional hashing, used to recognize folder moves and unmounted
+  drives.
+- Optional sentinels: if a placeholder file is missing in the local folder,
+  destructive sync is refused because the tree is not the expected one.
+- "Anteprima delle modifiche" in the blocking message: categories, per-folder
+  counts and excluded renames, with the detail also shown in the "Cosa fare
+  ora" guide.
+- No new process or database on the NAS: all classification runs on the PCs.
 
 ## 1.32.0 - 2026-11-24
 
-- Messaggi di stato guidati: il banner dice il motivo specifico (blocco di
-  sicurezza, coda, conflitti, checksum mai verificato) e mostra "Cosa fare ora"
-  con il pulsante per aprire Log, Trasferimenti o Conflitti, oppure per avviare
-  la verifica dei checksum.
-- I blocchi di sicurezza ora indicano quanti file verrebbero cancellati, che
-  nessun file è stato modificato e come distinguere un errore da una
-  cancellazione intenzionale; i messaggi seguono la lingua dell'interfaccia.
-- "Conferma cancellazioni di massa" compare solo quando una cancellazione è
-  realmente bloccata e il suo tooltip avvisa che i file verranno rimossi anche
-  dal NAS.
-- La Panoramica aggiunge una riga "Cosa fare" sotto il motivo dell'attenzione.
-- Corretta la pubblicazione del client: i moduli dei messaggi si importano anche
-  senza PyQt6, come negli strumenti headless sul NAS.
+- Guided status messages: the banner states the specific reason (safety block,
+  queue, conflicts, checksum never verified) and shows "Cosa fare ora" with the
+  button to open Log, Trasferimenti or Conflitti, or to start checksum
+  verification.
+- Safety blocks now indicate how many files would be deleted, that no file has
+  been modified and how to tell a mistake from an intentional deletion;
+  messages follow the interface language.
+- "Conferma cancellazioni di massa" appears only when a deletion is actually
+  blocked and its tooltip warns that files will be removed from the NAS too.
+- The Panoramica adds a "Cosa fare" line below the attention reason.
+- Fixed client publishing: message modules import correctly even without
+  PyQt6, as in headless tools on the NAS.
 
 ## 1.31.0 - 2026-11-23
 
-- Audit esteso ai problemi di sincronizzazione: coda pending con voci stale,
-  file del baseline mancanti in locale, errori journal e percorsi esclusi.
-- Stato "Attenzione" con motivo leggibile nella Panoramica e nello Stato.
+- Audit extended to sync problems: pending queue with stale entries, baseline
+  files missing locally, journal errors and excluded paths.
+- "Attenzione" status with a readable reason in Panoramica and Status.
 
 ## 1.30.1 - 2026-11-23
 
-- Audit e verifica checksum rispettano le esclusioni di sincronizzazione: le
-  differenze in cartelle come `sync-daemon/` non vengono più conteggiate.
-- I report di audit precedenti con sole differenze escluse sono considerati
-  puliti senza bisogno di rieseguire l'audit.
-- La tab Panoramica mostra il motivo specifico dello stato di attenzione.
+- Audit and checksum verification respect sync exclusions: differences in
+  folders such as `sync-daemon/` are no longer counted.
+- Previous audit reports with only excluded differences are considered clean
+  without needing to rerun the audit.
+- The Panoramica tab shows the specific reason for the attention status.
 
 ## 1.30.0 - 2026-11-23
 
-- Nuova tab **Panoramica**: schermata fissa con stato di sincronizzazione,
-  contatori, ultimo audit e dispositivi; pulsante per aprire i dettagli.
-- **Activity feed multi-PC** nel Monitor NAS, con polling ogni 5 minuti e
-  aggiornamento manuale.
-- **Pulizia guidata dei duplicati**: spostamento sicuro nel cestino locale con
-  conferma, calcolo dello spazio recuperabile e protezione del file mantenuto.
+- New **Panoramica** tab: fixed screen with sync status, counters, last audit
+  and devices; button to open details.
+- **Multi-PC activity feed** in the NAS Monitor, with polling every 5 minutes
+  and manual refresh.
+- **Guided duplicate cleanup:** safe move to local trash with confirmation,
+  calculation of recoverable space and protection of the kept file.
 
 ## 1.29.0 - 2026-11-23
 
-- **Certificato di coerenza**: audit completo settimanale a blocchi da 250
-  file, in background e senza lock; report persistente degli ultimi 5 audit
-  con data, durata, file confrontati e differenze.
-- Nuovo pannello nella scheda Stato con l'esito dell'ultimo audit e pulsante
-  "Audit completo ora".
-- L'audit è solo diagnostico: non modifica file né journal.
+- **Consistency certificate:** weekly full audit in 250-file blocks, in the
+  background and without a lock; persistent report of the last 5 audits with
+  date, duration, files compared and differences.
+- New panel in the Status tab with the result of the last audit and an
+  "Audit completo ora" button.
+- The audit is diagnostic only: it modifies neither files nor the journal.
 
 ## 1.28.12 - 2026-11-23
 
-- Safety check: conteggio cancellazioni dal manifest in cache invece di un
-  rsync `--dry-run` sull'intero albero (fallback a rsync se cache assente).
-- `changed_paths()` riscritto a passata singola con `os.scandir`.
+- Safety check: deletion count from the cached manifest instead of an rsync
+  `--dry-run` over the whole tree (fallback to rsync if no cache).
+- `changed_paths()` rewritten as a single pass with `os.scandir`.
 
 ## 1.28.11 - 2026-11-23
 
-- Manifest condiviso tra PullWorker e PushWorker (cache con scadenza 5 minuti):
-  la scansione completa tombstonae subito le cancellazioni già presenti sul
-  NAS invece di accodarle e far rinviare il pull.
-- Log `PULL_DEFERRED` deduplicato per insieme di percorsi bloccanti.
+- Manifest shared between PullWorker and PushWorker (cache with 5-minute
+  expiry): the full scan immediately tombstones deletions already present on
+  the NAS instead of queueing them and deferring the pull.
+- `PULL_DEFERRED` log deduplicated per set of blocking paths.
 
 ## 1.28.10 - 2026-11-23
 
-- Completamento del fix del loop `PULL_DEFERRED`: le cancellazioni già
-  applicate su entrambi i lati vengono tombstonate anche nel baseline locale,
-  impedendo alla scansione successiva di rimetterle in coda.
+- Completion of the `PULL_DEFERRED` loop fix: deletions already applied on both
+  sides are tombstoned in the local baseline too, preventing the next scan from
+  queueing them again.
 
 ## 1.28.9 - 2026-11-23
 
-- Rotto il loop di `PULL_DEFERRED`: i percorsi di cancellazioni locali il cui
-  file è già assente anche sul NAS vengono ora rimossi dalla coda `pending`
-  invece di bloccare ogni pull successivo.
+- Broke the `PULL_DEFERRED` loop: local deletion paths whose file is already
+  absent on the NAS too are now removed from the `pending` queue instead of
+  blocking every subsequent pull.
 
 ## 1.28.8 - 2026-11-23
 
-- Barra verticale sempre riservata nei tab scrollabili: elimina il salto
-  orizzontale del contenuto quando si passa da un tab all'altro.
+- Vertical scrollbar always reserved in scrollable tabs: eliminates horizontal
+  content jumping when switching tabs.
 
 ## 1.28.7 - 2026-11-23
 
-- Densità globale compatta: font base 12 px, margini dei QGroupBox dimezzati
-  (8 px in alto, 6/8 di padding), titoli e pulsanti più stretti.
-- Finestra iniziale ridotta a 1100×680.
-- Riduzione stimata dell'altezza complessiva di tutti i tab del 20-25%.
+- Compact global density: base font 12 px, QGroupBox margins halved (8 px at
+  top, 6/8 padding), tighter titles and buttons.
+- Initial window reduced to 1100×680.
+- Estimated 20-25% reduction in the overall height of all tabs.
 
 ## 1.28.6 - 2026-11-23
 
-- Monitor NAS: "Rete", "Uptime NAS" e "Attività NASBox" affiancati in un'unica
-  riga compatta.
+- NAS Monitor: "Rete", "Uptime NAS" and "Attività NASBox" side by side in a
+  single compact row.
 
 ## 1.28.5 - 2026-11-23
 
-- Storage insights: titolo "File duplicati" non duplicato e rendering con un
-  percorso per riga (max 5 gruppi e 3 path per gruppo, con conteggio dei
-  rimanenti).
-- La conferma delle cancellazioni massive ora chiama anche `sync_now()`: in
-  precedenza veniva rimosso solo il blocco, senza avviare la propagazione.
+- Storage insights: "File duplicati" title not duplicated and rendering with
+  one path per row (max 5 groups and 3 paths per group, with a count of the
+  remaining ones).
+- Confirmation of bulk deletions now also calls `sync_now()`: previously only
+  the block was removed, without starting propagation.
 
 ## 1.28.4 - 2026-11-23
 
-- Stato: "Garanzia di sincronizzazione" e "Stato" affiancati 50/50.
-- Monitor NAS: "Dettagli analisi" e "File duplicati" affiancati e aperti di
+- Status: "Garanzia di sincronizzazione" and "Stato" side by side 50/50.
+- NAS Monitor: "Dettagli analisi" and "File duplicati" side by side and open by
   default.
-- Impostazioni: tutte le sezioni sempre visibili (niente collasso iniziale),
-  campi banda stretti e blocco esclusioni subito sotto la banda.
+- Settings: all sections always visible (no initial collapse), narrow bandwidth
+  fields and exclusions block right below the band.
 
 ## 1.28.3 - 2026-11-23
 
-- **Interfaccia compatta**: Stato, Monitor NAS e Impostazioni usano 2 colonne
-  con controlli e margini più stretti, riducendo molto lo scroll verticale.
-  La card di garanzia di sincronizzazione, la barra del Monitor e la ricerca
-  delle Impostazioni restano come header fissi sempre visibili.
-- Grafici e sezioni del Monitor collassabili; le sezioni Impostazioni partono
-  al massimo 2 aperte per colonna (la ricerca le riapre comunque).
-- Sotto una soglia di larghezza le colonne si impilano automaticamente.
+- **Compact interface:** Status, NAS Monitor and Settings use 2 columns with
+  tighter controls and margins, greatly reducing vertical scrolling. The sync
+  guarantee card, the Monitor bar and Settings search remain as fixed headers
+  always visible.
+- Monitor charts and sections collapsible; Settings sections start with at most
+  2 open per column (search reopens them anyway).
+- Below a width threshold the columns stack automatically.
 
 ## 1.28.2 - 2026-11-23
 
-- **Fix urgente**: `entry_count()` era stato definito dentro `CausalVersion`
-  invece che in `SyncStateStore`, e generava un errore a ogni tick del motore.
-- L'updater elimina `__pycache__` dopo l'installazione: con i mtime
-  normalizzati dell'archivio, i bytecode della versione precedente potevano
-  essere considerati validi e mascherare il nuovo codice.
+- **Urgent fix:** `entry_count()` had been defined inside `CausalVersion`
+  instead of `SyncStateStore`, causing an error on every engine tick.
+- The updater removes `__pycache__` after installation: with the archive's
+  normalized mtimes, bytecode from the previous version could be considered
+  valid and mask the new code.
 
 ## 1.28.1 - 2026-11-23
 
-- **Avvio lento corretto**: il controllo di integrità automatico non scatta più
-  al primo avvio dopo l'aggiornamento (rinviato di 30 minuti e solo a client
-  a riposo). La verifica manuale usa ora un campione di 500 file dal manifest
-  invece di un `--checksum` sull'intero albero, che su volumi da oltre 1 TB
-  poteva occupare diversi gigabyte di RAM. `integrity_check_sample_size = 0`
-  ripristina l'audit completo.
-- Il conteggio dei file nella card di garanzia è memoizzato per 30 secondi.
+- **Slow startup fixed:** the automatic integrity check no longer runs on first
+  startup after an update (deferred by 30 minutes and only on idle clients).
+  Manual verification now uses a 500-file sample from the manifest instead of a
+  `--checksum` over the whole tree, which on volumes over 1 TB could occupy
+  several gigabytes of RAM. `integrity_check_sample_size = 0` restores the full
+  audit.
+- The file count in the guarantee card is memoized for 30 seconds.
 
 ## 1.28.0 - 2026-11-23
 
-Sprint interfaccia: la certezza che tutto sia sincronizzato diventa il dato
-principale, non un dettaglio tecnico.
+Interface sprint: the certainty that everything is synced becomes the main
+datum, not a technical detail.
 
-- **Garanzia di sincronizzazione**: nuova card in cima alla scheda Stato con
-  "Tutto sincronizzato", ultima verifica dei checksum, file confrontati,
-  differenze, code, conflitti, repository, journal e stato del NAS. Pulsante
-  "Verifica adesso" e stessa sintesi nel tooltip della tray.
-- **Novità dopo l'aggiornamento**: finestra con le note di rilascio, letta da
-  `RELEASE_NOTES.md` inclusa nel bundle.
-- **Esplora NAS**: menu contestuale (copia percorsi, apri cartella locale,
-  escludi/includi, modalità di sync, crea mirror), drag & drop per upload che
-  passa dalla coda normale, empty state.
-- **Storico/Cestino**: raggruppamento per data, ripristino multiplo e in un'altra
-  cartella, spazio recuperabile.
-- **Impostazioni**: ricerca con Ctrl+K, sezioni collassabili, valori rilevati
-  dal NAS, export del bundle diagnostico senza segreti.
-- **Trasferimenti**: raggruppamento per operazione, priorità e aging visibili.
-- **Metriche**: storage insights con cartelle più grandi, duplicati e spazio
-  recuperabile dallo storico.
-- **Conflitti**: confronto affiancato, pulsanti grandi, merge a tre vie per
-  testo e anteprima del nome della copia.
-- Memorizzazione della geometria della finestra.
+- **Sync guarantee:** new card at the top of the Status tab with "Tutto
+  sincronizzato", last checksum verification, files compared, differences,
+  queues, conflicts, repository, journal and NAS status. "Verifica adesso"
+  button and the same summary in the tray tooltip.
+- **What's new after update:** window with release notes, read from
+  `RELEASE_NOTES.md` included in the bundle.
+- **Esplora NAS:** context menu (copy paths, open local folder, exclude/include,
+  sync mode, create mirror), drag & drop for uploads through the normal queue,
+  empty state.
+- **History/Trash:** grouping by date, multiple restore and restore to another
+  folder, recoverable space.
+- **Settings:** search with Ctrl+K, collapsible sections, values detected from
+  the NAS, diagnostic bundle export without secrets.
+- **Trasferimenti:** grouping by operation, visible priority and aging.
+- **Metrics:** storage insights with largest folders, duplicates and recoverable
+  space from history.
+- **Conflitti:** side-by-side comparison, large buttons, three-way merge for
+  text and preview of the copy name.
+- Window geometry persistence.
 
 ## 1.27.0 - 2026-11-23
 
-Client 1.27.0 / server 3.24.0. Hardening di sicurezza, test e prestazioni.
+Client 1.27.0 / server 3.24.0. Security, testing and performance hardening.
 
-- **Cancellazioni di massa**: limite cumulativo nella finestra di un'ora oltre
-  al limite per singolo batch, con conferma esplicita temporanea dalla scheda
-  Stato. Le cancellazioni da Sfoglia NAS usano un solo lease e aggiornano la
-  baseline locale.
-- **Integrità**: gli eventi di cancellazione vengono registrati solo dopo il
-  successo effettivo di rsync (`--delete-after`), non appena compaiono
-  nell'itemize. Aggiunto controllo automatico periodico dei checksum con
-  `integrity_check_interval_seconds` (default 24 h).
-- **Annullo affidabile**: l'attesa sullo scheduler è interrompibile; la
-  sessione SSH che detiene il lock non viene più uccisa da "Annulla" e un
-  annullo arrivato durante il preflight non viene più perso.
-- **Fingerprint**: la cache dei digest include `ctime` e viene invalidata dopo
-  ogni commit, evitando che una modifica con mtime preservato non venga mai
-  caricata.
-- **Pull**: il full pull non scarica più due volte gli stessi file né crea
-  backup duplicati.
-- **Aggiornamenti**: `requires_server` del manifest ora applicato, rollback
-  transazionale, conferma di avvio adattiva, versioni con suffisso gestite.
-- **Manifest incrementale**: il server 3.24.0 espone `--manifest-export-delta
-  SINCE`; il client scarica solo le voci cambiate con fallback al manifest
-  completo. Aggiunto `--devices` per la presence multi-PC, mostrata nella
-  scheda Stato.
-- **GUI e test**: accessibilità, tema scuro/sistema, i18n completato,
-  scorciatoie, `pytest.ini`/conftest per PyQt6 e skip esplicito dei test che
-  richiedono il server. Suite client 263 test, server 34 test.
+- **Bulk deletions:** cumulative limit in a one-hour window in addition to the
+  per-batch limit, with temporary explicit confirmation from the Status tab.
+  Deletions from Sfoglia NAS use a single lease and update the local baseline.
+- **Integrity:** deletion events are recorded only after rsync actually
+  succeeds (`--delete-after`), not as soon as they appear in the itemize. Added
+  periodic automatic checksum checking with `integrity_check_interval_seconds`
+  (default 24 h).
+- **Reliable cancel:** waiting on the scheduler is interruptible; the SSH
+  session holding the lock is no longer killed by "Annulla" and a cancel
+  arriving during preflight is no longer lost.
+- **Fingerprint:** the digest cache includes `ctime` and is invalidated after
+  every commit, preventing a change with preserved mtime from never being
+  uploaded.
+- **Pull:** full pull no longer downloads the same files twice nor creates
+  duplicate backups.
+- **Updates:** manifest `requires_server` now enforced, transactional rollback,
+  adaptive startup confirmation, suffixed versions handled.
+- **Incremental manifest:** server 3.24.0 exposes `--manifest-export-delta
+  SINCE`; the client downloads only changed entries with fallback to the full
+  manifest. Added `--devices` for multi-PC presence, shown in the Status tab.
+- **GUI and tests:** accessibility, dark/system theme, i18n completed,
+  shortcuts, `pytest.ini`/conftest for PyQt6 and explicit skipping of tests
+  requiring the server. Client suite 263 tests, server 34 tests.
 
 ## 1.26.14 - 2026-11-21
 
-Rende leggibile ciò che sta succedendo: messaggi più chiari e avanzamento
-sempre visibile anche quando il NAS è occupato da un altro PC.
+Makes what is happening readable: clearer messages and progress always visible
+even when the NAS is busy with another PC.
 
-- **Niente più "errore e poi silenzio".** Quando il lock del NAS è occupato da
-  un altro client, al posto di una riga di errore statica compare un conto alla
-  rovescia che scorre ("riprovo da solo tra 12s"), la coda resta visibile e
-  viene detto esplicitamente che nessun file è perso. Il conto alla rovescia è
-  mostrato nella scheda Stato, nella scheda Trasferimenti e nel tooltip della
-  tray.
-- **Un errore vero resta un errore, un'attesa no.** La contesa tra PC non
-  produce più un messaggio d'errore; un lock davvero in errore (SSH, permessi)
-  sì. Un trasferimento interrotto dice ora che i file restano in coda e che il
-  tentativo riparte da solo.
-- **Si vedono i file scorrere.** La riga di stato mostra `file N di M` del batch
-  e la barra del batch avanza a ogni file completato (prima solo la barra del
-  singolo file, che sui tanti file piccoli resta a 0→100 e sembra ferma). Nella
-  scheda Trasferimenti compaiono anche la posizione nel batch e l'ultimo file
-  completato.
-- **"Sincronizza adesso" dalla tray ora funziona davvero:** chiamava
-  `engine.wake(force=True)`, che non accetta argomenti; l'eccezione veniva
-  inghiottita dallo slot Qt e la voce di menu non faceva nulla.
-- **Meno rumore da errori già risolti.** Un `ERROR` di trasferimento resta nella
-  scheda "Richiede attenzione" per 15 minuti invece di 24 ore: dopo quel tempo
-  il worker lo ha già ritentato e il problema non è più azionabile. I blocchi di
-  sicurezza e del journal mantengono la finestra di 24 ore.
-- Aggiunti 15 test di regressione su conto alla rovescia, posizione nel batch,
-  distinzione contesa/errore e verifica del tray.
+- **No more "error and then silence".** When the NAS lock is held by another
+  client, instead of a static error line a running countdown appears ("riprovo
+  da solo tra 12s"), the queue stays visible and it is explicitly stated that
+  no file is lost. The countdown is shown in the Status tab, the Transfers tab
+  and the tray tooltip.
+- **A real error stays an error, a wait does not.** PC contention no longer
+  produces an error message; a genuinely failing lock (SSH, permissions) does.
+  An interrupted transfer now says that the files remain in the queue and that
+  the attempt will restart on its own.
+- **You can see files flowing.** The status line shows `file N di M` of the
+  batch and the batch bar advances on every completed file (previously only the
+  single-file bar, which with many small files stays at 0→100 and looks stuck).
+  The Transfers tab also shows the position in the batch and the last completed
+  file.
+- **"Sincronizza adesso" from the tray now really works:** it called
+  `engine.wake(force=True)`, which takes no arguments; the exception was
+  swallowed by the Qt slot and the menu item did nothing.
+- **Less noise from already resolved errors.** A transfer `ERROR` stays in the
+  "Richiede attenzione" tab for 15 minutes instead of 24 hours: after that time
+  the worker has already retried it and the problem is no longer actionable.
+  Safety and journal blocks keep the 24-hour window.
+- Added 15 regression tests on countdown, batch position, contention/error
+  distinction and tray verification.
 
 
 ## 1.26.13 - 2026-11-19
 
-Ripristina i pull completi e svuota il log dagli errori rsync.
+Restores full pulls and clears rsync errors from the log.
 
-- **Progresso rsync 3.5.2.** Il totale trasferito delle righe
-  `--info=progress2` include ora l'unità (`600,000,000B 100% ...`): la vecchia
-  regex non lo riconosceva, quindi il progresso non veniva letto, la coda delle
-  completioni non si svuotava e al 4096° file il trasferimento veniva abortito
-  con `output rsync non compatibile: coda completioni oltre il limite`. Il pull
-  completo dell'albero veniva ritentato all'infinito e ogni tentativo scaricava
-  fino a 64 KB di progresso nel log come errore. Ora sono riconosciuti entrambi
-  i formati e le righe di progresso non finiscono mai nel dettaglio errore.
-- **Mirror senza sorgente.** Se la cartella esterna manca o il sync fallisce,
-  il mirror riprova ogni 5 minuti invece che a ogni tick (0,5 s) e non riscrive
-  più `client.json` due volte al secondo; l'errore viene salvato e registrato
-  solo quando cambia.
-- Aggiunti test di regressione per il formato rsync 3.5.2, il trasferimento di
-  alberi con più di 4096 file e il backoff del mirror.
+- **rsync 3.5.2 progress.** The transferred total in `--info=progress2` lines
+  now includes the unit (`600,000,000B 100% ...`): the old regex did not
+  recognize it, so progress was not read, the completion queue did not drain and
+  at the 4096th file the transfer was aborted with `output rsync non compatibile: coda completioni oltre il limite`. The full tree pull was retried
+  indefinitely and each attempt dumped up to 64 KB of progress into the log as
+  an error. Both formats are now recognized and progress lines never end up in
+  the error detail.
+- **Mirror without source.** If the external folder is missing or sync fails,
+  the mirror retries every 5 minutes instead of every tick (0.5 s) and no
+  longer rewrites `client.json` twice a second; the error is saved and logged
+  only when it changes.
+- Added regression tests for the rsync 3.5.2 format, transferring trees with
+  more than 4096 files and mirror backoff.
 
 ## 1.26.12 - 2026-11-16
 
-Evita che un pull si annulli da solo mentre applica le cancellazioni arrivate dal
-NAS.
+Prevents a pull from canceling itself while applying deletions received from
+the NAS.
 
-- Le cancellazioni e i download eseguiti dal pull generano eventi del watcher e
-  finivano nella coda del push: al controllo successivo il pull li scambiava per
-  modifiche locali esterne e si rinviava, riavviando la scansione completa dopo
-  ogni elemento. Ora i percorsi scritti dal pull stesso (e le directory, che non
-  sono file sincronizzabili) vengono ignorati in quel controllo.
-- Aggiunto un test di regressione per scritture proprie e directory.
+- Deletions and downloads performed by the pull generated watcher events and
+  ended up in the push queue: at the next check the pull mistook them for
+  external local changes and deferred itself, restarting the full scan after
+  every item. Paths written by the pull itself (and directories, which are not
+  syncable files) are now ignored in that check.
+- Added a regression test for own writes and directories.
 
 ## 1.26.11 - 2026-11-16
 
-Completa la correzione dei picchi di CPU: la causa residua era un falso
-"file modificato".
+Completes the fix for CPU spikes: the remaining cause was a false "file
+modificato".
 
-- **Solo il contenuto conta.** `changed_paths()` confrontava l'intero
-  fingerprint (incluso `mtime`) con la base locale. Un file con gli stessi byte
-  ma mtime diverso finiva quindi nella coda del push; il push lo classificava
-  correttamente come "vince il NAS" e non faceva nulla, mentre il pull restava
-  rinviato perché vedeva quella modifica pendente. Il confronto ora usa digest
-  e dimensione: un semplice `touch` non genera più lavoro inutile.
-- Aggiunto un test di regressione per la differenza di solo mtime.
+- **Only content matters.** `changed_paths()` compared the entire fingerprint
+  (including `mtime`) with the local baseline. A file with the same bytes but a
+  different mtime therefore ended up in the push queue; the push correctly
+  classified it as "vince il NAS" and did nothing, while the pull stayed deferred
+  because it saw that pending change. The comparison now uses digest and size:
+  a simple `touch` no longer generates useless work.
+- Added a regression test for mtime-only differences.
 
 ## 1.26.10 - 2026-11-16
 
-Corretto il ciclo che poteva tenere la CPU del client occupata a intermittenza
-quando una coda di modifiche locali non riusciva più a svuotarsi.
+Fixed the loop that could keep the client's CPU intermittently busy when a
+queue of local changes could no longer drain.
 
-- **Coda pendente riconciliata.** Dopo una scansione completa, i percorsi in
-  coda che non risultano più diversi dalla base locale (o la cui cancellazione
-  è già registrata come tombstone) vengono rimossi. Prima restavano per
-  sempre: il pull si rinviava all'infinito e ogni rinvio innescava una nuova
-  scansione completa dell'albero (oltre 160.000 file), con picchi di CPU
-  ricorrenti.
-- **Niente più scansione completa a ogni rinvio.** Il pull ora segna al
-  watcher i percorsi esatti della coda invece del sentinel "percorso
-  sconosciuto", che obbligava il push a rileggere tutto l'albero.
-- **Rinvio del pull con attesa.** Dopo un `PULL_DEFERRED` non si ritenta più a
-  ogni tick: si aspetta 20 secondi oppure il completamento di un push (che
-  risveglia subito il pull per applicare le modifiche appena pubblicate).
+- **Pending queue reconciled.** After a full scan, queued paths that no longer
+  differ from the local baseline (or whose deletion is already recorded as a
+  tombstone) are removed. Previously they stayed forever: the pull was deferred
+  indefinitely and every deferral triggered a new full tree scan (over 160,000
+  files), with recurring CPU spikes.
+- **No more full scan on every deferral.** Pull now marks the exact queued paths
+  for the watcher instead of the "percorso sconosciuto" sentinel, which forced
+  the push to reread the whole tree.
+- **Deferred pull with waiting.** After a `PULL_DEFERRED` it no longer retries
+  on every tick: it waits 20 seconds or for a push to complete (which
+  immediately wakes the pull to apply the just-published changes).
 
 ## 1.26.9 - 2026-11-15
 
-Aggiornamento del client ripensato per essere verificabile, periodico e con
-rollback (il vecchio meccanismo aggiornava solo all'avvio, senza controlli di
-integrità e senza rete di sicurezza).
+Client update redesigned to be verifiable, periodic and with rollback (the old
+mechanism only updated at startup, without integrity checks and without a
+safety net).
 
-- **Manifest + archivio unico.** Sul NAS si pubblica `manifest.json` accanto a
-  `client-<versione>.tar.gz`. Il client legge il manifest con **un solo comando
-  SSH** (prima interrogava un `version.py` remoto) e scarica l'archivio solo se
-  la versione è più nuova. Il vecchio layout a cartella resta supportato, così
-  un publisher esistente continua a funzionare.
-- **Verifica di integrità.** SHA-256 e dimensione dell'archivio sono confrontati
-  prima di estrarre: un download troncato o un file manomesso vengono rifiutati
-  invece di essere installati. L'estrazione rifiuta percorsi assoluti, `..`,
-  symlink e device file.
-- **Rollback automatico.** La versione precedente non viene più cancellata
-  subito: resta come backup finché la nuova non conferma l'avvio (finestra
-  visibile da 15 s). Se non ci riesce, al secondo tentativo fallito il client
-  ripristina da solo la versione funzionante. È la protezione che mancava
-  quando un self-update lasciava l'app "sparita" con "già in esecuzione".
-- **Controllo periodico, non solo all'avvio.** Un client lasciato aperto per
-  giorni non vedeva mai una release nuova: ora controlla ogni 6 ore (e un
-  minuto dopo l'avvio) e avvisa con una notifica della tray, senza dialoghi
-  modali. La voce **Aggiorna a <versione>…** compare nel menu della tray (oltre
-  alla versione cliccabile nella scheda Stato) e apre lo stesso flusso di
-  aggiornamento.
-- **La cartella degli aggiornamenti non entra più nella sincronizzazione.**
-  `.nasbox-client-update` sta dentro `remote_prefix`, quindi senza esclusione
-  l'archivio pubblicato sarebbe finito scaricato nella cartella NASBox di ogni
-  client e ricaricato a ogni release (con le copie di conflitto che ne
-  derivano).
-- **Niente più update sopra il repository di sviluppo.** Se la cartella in uso è
-  un checkout git, l'aggiornamento automatico si disattiva (sovrascriverebbe il
-  repository e il lavoro non committato); `NASBOX_UPDATE_FORCE=1` o
-  `client_update_allow_dev_tree` lo forzano.
-- **`tools/publish_client.py`.** Prepara archivio e manifest in un comando,
-  verifica il bundle estratto (versione inclusa) prima di pubblicarlo e con
-  `--upload` lo copia sul NAS.
+- **Single manifest + archive.** `manifest.json` is published on the NAS next
+  to `client-<versione>.tar.gz`. The client reads the manifest with **a single
+  SSH command** (it previously queried a remote `version.py`) and downloads the
+  archive only if the version is newer. The old folder layout remains
+  supported, so an existing publisher keeps working.
+- **Integrity verification.** The archive's SHA-256 and size are checked before
+  extraction: a truncated download or tampered file is rejected instead of
+  installed. Extraction rejects absolute paths, `..`, symlinks and device files.
+- **Automatic rollback.** The previous version is no longer deleted
+  immediately: it stays as a backup until the new one confirms startup (a
+  visible 15 s window). If it fails, on the second failed attempt the client
+  restores the working version on its own. This is the protection that was
+  missing when a self-update left the app "sparita" with "già in esecuzione".
+- **Periodic check, not only at startup.** A client left open for days never
+  saw a new release: it now checks every 6 hours (and one minute after startup)
+  and notifies via the tray, without modal dialogs. The **Aggiorna a
+  <versione>…** item appears in the tray menu (in addition to the clickable
+  version in the Status tab) and opens the same update flow.
+- **The update folder no longer enters syncing.** `.nasbox-client-update` is
+  inside `remote_prefix`, so without exclusion the published archive would end
+  up downloaded into every client's NASBox folder and re-uploaded at every
+  release (with the resulting conflict copies).
+- **No more updates on top of the development repository.** If the folder in
+  use is a git checkout, automatic update is disabled (it would overwrite the
+  repository and uncommitted work); `NASBOX_UPDATE_FORCE=1` or
+  `client_update_allow_dev_tree` force it.
+- **`tools/publish_client.py`.** Prepares archive and manifest in one command,
+  verifies the extracted bundle (including version) before publishing it and
+  with `--upload` copies it to the NAS.
 
 ## 1.26.8 - 2026-11-15
 
-- **Finestra bloccata con un core al 100% durante i trasferimenti.**
-  `on_item_started()` ricostruiva l'insieme dei percorsi in coda (30.000
-  elementi) e riordinava l'intera lista per **ogni singolo file** avviato:
-  38 ms per file, cioè 26 file/s al massimo contro i ~100 di un trasferimento
-  reale. Il thread grafico non riusciva a stare dietro alla coda di eventi, la
-  finestra smetteva di rispondere e restava con un core al 100% fino alla fine
-  del trasferimento. Ora il set dei percorsi è in cache (invalidato solo quando
-  la lista viene sostituita) e la tabella viene ridisegnata al massimo ogni
-  250 ms, riusando il timer di flush già esistente: **0,7 ms per file**,
-  ~1500 file/s. Il blocco si presentava anche a finestra già chiusa nella
-  tray, perché era il thread grafico a restare indietro.
-- **Anteprima della coda sempre in errore.** Mancava `import stat` in
-  `scan_worker.py`: `_manifest_preview()` sollevava `NameError` a ogni passata
-  (una per aggiornamento mirror, 40 occorrenze nel log di una sola giornata) e
-  la coda ricadeva sempre sul dry-run rsync completo, più lento e più pesante
-  sul NAS.
-- **Watcher `inotifywait` orfani.** Se il client veniva terminato senza un
-  arresto ordinato (crash, SIGKILL, logout, chiusura della sessione) i watcher
-  restavano vivi per ore con parent 1, continuando a tenere i watch inotify
-  dell'intero albero e a consumare eventi. Ora il figlio riceve
-  `PR_SET_PDEATHSIG` e muore insieme al padre; il caso "padre già sparito
-  prima del prctl" viene chiuso subito.
-- **Errori di trasferimento inutilizzabili.** Il dettaglio accumulava anche il
-  chatter di rsync (`100 files...`, `receiving file list ...`, riepiloghi
-  `sent ... bytes`) e veniva troncato **dall'inizio**: su un albero grande le
-  righe informative esaurivano il budget di 64 KB e l'errore vero — che rsync
-  stampa alla fine — veniva buttato via. Ogni trasferimento fallito riportava
-  soltanto `[ERROR] - receiving file list ...`, senza alcuna indicazione utile.
-  Ora il chatter è filtrato e il budget conserva la coda.
+- **Window frozen with a core at 100% during transfers.**
+  `on_item_started()` rebuilt the set of queued paths (30,000 items) and
+  re-sorted the entire list for **every single file** started: 38 ms per file,
+  i.e. at most 26 files/s versus ~100 in a real transfer. The GUI thread could
+  not keep up with the event queue, the window stopped responding and stayed
+  with a core at 100% until the transfer ended. The path set is now cached
+  (invalidated only when the list is replaced) and the table is redrawn at most
+  every 250 ms, reusing the existing flush timer: **0.7 ms per file**, ~1500
+  files/s. The freeze also occurred when the window was already closed to the
+  tray, because it was the GUI thread falling behind.
+- **Queue preview always failing.** `import stat` was missing in
+  `scan_worker.py`: `_manifest_preview()` raised `NameError` on every pass (one
+  per mirror update, 40 occurrences in a single day's log) and the queue always
+  fell back to the full rsync dry-run, slower and heavier on the NAS.
+- **Orphan `inotifywait` watchers.** If the client was terminated without an
+  orderly shutdown (crash, SIGKILL, logout, session close) the watchers stayed
+  alive for hours with parent 1, continuing to hold inotify watches on the whole
+  tree and consume events. The child now receives `PR_SET_PDEATHSIG` and dies
+  with the parent; the "padre già sparito prima del prctl" case is closed
+  immediately.
+- **Unusable transfer errors.** The detail also accumulated rsync chatter
+  (`100 files...`, `receiving file list ...`, `sent ... bytes` summaries) and
+  was truncated **from the start**: on a large tree the informational lines
+  exhausted the 64 KB budget and the real error — which rsync prints at the
+  end — was thrown away. Every failed transfer reported only `[ERROR] - receiving file list ...`, with no useful indication. Chatter is now filtered and
+  the budget keeps the tail.
 
 ## 1.26.7 - 2026-11-15
 
-- **Cliccare le schede non porta più la CPU al 100%.** `path_is_excluded`
-  confrontava ogni percorso con ~60 pattern glob, sul percorso completo e su
-  ognuno dei suoi componenti: su una cartella reale erano ~60 milioni di
-  `fnmatch` a ogni passata — 22 s di CPU su 100 GB / 63k file, per restituire
-  "niente da fare". Era il costo nascosto dietro l'apertura della scheda
-  **Trasferimenti** (che ricalcola l'anteprima a partire dal manifest) e dietro
-  ogni sweep completo (avvio, "Sincronizza ora", retry dopo un errore).
-  I pattern sono ora compilati una volta per insieme in due alternazioni regex
-  (una per i nomi, una per i percorsi): stesse regole, **~23x più veloce**
-  (22,3 s → 1,5 s sull'albero reale; 111k percorsi valutati in 0,9 s).
-  Un test compara la nuova implementazione con quella precedente su 40 percorsi
-  × 3 insiemi di pattern.
+- **Clicking tabs no longer drives the CPU to 100%.** `path_is_excluded`
+  compared every path against ~60 glob patterns, on the full path and on each
+  of its components: on a real folder that was ~60 million `fnmatch` calls per
+  pass — 22 s of CPU on 100 GB / 63k files, just to return "niente da fare". It
+  was the hidden cost behind opening the **Trasferimenti** tab (which
+  recalculates the preview from the manifest) and behind every full sweep
+  (startup, "Sincronizza ora", retry after an error). Patterns are now compiled
+  once per set into two regex alternations (one for names, one for paths): same
+  rules, **~23x faster** (22.3 s → 1.5 s on the real tree; 111k paths evaluated
+  in 0.9 s). A test compares the new implementation with the previous one on 40
+  paths × 3 pattern sets.
 
 ## 1.26.6 - 2026-11-15
 
-- **Upload in staging ora visibili nel log e nello storico.** Il percorso veloce
-  per un lotto di soli file nuovi (upload in una staging privata + publish
-  atomico) non emetteva alcun evento per file: i file arrivavano sul NAS ma non
-  comparivano in `client.log`, in `events.jsonl`, nella scheda **Log** né nella
-  lista dei trasferimenti. Il client sembrava inattivo subito dopo aver
-  pubblicato decine di file. Ora ogni file pubblicato viene registrato come un
-  normale `UPLOAD`, con dimensione e segnale `transfer_item_done`.
+- **Staging uploads now visible in log and history.** The fast path for a
+  new-files-only batch (upload to private staging + atomic publish) emitted no
+  per-file events: files arrived on the NAS but did not appear in `client.log`,
+  `events.jsonl`, the **Log** tab or the transfer list. The client seemed idle
+  right after publishing dozens of files. Every published file is now recorded
+  as a normal `UPLOAD`, with size and `transfer_item_done` signal.
 
 ## 1.26.5 - 2026-11-15
 
-- **Impostazioni: scelta della gestione dei conflitti.** La policy introdotta in
-  1.26.0 (`conflict_policy`) era raggiungibile solo modificando `client.json` a
-  mano. Ora **Impostazioni → Conflitti tra due modifiche** offre *Vince la
-  versione più recente (automatico)* e *Chiedi sempre (crea la copia di
-  conflitto)*, con la stessa nota esplicativa della scheda Conflitti. Un valore
-  non riconosciuto in un file di configurazione ricade sul default sicuro
-  `"manual"` invece di scegliere un vincitore in silenzio.
-- **MANUALE:** la sezione "Conflitti con cancellazioni" descrive il confronto tra
-  data della tombstone NAS e modifica locale (vince la più recente) e rimanda
-  alla nuova opzione invece di far modificare il JSON a mano.
+- **Settings: conflict handling choice.** The policy introduced in 1.26.0
+  (`conflict_policy`) was reachable only by editing `client.json` by hand.
+  **Impostazioni → Conflitti tra due modifiche** now offers *Vince la versione
+  più recente (automatico)* and *Chiedi sempre (crea la copia di conflitto)*,
+  with the same explanatory note as the Conflitti tab. An unrecognized value in
+  a configuration file falls back to the safe `"manual"` default instead of
+  silently choosing a winner.
+- **MANUALE:** the "Conflitti con cancellazioni" section describes the
+  comparison between NAS tombstone date and local modification (newest wins)
+  and points to the new option instead of having you edit JSON by hand.
 
 ## 1.26.4 - 2026-11-15
 
-- **Conflitti: la cancellazione NAS non cancella più modifiche locali più
-  recenti.** Se il NAS aveva cancellato un file e la copia locale era stata
-  modificata dopo (confronto sulla data della tombstone, non solo sul
-  contenuto), il conflitto veniva sempre risolto a favore del NAS: con la nuova
-  risoluzione automatica la modifica locale finiva nello storico senza avvisare.
-  Ora vince la versione più recente, coerentemente con `conflict_policy`.
-- **Conflitti: fine del ciclo infinito che bloccava la sincronizzazione.** Un
-  percorso presente in locale e semplicemente assente sul NAS (mai entrato nel
-  journal, o con tombstone già rimossa dalla retention) veniva classificato come
-  "non regolare" e faceva fallire l'intero batch di adozione a ogni passata: gli
-  stessi conflitti venivano rigenerati ogni ~50 s, il client non convergeva mai
-  e teneva occupato un core. Ora un percorso assente viene adottato come una
-  cancellazione; solo directory/symlink continuano a bloccare.
-- **Prestazioni: retry con backoff dopo un errore.** Ogni passata fallita
-  forzava una rilettura completa dell'albero (e del baseline) al tick
-  successivo, cioè ogni secondo: su una cartella grande significava un core
-  occupato in permanenza. Ora i tentativi si distanziano da 5 s fino al
-  `poll_interval` configurato, e un "Sincronizza ora" salta comunque l'attesa.
-- **Anteprima e pianificazione coerenti:** anche l'anteprima (`ScanWorker`) usa
-  `conflict_policy`, quindi la tabella dei trasferimenti non mostra più una
-  direzione diversa da quella che il push applicherà.
+- **Conflicts: NAS deletion no longer deletes newer local changes.** If the NAS
+  had deleted a file and the local copy was modified afterwards (comparison on
+  tombstone date, not just content), the conflict was always resolved in favor
+  of the NAS: with the new automatic resolution the local change ended up in
+  history without warning. The newest version now wins, consistently with
+  `conflict_policy`.
+- **Conflicts: end of the infinite loop that blocked syncing.** A path present
+  locally and simply absent on the NAS (never entered in the journal, or with a
+  tombstone already removed by retention) was classified as "non regolare" and
+  made the entire adoption batch fail on every pass: the same conflicts were
+  regenerated every ~50 s, the client never converged and kept a core busy. An
+  absent path is now adopted as a deletion; only directories/symlinks still
+  block.
+- **Performance: backoff retry after an error.** Every failed pass forced a
+  full reread of the tree (and of the baseline) on the next tick, i.e. every
+  second: on a large folder that meant a permanently busy core. Attempts are
+  now spaced from 5 s up to the configured `poll_interval`, and "Sincronizza
+  ora" skips the wait anyway.
+- **Consistent preview and planning:** the preview (`ScanWorker`) also uses
+  `conflict_policy`, so the transfer table no longer shows a direction different
+  from the one the push will apply.
 
 ## 1.26.3 - 2026-11-15
 
-- **Tab Conflitti, avanzamento visibile:** la risoluzione (singola o "Risolvi
-  tutto") ora mostra una barra di progressione e un contatore, invece del solo
-  testo statico "Risoluzione in corso…":
-  - `Risoluzione X di Y…` durante la parte locale;
-  - `In attesa del trasferimento in corso…` quando il gate di trasferimento è
-    occupato;
-  - `Pulizia sul NAS X di Y…` durante la rimozione delle copie remote, con
-    avanzamento reale per ogni file.
-  La barra resta indeterminata finché non arriva il primo passo e si nasconde
-  al termine, lasciando il riepilogo nel messaggio di stato.
-
+- **Conflitti tab, visible progress:** resolution (single or "Risolvi tutto")
+  now shows a progress bar and a counter, instead of only the static text
+  "Risoluzione in corso…":
+  - `Risoluzione X di Y…` during the local part;
+  - `In attesa del trasferimento in corso…` when the transfer gate is busy;
+  - `Pulizia sul NAS X di Y…` during removal of remote copies, with real
+    progress for each file.
+  The bar stays indeterminate until the first step arrives and hides at the
+  end, leaving the summary in the status message.
 ## 1.26.2 - 2026-11-15
 
-- **Tab Conflitti:**
-  - nuovo pulsante **Risolvi tutto**, che risolve in un colpo tutti i conflitti
-    visibili (rispettando il filtro di ricerca), mantenendo l'originale o la
-    versione più recente quando l'originale manca;
-  - tutte le colonne sono ora ridimensionabili manualmente trascinando il
-    bordo dell'intestazione;
-  - click sull'intestazione per ordinare per percorso, numero di alternative,
-    dimensione reale, data di modifica o dispositivo di origine. L'ordinamento
-    usa chiavi numeriche/cronologiche, non il testo formattato, quindi
-    `9 KB` non finisce più dopo `10 MB`.
+- **Conflitti tab:**
+  - new **Risolvi tutto** button, which resolves all visible conflicts at once
+    (respecting the search filter), keeping the original or the newest version
+    when the original is missing;
+  - all columns are now manually resizable by dragging the header border;
+  - click the header to sort by path, number of alternatives, real size,
+    modification date or source device. Sorting uses numeric/chronological keys,
+    not formatted text, so `9 KB` no longer ends up after `10 MB`.
 
 ## 1.26.1 - 2026-11-15
 
-- **Riavvio dopo l'aggiornamento:** corretto il caso in cui il client installava
-  la nuova versione ma poi non ripartiva. `os.execv()` conserva il PID e il file
-  descriptor del lock di istanza: la nuova immagine apriva un secondo fd,
-  `flock()` falliva e il client usciva subito con "NASBox è già in esecuzione".
-  Il lock viene ora passato esplicitamente alla nuova immagine, che lo adotta
-  senza riaprirlo. Il riavvio è centralizzato in `updater.restart()` ed è usato
-  da tutti e tre i punti di aggiornamento (avvio, scheda Stato, finestra
-  principale).
+- **Restart after update:** fixed the case where the client installed the new
+  version but then did not restart. `os.execv()` preserves the PID and the file
+  descriptor of the instance lock: the new image opened a second fd, `flock()`
+  failed and the client exited immediately with "NASBox è già in esecuzione".
+  The lock is now passed explicitly to the new image, which adopts it without
+  reopening it. The restart is centralized in `updater.restart()` and is used by
+  all three update points (startup, Status tab, main window).
 
 ## 1.26.0 - 2026-11-15
 
-Conflitti "più recente vince" per default e protezione dal churn di sviluppo.
+Conflicts "più recente vince" by default and protection from development churn.
 
-- **Risoluzione automatica dei conflitti:** nuova chiave
-  `conflict_policy` (default `"newest"`). Quando entrambe le parti hanno
-  modificato lo stesso file, il client tiene la versione più recente al
-  percorso originale e lascia quella perdente nello storico `--backup`
-  (retention 30 giorni), senza creare una copia `(conflitto da ...)` da
-  risolvere a mano. L'ordine di scelta è clock causale, poi mtime (nanosecondi
-  solo se entrambi i lati li espongono), infine tie-break deterministico sul
-  digest: due client convergono sullo stesso vincitore. `"manual"` ripristina
-  il comportamento precedente.
-- **`.git` mai sincronizzato:** `.git`, `.hg` e `.svn` sono ora esclusi in
-  modo permanente, non solo tramite un pattern rimovibile. Una copia di
-  conflitto dentro `.git/refs` produceva ref malformati e rendeva il repository
-  inutilizzabile.
-- **Esclusioni predefinite più sicure:** cache di test/lint
-  (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `htmlcov`, …) e
-  intermedi LaTeX (`.aux`, `.fls`, `.synctex.gz`, `.toc`, `.bbl`, …) non
-  vengono più sincronizzati per default.
-- **Log:** i conflitti risolti automaticamente appaiono come `CONFLICT_AUTO`
-  nel tab Log, con l'indicazione della versione vincente.
-- **Pulizia una tantum:** nuovo `tools/clean_conflicts.py` per archiviare le
-  copie di conflitto esistenti localmente e spostare le corrispondenti versioni
-  NAS nello storico, evitando che il pull successivo le ricrei.
+- **Automatic conflict resolution:** new `conflict_policy` key (default
+  `"newest"`). When both sides modified the same file, the client keeps the
+  newest version at the original path and leaves the losing one in the
+  `--backup` history (30-day retention), without creating a `(conflitto da ...)`
+  copy to resolve manually. The choice order is causal clock, then mtime
+  (nanoseconds only if both sides expose them), finally a deterministic
+  tie-break on the digest: two clients converge on the same winner. `"manual"`
+  restores the previous behavior.
+- **`.git` never synced:** `.git`, `.hg` and `.svn` are now permanently
+  excluded, not only via a removable pattern. A conflict copy inside
+  `.git/refs` produced malformed refs and made the repository unusable.
+- **Safer default exclusions:** test/lint caches (`.pytest_cache`,
+  `.mypy_cache`, `.ruff_cache`, `.tox`, `htmlcov`, …) and LaTeX intermediates
+  (`.aux`, `.fls`, `.synctex.gz`, `.toc`, `.bbl`, …) are no longer synced by
+  default.
+- **Log:** automatically resolved conflicts appear as `CONFLICT_AUTO` in the
+  Log tab, with an indication of the winning version.
+- **One-time cleanup:** new `tools/clean_conflicts.py` to archive existing local
+  conflict copies and move the corresponding NAS versions to history, preventing
+  the next pull from recreating them.
 
 ## 1.25.0 - 2026-11-14
 
-System tray interattiva, monitoraggio risorse NAS, risoluzione conflitti potenziata, esclusioni dev e ottimizzazioni performance.
+Interactive system tray, NAS resource monitoring, enhanced conflict resolution,
+dev exclusions and performance optimizations.
 
-- **System Tray Interattiva**:
-  - Tooltip e intestazione dinamica con velocità e percentuale di trasferimento in tempo reale.
-  - Menu pausa rapida con preset (30m, 1h, 2h, fino a domani ore 08:00, indefinita).
-  - Azione rapida "⚡ Sincronizza adesso".
-  - Sottomenu "File recenti" arricchito con "📄 Apri file" e "📁 Mostra nella cartella".
-- **Monitoraggio Risorse e Stato NAS**:
-  - Nuovo riquadro dedicato in Scheda Stato con stato connessione (LAN/SSH), attività NAS in tempo reale (A riposo, In upload, In sync da altro client).
-  - Barra di utilizzo disco NAS e monitoraggio spazio in tempo reale tramite estensione di `--diagnostics`.
-  - Barra di avanzamento sincronizzazione visibile durante il trasferimento attivo.
-- **Conflict Center Potenziato**:
-  - Comparazione affiancata di metadati (dimensione, data/ora, device sorgente) con suggerimento automatico.
-  - Nuovi pulsanti espliciti: `Mantieni Originale`, `Usa Alternativa` e `Conserva entrambe` (`keep_both`) per archiviare la copia senza perdita dati.
-- **Esclusioni Dev & Ottimizzazione Performance**:
-  - Aggiunti `.venv`, `venv`, `__pycache__`, `node_modules`, `*.pyc`, `*.pyo`, `*.swp` a `DEFAULT_SYSTEM_EXCLUDES`.
-  - Potatura directory escluse durante la scansione locale (`os.walk`) e skip ricalcolo hash SHA-256 per file identici per mtime e dimensione.
-  - Timeout rsync preflight reso dinamico a 180s per prevenire blocchi di cancellazione su NAS a basso consumo.
-- **Stabilità Processi**:
-  - Collegamento ciclo di vita `inotifywait` al processo client via `prctl(PR_SET_PDEATHSIG, SIGTERM)` su Linux, azzerando i leak di processi orfani.
-  - Correzione ResourceWarning per chiusura pipe in `rsync_ops.py`.
+- **Interactive System Tray**:
+  - Tooltip and dynamic header with real-time transfer speed and percentage.
+  - Quick pause menu with presets (30m, 1h, 2h, until tomorrow at 08:00,
+    indefinite).
+  - Quick action "⚡ Sincronizza adesso".
+  - "File recenti" submenu enriched with "📄 Apri file" and "📁 Mostra nella
+    cartella".
+- **NAS Resource and Status Monitoring**:
+  - New dedicated panel in the Status tab with connection status (LAN/SSH),
+    real-time NAS activity (A riposo, In upload, In sync da altro client).
+  - NAS disk usage bar and real-time space monitoring via an extension of
+    `--diagnostics`.
+  - Sync progress bar visible during an active transfer.
+- **Enhanced Conflict Center**:
+  - Side-by-side comparison of metadata (size, date/time, source device) with
+    automatic suggestion.
+  - New explicit buttons: `Mantieni Originale`, `Usa Alternativa` and
+    `Conserva entrambe` (`keep_both`) to archive the copy without data loss.
+- **Dev Exclusions & Performance Optimization**:
+  - Added `.venv`, `venv`, `__pycache__`, `node_modules`, `*.pyc`, `*.pyo`,
+    `*.swp` to `DEFAULT_SYSTEM_EXCLUDES`.
+  - Pruning of excluded directories during local scanning (`os.walk`) and
+    skipping SHA-256 hash recalculation for files identical by mtime and size.
+  - rsync preflight timeout made dynamic at 180s to prevent deletion stalls on
+    low-power NAS.
+- **Process Stability**:
+  - Linked `inotifywait` lifecycle to the client process via
+    `prctl(PR_SET_PDEATHSIG, SIGTERM)` on Linux, eliminating orphan process
+    leaks.
+  - Fixed ResourceWarning for pipe closing in `rsync_ops.py`.
 
 ## 1.24.1 - 2026-10-23
 
-Manutenzione automatica lato NAS (server 3.23.0).
+Automatic maintenance on the NAS side (server 3.23.0).
 
-- Il pass orario del demone ora esegue anche `maintain_state_files`:
-  compatta il journal quando supera `JOURNAL_MAX_BYTES` (default 10 MB) **o**
-  `JOURNAL_MAX_LINES` (default 50.000 righe), invece di aspettare solo un push
-  o un export; ruota `events.jsonl` quando
-  supera `EVENTS_MAX_BYTES` (default 5 MB); elimina `server.log.1` e
-  `events.jsonl.1` più vecchi di `LOG_RETENTION_DAYS` (default 30 giorni).
-- Pulizia dei file temporanei rimasti da un comando interrotto
-  (`prune-*`, `fs-want.*`, `fs-match.*`, `manifest.tsv.tmp.*`,
-  `transfer-journal.tsv.*`): solo dopo `STATE_TEMP_MAX_AGE_HOURS`
-  (default 24 ore), quindi un comando in corso non viene mai toccato.
-- `--status`, `--diagnostics` e `--print-config` espongono dimensioni e
-  soglie di journal, log ed eventi; `server.conf.example` documenta le nuove
-  chiavi.
-- Nota: `manifest.tsv` non è un log e non va cancellato/ruotato: è lo
-  snapshot compatto del repository (circa 8 MB nel repository attuale). Il
-  journal è `transfer-journal.tsv`, normalmente pochi byte dopo la
-  compattazione.
+- The daemon's hourly pass now also runs `maintain_state_files`: it compacts
+  the journal when it exceeds `JOURNAL_MAX_BYTES` (default 10 MB) **or**
+  `JOURNAL_MAX_LINES` (default 50,000 lines), instead of waiting only for a push
+  or an export; rotates `events.jsonl` when it exceeds `EVENTS_MAX_BYTES`
+  (default 5 MB); deletes `server.log.1` and `events.jsonl.1` older than
+  `LOG_RETENTION_DAYS` (default 30 days).
+- Cleanup of temporary files left by an interrupted command (`prune-*`,
+  `fs-want.*`, `fs-match.*`, `manifest.tsv.tmp.*`, `transfer-journal.tsv.*`):
+  only after `STATE_TEMP_MAX_AGE_HOURS` (default 24 hours), so an in-progress
+  command is never touched.
+- `--status`, `--diagnostics` and `--print-config` expose sizes and thresholds
+  for journal, logs and events; `server.conf.example` documents the new keys.
+- Note: `manifest.tsv` is not a log and must not be deleted/rotated: it is the
+  compact repository snapshot (about 8 MB in the current repository). The
+  journal is `transfer-journal.tsv`, normally a few bytes after compaction.
 
 ## 1.24.0 - 2026-10-23
 
-Questa release rende visibile e gestibile ciò che prima era nascosto, e toglie
-lavoro inutile al NAS.
+This release makes visible and manageable what was previously hidden, and
+removes useless work from the NAS.
 
-- **Conflitti davvero protetti:** corretto `CONFLICT_GLOB`. Il vecchio pattern
-  conteneva spazi e `rsync` non lo applicava come singola regola, quindi
-  `--delete-after` dei mirror cancellava le copie di conflitto dopo pochi
-  minuti. Ora il pattern è `*conflitto*` e un test esegue davvero `rsync` su
-  directory temporanee per impedire il ritorno del bug.
-- **Conflict Center 2.0:** tabella con dimensione, data e dispositivo di
-  origine; filtro per percorso; versione consigliata preselezionata (contenuto
-  più recente); anteprima diff per i file di testo; metadati e messaggi chiari
-  per i binari; selezione multipla e "Risolvi selezionati (mantieni
-  originale)"; badge nella scheda Conflitti, nella tray e nella card di stato.
-- **Risoluzione più sicura e reattiva:** la promozione della versione scelta è
-  un rename atomico (niente doppia copia del file), gira in background, usa il
-  gate di trasferimento e la pulizia delle copie sul NAS avviene sotto un solo
-  lease (`browse_delete_many`) invece di un lock per file. La scansione dei
-  conflitti usa `os.walk` con pruning delle directory interne e non riscrive il
-  database quando il gruppo non è cambiato.
-- **Guardia anti conflict-storm:** dopo 3 conflitti per lo stesso percorso in
-  un'ora viene riutilizzato un unico nome stabile, così un albero di build
-  continuamente modificato non accumula decine di copie intere. Nuove chiavi
-  `conflict_storm_limit` e `conflict_storm_window_seconds`.
-- **Cartelle mirror autoritative:** le sottocartelle di destinazione dei mirror
-  non vengono più scaricate dal NAS né trasformate in conflitti; la sorgente
-  locale è autoritativa. Questo risolve alla radice il caso di una cartella
-  LaTeX/Git/build replicata ogni 5 minuti che generava conflitti a ripetizione.
-  Le cancellazioni locali continuano a propagarsi solo quando la propagazione
-  è attiva.
-- **NAS più leggero (server 3.22.0):** `--manifest-export` e `--manifest-get`
-  sono ora read-only: rendono la vista manifest+journal in streaming e non
-  riscrivono più l'intero manifest a ogni lettura. La compattazione resta
-  legata alla soglia del journal e la pulizia dei tombstone ha un watermark
-  giornaliero. L'export prende un lock condiviso per coerenza.
-- **NAS più leggero (client):** health check adattivo (5 minuti quando il NAS è
-  stabile), ricerca aggiornamento server ogni 5 minuti, preview della coda a
-  5 minuti quando la finestra non è visibile, riconciliazione completa ogni 2
-  ore invece di 15 minuti (forzabile con "Sincronizza tutto ora"), metriche a
-  30 secondi di default. Nuovo profilo "NAS-friendly" in Impostazioni.
-- **Compressione rsync configurabile:** automatica (disattivata sul percorso
-  LAN diretto, attiva su WAN/bastione), sempre attiva o sempre disattiva.
-  Meno CPU sul NAS sulle reti veloci.
-- **Profili di esclusione rapidi:** LaTeX/documenti, sviluppo/build, Office e
-  sistema/NAS, aggiungibili con un clic e removibili singolarmente. Pensati per
-  fermare il churn di `.aux`, `.log`, `.idx`, `.synctex.gz`, `.git/`,
-  `node_modules/`, `build/` e simili.
-- **Stato più leggibile:** la scheda principale mostra solo ciò che serve ogni
-  giorno; lock, watcher, coda e pending sono in "Mostra dettagli tecnici". I
-  conflitti aperti compaiono come problema azionabile.
-- **Cartelle esterne:** nuova nota che spiega il contratto "la sorgente è
-  autoritativa" e il comportamento delle cancellazioni.
+- **Conflicts truly protected:** fixed `CONFLICT_GLOB`. The old pattern
+  contained spaces and `rsync` did not apply it as a single rule, so mirror
+  `--delete-after` deleted conflict copies after a few minutes. The pattern is
+  now `*conflitto*` and a test really runs `rsync` on temporary directories to
+  prevent the bug from returning.
+- **Conflict Center 2.0:** table with size, date and source device; path filter;
+  recommended version preselected (newest content); diff preview for text
+  files; metadata and clear messages for binaries; multi-select and "Risolvi
+  selezionati (mantieni originale)"; badge in the Conflitti tab, in the tray and
+  in the status card.
+- **Safer and more responsive resolution:** promotion of the chosen version is
+  an atomic rename (no double copy of the file), runs in the background, uses
+  the transfer gate and cleanup of copies on the NAS happens under a single
+  lease (`browse_delete_many`) instead of one lock per file. Conflict scanning
+  uses `os.walk` with pruning of internal directories and does not rewrite the
+  database when the group has not changed.
+- **Anti conflict-storm guard:** after 3 conflicts for the same path in an hour,
+  a single stable name is reused, so a continuously changing build tree does
+  not accumulate dozens of full copies. New `conflict_storm_limit` and
+  `conflict_storm_window_seconds` keys.
+- **Authoritative mirror folders:** mirror destination subfolders are no longer
+  downloaded from the NAS nor turned into conflicts; the local source is
+  authoritative. This fundamentally solves the case of a LaTeX/Git/build folder
+  replicated every 5 minutes that generated repeated conflicts. Local deletions
+  continue to propagate only when propagation is active.
+- **Lighter NAS (server 3.22.0):** `--manifest-export` and `--manifest-get` are
+  now read-only: they render the manifest+journal view in streaming and no
+  longer rewrite the entire manifest on every read. Compaction remains tied to
+  the journal threshold and tombstone cleanup has a daily watermark. Export
+  takes a shared lock for consistency.
+- **Lighter NAS (client):** adaptive health check (5 minutes when the NAS is
+  stable), server update check every 5 minutes, queue preview at 5 minutes
+  when the window is not visible, full reconciliation every 2 hours instead of
+  15 minutes (can be forced with "Sincronizza tutto ora"), metrics at 30
+  seconds by default. New "NAS-friendly" profile in Impostazioni.
+- **Configurable rsync compression:** automatic (disabled on direct LAN path,
+  enabled on WAN/bastion), always on or always off. Less CPU on the NAS on fast
+  networks.
+- **Quick exclusion profiles:** LaTeX/documents, development/build, Office and
+  system/NAS, addable with one click and removable individually. Designed to
+  stop churn from `.aux`, `.log`, `.idx`, `.synctex.gz`, `.git/`,
+  `node_modules/`, `build/` and similar.
+- **More readable Status:** the main tab shows only what is needed day to day;
+  lock, watcher, queue and pending are under "Mostra dettagli tecnici". Open
+  conflicts appear as an actionable problem.
+- **External folders:** new note explaining the "la sorgente è autoritativa"
+  contract and deletion behavior.
 
 ## 1.23.15 - 2026-10-22
 
-- Corretto il tab **Conflitti** che restava vuoto: le copie di conflitto in cui
-  vince la versione locale venivano create solo sul NAS e non scaricate, quindi
-  la scansione locale non poteva elencarle. Ora la copia viene mantenuta anche
-  in locale (e simmetricamente anche la versione locale perdente), cosi' i
-  conflitti sono sempre visibili e risolvibili dal client.
-- Nuovo pulsante **"Elimina copie"** nella scheda Conflitti: sposta tutte le
-  versioni alternative nello storico senza toccare il file originale.
-- La risoluzione e l'eliminazione dei conflitti rimuovono le copie anche dal
-  NAS (nello storico NAS), cosi' non ricompaiono con la modalita' archivio.
-- I mirror escludono le copie `(conflitto da ...)`: il loro `rsync --delete`
-  non le cancella piu' dalla cartella replicata prima che si possano rivedere.
+- Fixed the **Conflitti** tab remaining empty: conflict copies where the local
+  version wins were created only on the NAS and not downloaded, so the local
+  scan could not list them. The copy is now kept locally too (and,
+  symmetrically, the losing local version too), so conflicts are always visible
+  and resolvable from the client.
+- New **"Elimina copie"** button in the Conflitti tab: moves all alternative
+  versions to history without touching the original file.
+- Conflict resolution and deletion also remove the copies from the NAS (in NAS
+  history), so they do not reappear in archive mode.
+- Mirrors exclude `(conflitto da ...)` copies: their `rsync --delete` no longer
+  deletes them from the replicated folder before they can be reviewed.
 
 ## 1.23.14 - 2026-10-15
 
-- Nuova **cronologia per-file**: dalla scheda Cronologia, "Versioni del file…"
-  apre una timeline del file selezionato che unisce le versioni locali e quelle
-  sul NAS, con ripristino diretto.
-- Nuovo **ripristino da conflitto**: nella scheda Conflitti, "Ripristina
-  versione…" apre la cronologia del file in conflitto e ripristina una versione
-  precedente come originale; le copie di conflitto vengono spostate nello
-  storico locale e la versione ripristinata viene marcata per la sincronizzazione.
+- New **per-file history**: from the History tab, "Versioni del file…" opens a
+  timeline of the selected file that merges local and NAS versions, with direct
+  restore.
+- New **restore from conflict**: in the Conflitti tab, "Ripristina versione…"
+  opens the history of the conflicted file and restores an earlier version as
+  the original; conflict copies are moved to local history and the restored
+  version is marked for sync.
 
 ## 1.23.13 - 2026-10-15
 
-- Nuova funzionalita': **selezione delle cartelle da sincronizzare** (selective
-  sync). Dalla scheda Impostazioni, "Scegli cartelle…" mostra l'albero delle
-  sottocartelle della cartella NASBox con caselle da spuntare: le cartelle non
-  spuntate restano fuori dalla sincronizzazione in entrambe le direzioni. La
-  scelta e' ancorata al percorso (una cartella omonima altrove non viene
-  toccata) e convive con i pattern manuali. Escludere una cartella non cancella
-  cio' che era gia' sincronizzato.
+- New feature: **folder selection for syncing** (selective sync). From the
+  Settings tab, "Scegli cartelle…" shows the tree of subfolders of the NASBox
+  folder with checkboxes: unchecked folders stay out of syncing in both
+  directions. The choice is anchored to the path (a folder with the same name
+  elsewhere is not touched) and coexists with manual patterns. Excluding a
+  folder does not delete what was already synced.
 
 ## 1.23.12 - 2026-10-15
 
-- Nuova funzionalita': **pianificazione della sincronizzazione**. In
-  Impostazioni si possono definire finestre ricorrenti (giorni + orario) in cui
-  NASBox resta in pausa: non invia, non scarica, non resta in attesa sul NAS e
-  non esegue i mirror. Le finestre possono attraversare la mezzanotte (es.
-  22:00 → 07:00). La pausa manuale resta indipendente: il pulsante Pausa/Riprendi
-  e la tray riflettono solo la pausa esplicita, mentre lo stato mostra la pausa
-  programmata con l'orario di ripresa. Utile per tenere il NAS libero di notte o
-  durante l'orario di lavoro.
+- New feature: **sync scheduling**. In Settings you can define recurring
+  windows (days + time) during which NASBox stays paused: it does not send, does
+  not download, does not wait on the NAS and does not run mirrors. Windows can
+  cross midnight (e.g. 22:00 → 07:00). Manual pause remains independent: the
+  Pausa/Riprendi button and the tray reflect only the explicit pause, while the
+  status shows the scheduled pause with the resume time. Useful for keeping the
+  NAS free at night or during working hours.
 
 ## 1.23.11 - 2026-10-15
 
-Alleggerimento del carico sul NAS e delle prestazioni del client.
+Reduced load on the NAS and improved client performance.
 
-- Server 3.21.0: `--file-states-current`/`--file-states` cerca i percorsi
-  richiesti nel manifest con un singolo `awk` invece di un ciclo `while read`
-  pura-bash sull'intero file. Su un manifest da 67k righe/8,4 MB quella lettura
-  costava ~10s per chiamata, eseguita una volta per ogni chunk di sync; ora e'
-  al di sotto del secondo e alleggerisce sensibilmente ogni sincronizzazione.
-- Server 3.20.0: il pass orario di pruning non esegue piu' `date` una volta per
-  file. Il timestamp di ogni versione e' gia' nel nome (suffisso UTC) e viene
-  ora convertito in epoch con sola aritmetica intera bash; la scansione di un
-  `.sync-trash` a sei cifre passa da minuti a pochi secondi e il carico di
-  sistema da tempesta di fork a trascurabile. In piu', il pass registra la
-  versione piu' vecchia vista e **salta del tutto la scansione** finche' nessuna
-  versione puo' ancora superare la retention (con un limite di sicurezza
-  settimanale): su un archivio di due mesi con retention 90 giorni significa non
-  scansionare piu' per settimane. La pulizia delle cartelle vuote gira solo
-  quando il pass ha davvero rimosso qualcosa, e `--wait-for-revision` non crea
-  piu' una subshell a ogni secondo in attesa.
-- Client: multiplexing SSH (ControlMaster) per riusare una sola connessione
-  autenticata tra i molti comandi brevi di un ciclo. Meno handshake e, sul NAS,
-  molti meno processi `sshd`/shell. Disattivabile in Impostazioni.
-- Client: quando il change feed conferma che nulla e' cambiato, il pull non
-  acquisisce piu' il lease NAS ne' ripete i controlli di sicurezza: elimina il
-  costo di controllo piu' alto di un client inattivo. La revisione riportata
-  dal feed evita anche una lettura di stato ridondante.
-- Client: i chunk push gia' noti come "conservativi" non tentano piu' la
-  pianificazione staging speculativa (un lease e un batch di stati remoti in
-  meno per chunk).
-- Client: corretta una crescita quadratica nel push. La ricerca del candidato
-  staging e la risoluzione dei percorsi mancanti rileggevano l'intera baseline
-  per ogni percorso; ora la baseline viene letta una volta per pass.
-- Client: lo stato SQLite usa una connessione persistente per thread e memorizza
-  `device_id`, eliminando un ciclo apri/commit/chiudi per file riconciliato e
-  uno per ogni lettura dell'identificativo dispositivo.
+- Server 3.21.0: `--file-states-current`/`--file-states` searches for the
+  requested paths in the manifest with a single `awk` instead of a pure-bash
+  `while read` loop over the whole file. On a 67k-line/8.4 MB manifest that read
+  cost ~10s per call, run once for every sync chunk; it is now under a second
+  and significantly lightens every sync.
+- Server 3.20.0: the hourly pruning pass no longer runs `date` once per file.
+  Each version's timestamp is already in the name (UTC suffix) and is now
+  converted to epoch with pure bash integer arithmetic; scanning a six-digit
+  `.sync-trash` drops from minutes to a few seconds and system load from a fork
+  storm to negligible. In addition, the pass records the oldest version seen
+  and **skips the scan entirely** while no version can yet exceed retention
+  (with a weekly safety limit): on a two-month archive with 90-day retention
+  this means no scanning for weeks. Empty-folder cleanup runs only when the
+  pass actually removed something, and `--wait-for-revision` no longer creates
+  a subshell every second while waiting.
+- Client: SSH multiplexing (ControlMaster) to reuse a single authenticated
+  connection across the many short commands of a cycle. Fewer handshakes and,
+  on the NAS, far fewer `sshd`/shell processes. Can be disabled in Impostazioni.
+- Client: when the change feed confirms nothing has changed, pull no longer
+  acquires the NAS lease nor repeats safety checks: eliminates the highest
+  check cost of an idle client. The revision reported by the feed also avoids a
+  redundant state read.
+- Client: push chunks already known as "conservative" no longer attempt
+  speculative staging planning (one lease and one batch of remote states less
+  per chunk).
+- Client: fixed quadratic growth in push. Staging candidate search and missing
+  path resolution reread the entire baseline for every path; the baseline is
+  now read once per pass.
+- Client: SQLite state uses a persistent connection per thread and caches
+  `device_id`, eliminating an open/commit/close cycle per reconciled file and
+  one for every device ID read.
 
 ## 1.23.6 - 2026-09-19
 
-- Evitato che un cambio asincrono della connessione NAS durante un ciclo di
-  push, pull o scansione lasci il ciclo con una connessione `None` o incoerente:
-  il cambio viene applicato al ciclo successivo.
-- Documentata la procedura sicura per la pulizia delle copie di conflitto,
-  evitando la creazione di conflitti annidati mentre un client è attivo.
+- Prevented an asynchronous NAS connection change during a push, pull or scan
+  cycle from leaving the cycle with a `None` or inconsistent connection: the
+  change is applied to the next cycle.
+- Documented the safe procedure for cleaning up conflict copies, avoiding the
+  creation of nested conflicts while a client is active.
 
 ## 1.23.5 - 2026-09-19
 
-- Risolto il loop dei conflitti in cui la versione NAS vincente veniva
-  conservata correttamente, ma non veniva adottata sul file originale locale:
-  ora il client scarica/adotta la versione NAS, aggiorna baseline e causalità e
-  conserva la versione locale sotto un nome di conflitto.
-- I nomi delle copie di conflitto sono deterministici per contenuto: un retry
-  dello stesso conflitto non crea copie duplicate senza limite.
+- Fixed the conflict loop where the winning NAS version was saved correctly but
+  was not adopted on the original local file: the client now downloads/adopts
+  the NAS version, updates the baseline and causality, and keeps the local
+  version under a conflict name.
+- Conflict copy names are deterministic by content: a retry of the same
+  conflict does not create duplicate copies without limit.
 
 ## 1.23.4 - 2026-09-01
 
-- Il publish staging riconosce i batch gia' arrivati sul NAS con contenuto
-  identico, li considera completati e rimuove il residuo privato senza
-  segnalare una pubblicazione ancora in attesa.
+- Staging publish recognizes batches that already arrived on the NAS with
+  identical content, treats them as completed and removes the private residue
+  without reporting a publish still pending.
 
 ## 1.23.3 - 2026-08-31
 
-- Corretto il payload binario del publish staging quando sono abilitate le
-  versioni causali, evitando il fallimento del ciclo push.
+- Fixed the binary payload of staging publish when causal versions are enabled,
+  preventing the push cycle from failing.
 
 ## 1.23.2 - 2026-08-30
 
-- Aggiunti avvisi urgenti nella tray quando il NAS diventa irraggiungibile o
-  il demone server non risponde, con deduplicazione per transizione di stato.
-- Aggiunta la notifica di ripristino della connessione NAS e ridotto a un
-  minuto il controllo della salute del demone.
+- Added urgent tray warnings when the NAS becomes unreachable or the server
+  daemon does not respond, with deduplication per state transition.
+- Added a notification when the NAS connection is restored and reduced the
+  daemon health check to one minute.
 
 ## 1.23.1 - 2026-08-30
 
-- Corretto il ciclo push del client: una guardia su un risultato non ancora
-  definito causava `push tick failed` a ogni secondo dopo l'avvio.
+- Fixed the client push cycle: a guard on a not-yet-defined result caused
+  `push tick failed` every second after startup.
 
 ## 1.23.0 - 2026-08-30
 
-- Aggiunte versioni causali per percorso nel manifest e nel journal, con
-  fallback ai protocolli precedenti e al confronto temporale per server legacy.
-- Lo scheduler locale applica aging/fairness e pubblica una coda persistente con
-  operazione attiva, attese e identificativi diagnostici.
-- Aggiunte le modalita' bidirezionale, solo locale, solo NAS e archivio senza
-  propagazione delle cancellazioni remote.
-- Rename locali di file e directory non ambigui usano un'operazione atomica
-  journalizzata sul NAS; gli eventi directory non restano nella coda.
-- Migliorata la ripresa dei trasferimenti interrotti con staging deterministico,
-  backpressure dell'output e `--append-verify` limitato alle staging private.
-- Aggiunti test di causalita', modalita', rename, recovery e trasferimenti grandi.
+- Added causal versions per path in the manifest and journal, with fallback to
+  previous protocols and time comparison for legacy servers.
+- The local scheduler applies aging/fairness and publishes a persistent queue
+  with active operation, waits and diagnostic identifiers.
+- Added bidirectional, local-only, NAS-only and archive modes without
+  propagation of remote deletions.
+- Unambiguous local renames of files and directories use a journaled atomic
+  operation on the NAS; directory events no longer stay in the queue.
+- Improved resumption of interrupted transfers with deterministic staging,
+  output backpressure and `--append-verify` limited to private staging.
+- Added tests for causality, modes, rename, recovery and large transfers.
 
 ## 1.22.1 - 2026-08-30
 
-- Reso immediato lo stato della sincronizzazione nel Monitor NAS con un
-  indicatore semplice per attività, coda, attesa e assenza di trasferimenti.
+- Made sync status immediate in the NAS Monitor with a simple indicator for
+  activity, queue, waiting and no transfers.
 
 ## 1.22.0 - 2026-08-30
 
-- Aggiunto il change feed remoto: i client attendono la revisione del manifest
-  senza scansionare continuamente l'albero NAS, mantenendo il polling come
-  fallback per server o connessioni legacy.
-- Le mutazioni remote verificano che il lease globale appartenga al device che
-  invia journal, cancellazione, publish staging o operazione Browse.
-- Aggiunto il Monitor NAS con metriche read-only aggregate, contatori CPU/I/O,
-  grafici rolling e diagnostica di lock, coda, journal e manifest.
-- Le staging vecchie non referenziate da transazioni recuperabili vengono
-  ripulite con un limite per passaggio, senza interferire con upload attivi.
-- Ripristinata la fondazione dei test client, aggiunti contratti di protocollo,
-  fixture isolate, test di recovery e un harness di carico senza dati reali.
+- Added the remote change feed: clients wait for the manifest revision without
+  continuously scanning the NAS tree, keeping polling as a fallback for legacy
+  servers or connections.
+- Remote mutations verify that the global lease belongs to the device sending
+  the journal, deletion, staging publish or Browse operation.
+- Added the NAS Monitor with aggregated read-only metrics, CPU/I/O counters,
+  rolling charts and diagnostics for lock, queue, journal and manifest.
+- Old staging not referenced by recoverable transactions is cleaned up with a
+  per-pass limit, without interfering with active uploads.
+- Restored the client test foundation, added protocol contracts, isolated
+  fixtures, recovery tests and a load harness without real data.
 
 ## 1.21.4 - 2026-08-23
 
-- La preview non puo piu precedere un push locale: una richiesta di sync, una
-  modifica rilevata o una coda durevole sospendono il dry-run finche il batch
-  reale non e stato elaborato.
-- Le scansioni complete salvano i percorsi risolti nella coda durevole; dopo un
-  riavvio la preview e il push non possono piu divergere mostrando upload non
-  effettivamente pianificati.
+- Preview can no longer precede a local push: a sync request, a detected change
+  or a durable queue suspends the dry-run until the real batch has been
+  processed.
+- Full scans save resolved paths in the durable queue; after a restart preview
+  and push can no longer diverge by showing uploads that are not actually
+  planned.
 
 ## 1.21.3 - 2026-08-23
 
-- I batch di soli file nuovi usano fino a 500 percorsi per ciclo staging,
-  riducendo le connessioni SSH e il preflight ripetuto durante le importazioni
-  grandi. Percorsi gia presenti o non previsti mantengono blocchi conservativi
-  da 100 file.
+- New-file-only batches use up to 500 paths per staging cycle, reducing SSH
+  connections and repeated preflight during large imports. Already existing or
+  unexpected paths keep conservative 100-file chunks.
 
 ## 1.21.2 - 2026-08-23
 
-- All'avvio o dopo la ricreazione del watcher, una cartella locale non vuota
-  richiede una riconciliazione push durevole. Le differenze gia presenti prima
-  dell'avvio non possono piu comparire nella preview senza entrare nella coda
-  reale di upload.
+- At startup or after the watcher is recreated, a non-empty local folder
+  requires a durable push reconciliation. Differences already present before
+  startup can no longer appear in the preview without entering the real upload
+  queue.
 
 ## 1.21.1 - 2026-08-23
 
-- Corretto il publish staging su NAS con `stat` a precisione di secondo: i
-  timestamp locali sub-secondo vengono confrontati e memorizzati nella
-  precisione disponibile, senza lasciare batch privati non pubblicati.
+- Fixed staging publish on NAS with second-precision `stat`: sub-second local
+  timestamps are compared and stored at the available precision, without
+  leaving unpublished private batches.
 
 ## 1.21.0 - 2026-08-23
 
-- I batch composti esclusivamente da nuovi file vengono caricati nella staging
-  privata del NAS senza detenere il lock globale. Il publish finale verifica
-  che le destinazioni siano ancora assenti, sposta i file e registra un unico
-  journal atomico sotto un lease breve.
-- Il publish ha marker durevoli e recovery dopo crash durante marker, move o
-  journal; non sovrascrive mai un percorso apparso nel frattempo e conserva la
-  staging per retry quando non puo completare in sicurezza.
-- La staging e esclusa da sincronizzazione, Browse e retention; quella vuota
-  dopo un publish riuscito viene rimossa senza bloccare il trasferimento.
+- Batches consisting exclusively of new files are uploaded to private staging
+  on the NAS without holding the global lock. Final publish verifies that
+  destinations are still absent, moves the files and records a single atomic
+  journal under a short lease.
+- Publish has durable markers and crash recovery during marker, move or
+  journal; it never overwrites a path that appeared in the meantime and keeps
+  staging for retry when it cannot complete safely.
+- Staging is excluded from sync, Browse and retention; an empty one after a
+  successful publish is removed without blocking the transfer.
 
 ## 1.20.0 - 2026-08-23
 
-- I controlli remoti riusano il digest gia presente nel manifest quando
-  dimensione e mtime sul NAS coincidono; una modifica esterna continua invece
-  a richiedere SHA-256 completo. I batch di molti file piccoli evitano quindi
-  migliaia di hash ridondanti.
-- I trasferimenti mirati non eseguono un secondo checksum rsync dopo il piano
-  di riconciliazione: forzano soltanto i percorsi gia verificati, senza perdere
-  la protezione contro conflitti.
-- Un push cede il turno locale fra chunk gia completati, consentendo a pull,
-  mirror e anteprime dello stesso PC di avanzare senza attendere tutto il batch.
-- La scheda Trasferimenti mostra la fase reale del lavoro. Il lease NAS espone
-  anche proprietario, fase e contatori in `--status`/`--print-config`, per
-  distinguere attesa, verifica, trasferimento e commit.
-- Rafforzati i test di recovery delle rinomine NAS: un crash dopo il journal non
-  ripristina o perde il file gia spostato.
+- Remote checks reuse the digest already in the manifest when size and mtime on
+  the NAS match; an external modification still requires a full SHA-256. Batches
+  of many small files thus avoid thousands of redundant hashes.
+- Targeted transfers do not run a second rsync checksum after the reconciliation
+  plan: they only force already verified paths, without losing protection
+  against conflicts.
+- A push yields the local turn between already completed chunks, allowing
+  pulls, mirrors and previews on the same PC to advance without waiting for the
+  whole batch.
+- The Transfers tab shows the real phase of the work. The NAS lease also exposes
+  owner, phase and counters in `--status`/`--print-config`, to distinguish
+  waiting, verification, transfer and commit.
+- Strengthened recovery tests for NAS renames: a crash after the journal does
+  not restore or lose the already moved file.
 
 ## 1.19.5 - 2026-08-23
 
-- Dopo un aggiornamento avviato dal servizio, il client termina con un codice
-  che fa ripartire systemd con un processo nuovo. Evita il riavvio incompleto
-  del client gia in esecuzione, osservato sul client 122.
+- After an update started by the service, the client exits with a code that
+  makes systemd restart with a new process. Avoids incomplete restart of the
+  already running client, observed on client 122.
 
 ## 1.19.4 - 2026-08-23
 
-- La pulizia dello storico locale ora viene eseguita in background: la finestra
-  resta utilizzabile e mostra avanzamento durante scansione, cancellazioni e
-  rimozione delle directory vuote.
+- Local history cleanup now runs in the background: the window stays usable and
+  shows progress during scanning, deletions and removal of empty directories.
 
 ## 1.19.3 - 2026-08-23
 
-- Un percorso assente adottato dopo una cancellazione Browse non viene piu
-  interpretato come un upload da registrare, evitando retry ed errori di
-  journalizzazione dopo una rimozione remota.
+- An absent path adopted after a Browse deletion is no longer interpreted as an
+  upload to record, avoiding retries and journaling errors after a remote
+  removal.
 
 ## 1.19.2 - 2026-08-23
 
-- Il pruning NAS non mantiene piu il lock dei trasferimenti durante la scansione
-  dello storico: Browse e sincronizzazioni restano disponibili anche con uno
-  storico molto grande.
-- Le richieste in coda per il lock NAS scadono correttamente invece di restare
-  bloccate senza limite; il relativo ticket viene rimosso alla chiusura SSH.
-- Una cancellazione locale puo eliminare dal NAS contenuti identici al baseline
-  anche se il timestamp NAS differisce; le divergenze di contenuto restano
-  protette. Le cancellazioni rifiutate dal NAS non vengono piu ritentate in
-  ciclo continuo.
+- NAS pruning no longer holds the transfer lock while scanning history: Browse
+  and syncs remain available even with a very large history.
+- Queued requests for the NAS lock time out correctly instead of remaining
+  blocked indefinitely; the related ticket is removed on SSH close.
+- A local deletion can remove from the NAS content identical to the baseline
+  even if the NAS timestamp differs; content divergences remain protected.
+  Deletions rejected by the NAS are no longer retried in a continuous loop.
 
 ## 1.19.1 - 2026-08-23
 
-- I mirror rifiutano destinazioni pericolose e symlink che puntano fuori dalla
-  cartella NASBox, evitando cancellazioni accidentali durante `rsync --delete`.
-- Le copie create per risolvere conflitti e gli upload completati prima di un
-  crash vengono ora registrati nel journal remoto e distribuiti agli altri PC.
-- Le operazioni Browse di eliminazione e rinomina sul server sono recuperabili
-  dopo un crash e verificano la scrittura dell'elenco per il journal.
-- Il launcher del menu sostituisce correttamente il servizio NASBox nascosto
-  nel tray con l'interfaccia visibile.
+- Mirrors reject dangerous destinations and symlinks pointing outside the
+  NASBox folder, avoiding accidental deletions during `rsync --delete`.
+- Copies created to resolve conflicts and uploads completed before a crash are
+  now recorded in the remote journal and distributed to the other PCs.
+- Browse delete and rename operations on the server are recoverable after a
+  crash and verify list writing for the journal.
+- The menu launcher correctly replaces the NASBox service hidden in the tray
+  with the visible interface.
 
 ## 1.19.0 - 2026-08-22
 
-- Le cancellazioni controllate sul server usano transazioni atomiche con
-  recovery dopo un crash tra lo spostamento nel cestino e il journal.
-- Push, pull e anteprima condividono ora una coda globale sul NAS con ticket a
-  priorita', evitando retry indipendenti e ravvicinati tra client diversi.
+- Checked deletions on the server use atomic transactions with recovery after a
+  crash between the move to trash and the journal.
+- Push, pull and preview now share a global queue on the NAS with priority
+  tickets, avoiding independent and closely spaced retries between different
+  clients.
 
-- La sincronizzazione non si blocca piu quando una cartella cancellata lascia
-  una directory vuota sul NAS: quei percorsi vengono ignorati invece di
-  interrompere l'intero ciclo con un errore "non e un file regolare".
+- Sync no longer stalls when a deleted folder leaves an empty directory on the
+  NAS: those paths are ignored instead of interrupting the whole cycle with a
+  "not a regular file" error.
 
-- Sostituita la licenza proprietaria con la European Union Public Licence
-  versione 1.2 (EUPL-1.2).
+- Replaced the proprietary license with the European Union Public Licence
+  version 1.2 (EUPL-1.2).
 
 ## 1.18.1 - 2026-08-22
 
-- Aggiunto un lock di istanza locale basato sul kernel: un secondo avvio del
-  client, manuale o systemd, termina prima di creare worker o connessioni NAS.
+- Added a kernel-based local instance lock: a second client launch, manual or
+  via systemd, exits before creating workers or NAS connections.
 
 ## 1.18.0 - 2026-08-22
 
-- I file candidati al push devono restare stabili per un intervallo locale
-  condiviso dal batch; quelli ancora in scrittura restano pending senza usare
-  il lock NAS.
-- Push, pull, mirror e preview passano da uno scheduler locale a priorita', con
-  il lavoro reale favorito rispetto alle anteprime.
-- I conflitti hanno gruppi persistenti SQLite e una risoluzione che rimette il
-  percorso originale nella coda pending prima della propagazione.
-- Il lock remoto pubblica device, host e istante di acquisizione nella stessa
-  sessione SSH, senza una seconda interrogazione dopo la contesa.
-- Aggiunti failpoint opt-in e test subprocess per verificare crash dopo lo
-  spostamento nel cestino.
+- Files eligible for push must remain stable for a local interval shared by the
+  batch; those still being written stay pending without using the NAS lock.
+- Push, pull, mirror and preview go through a priority local scheduler, with
+  real work favored over previews.
+- Conflicts have persistent SQLite groups and a resolution that puts the
+  original path back in the pending queue before propagation.
+- The remote lock publishes device, host and acquisition time in the same SSH
+  session, without a second query after contention.
+- Added opt-in failpoints and subprocess tests to verify crashes after the
+  move to trash.
 
 ## 1.17.0 - 2026-08-22
 
-- Push, pull e anteprima coda condividono un cooldown con backoff dopo la
-  contesa del lock NAS, evitando retry indipendenti e ravvicinati.
-- Lo Stato mostra il numero, l'eta' e l'ultimo motivo di rinvio della coda
-  persistente.
-- I watcher dei mirror rispettano gli stessi esclusi del trasferimento, incluso
-  `.git/` quando configurato.
+- Push, pull and preview queue share a backoff cooldown after NAS lock
+  contention, avoiding independent and closely spaced retries.
+- Status shows the number, age and last deferral reason of the persistent
+  queue.
+- Mirror watchers respect the same transfer exclusions, including `.git/` when
+  configured.
 
 ## 1.16.1 - 2026-08-22
 
-- Gli eventi del watcher relativi solo a directory o percorsi non trasferibili
-  vengono rimossi dalla coda pending senza tentare di acquisire il lock NAS,
-  evitando cicli di retry ravvicinati durante operazioni Git o simili.
+- Watcher events concerning only directories or non-transferable paths are
+  removed from the pending queue without trying to acquire the NAS lock,
+  avoiding closely spaced retry cycles during Git or similar operations.
 
 ## 1.15.2 - 2026-08-22
 
-- Un pull distruttivo non cancella piu modifiche locali nuove o non ancora
-  inviate quando il watcher non ha ancora registrato l'evento: il client
-  verifica il baseline locale e rimanda il pull al push.
-- Ripristinata e redistribuita la cartella `basicF-ITA` dopo la cancellazione
-  erronea causata dalla gara tra push bloccato sul lock NAS e pull remoto.
+- A destructive pull no longer deletes new or unsent local changes when the
+  watcher has not yet recorded the event: the client verifies the local
+  baseline and defers the pull to the push.
+- Restored and redistributed the `basicF-ITA` folder after the erroneous
+  deletion caused by the race between a push blocked on the NAS lock and a
+  remote pull.
 
 ## 1.16.0 - 2026-08-22
 
-- Le modifiche locali vengono registrate in una coda persistente SQLite e
-  restano da inviare anche dopo contesa del lock, errore di rete o riavvio.
-- Aggiunto il tab **Conflitti**, che raggruppa le versioni alternative,
-  evidenzia i casi da esaminare e permette di scegliere quale mantenere.
-  Le versioni scartate finiscono nello storico locale recuperabile.
-- Aggiunto `TODO.md` con le funzionalita' di sicurezza ed efficienza da
-  rivalutare in seguito, senza introdurle implicitamente nella release.
+- Local changes are recorded in a persistent SQLite queue and remain to be sent
+  even after lock contention, network error or restart.
+- Added the **Conflitti** tab, which groups alternative versions, highlights
+  cases to review and lets you choose which one to keep. Discarded versions end
+  up in the recoverable local history.
+- Added `TODO.md` with safety and efficiency features to reconsider later,
+  without implicitly introducing them in the release.
 
 ## 1.15.1 - 2026-08-21
 
-- Il pull verifica i percorsi manifestati prima di usare `--files-from` e
-  ripara in modo condizionato le voci stale dopo una cancellazione esterna,
-  evitando retry infiniti con rsync codice 23.
-- Il tab Log mostra un riepilogo leggibile degli errori rsync e conserva il
-  dettaglio completo nel tooltip della riga.
+- Pull verifies manifested paths before using `--files-from` and conditionally
+  repairs stale entries after an external deletion, avoiding infinite retries
+  with rsync code 23.
+- The Log tab shows a readable summary of rsync errors and keeps the full
+  detail in the row's tooltip.
 
 ## 1.15.0 - 2026-08-21
 
-- La scheda Stato mostra se il rilevamento modifiche usa `inotify` o la
-  scansione periodica, evidenziando il possibile impatto sulle prestazioni.
-- I trasferimenti rimandati per contesa del lock NAS sono distinti dagli errori
-  inattesi del lock; gli errori vengono inoltre presentati come connessione SSH
-  o trasferimento rsync quando il dettaglio lo consente.
+- The Status tab shows whether change detection uses `inotify` or periodic
+  scanning, highlighting the possible performance impact.
+- Transfers deferred because of NAS lock contention are distinguished from
+  unexpected lock errors; errors are also presented as SSH connection or rsync
+  transfer when the detail allows it.
 
 ## 1.14.1 - 2026-08-21
 
-- Il servizio systemd mantiene il client non interattivo anche quando eredita
-  una sessione grafica: la finestra principale resta nascosta e gli errori di
-  avvio vengono registrati senza aprire dialoghi modali.
+- The systemd service keeps the client non-interactive even when it inherits a
+  graphical session: the main window stays hidden and startup errors are
+  logged without opening modal dialogs.
 
 ## 1.14.0 - 2026-08-21
 
-- Il servizio systemd del client non mostra dialoghi interattivi durante
-  l'avvio e usa automaticamente il backend Qt offscreen quando parte prima
-  della sessione grafica.
-- Gli aggiornamenti automatici del servizio vengono installati senza conferma
-  interattiva e il lock NAS viene mostrato con durata e proprietario quando
-  disponibili.
-- Il pruning server e' limitato a un numero massimo di versioni per passata,
-  evitando che uno storico molto grande monopolizzi il lock per troppo tempo.
-- Aggiornato il protocollo server richiesto alla versione 3.11.0.
+- The client's systemd service shows no interactive dialogs during startup and
+  automatically uses the offscreen Qt backend when it starts before the
+  graphical session.
+- Service automatic updates are installed without interactive confirmation and
+  the NAS lock is shown with duration and owner when available.
+- Server pruning is limited to a maximum number of versions per pass,
+  preventing a very large history from monopolizing the lock for too long.
+- Updated the required server protocol to version 3.11.0.
 
 ## 1.13.0 - 2026-08-21
 
-- Il demone server non termina piu trasferimenti validi solo perche il lock
-  globale e' vecchio: `flock` viene rilasciato dalla chiusura della sessione SSH.
-- Il pruning dello storico rispetta il lock globale e viene rimandato durante
-  un trasferimento attivo.
-- Cancellazioni, eliminazioni da Sfoglia NAS e rinomine aggiornano il journal
-  solo dopo il successo del movimento filesystem, con rollback se il journal non
-  puo' essere scritto.
-- Sfoglia NAS e mirror esterni condividono il coordinamento con push e pull;
-  i mirror usano trasferimenti interrompibili e aggiornamenti ritardati.
-- Le importazioni push rilasciano il lock remoto tra i blocchi e i retry dopo
-  contesa usano backoff con jitter.
-- Aggiornato il protocollo server richiesto alla versione 3.10.0.
+- The server daemon no longer terminates valid transfers just because the
+  global lock is old: `flock` is released when the SSH session closes.
+- History pruning respects the global lock and is deferred during an active
+  transfer.
+- Cancellations, deletions from Sfoglia NAS and renames update the journal only
+  after the filesystem move succeeds, with rollback if the journal cannot be
+  written.
+- Sfoglia NAS and external mirrors share coordination with push and pull;
+  mirrors use interruptible transfers and delayed updates.
+- Push imports release the remote lock between chunks and retries after
+  contention use backoff with jitter.
+- Updated the required server protocol to version 3.10.0.
 
 ## 1.12.1 - 2026-08-19
 
-- Corretto l'errore `name 'updater' is not defined` al click sulla versione
-  nell'intestazione: mancava l'import di `updater` in `main_window.py`.
+- Fixed the `name 'updater' is not defined` error when clicking the version in
+  the header: the `updater` import was missing in `main_window.py`.
 
 ## 1.12.0 - 2026-08-19
 
-- Aggiunta la tab **Cartelle esterne**: cartelle che vivono FUORI dalla
-  cartella NASBox (es. la cartella di lavoro) vengono replicate
-  automaticamente dentro NASBox, e da lì finiscono sul NAS e sugli altri PC
-  tramite il normale ciclo di sincronizzazione.
-- Il mirror è a senso unico: la cartella sorgente resta autorevole e le
-  modifiche alla copia fatte altrove vengono sovrascritte alla passata
-  successiva. Le copie si aggiornano quasi subito (rilevamento inotify) con
-  un re-sync periodico di sicurezza ogni 5 minuti.
+- Added the **Cartelle esterne** tab: folders that live OUTSIDE the NASBox
+  folder (e.g. the working folder) are automatically replicated inside NASBox,
+  and from there they end up on the NAS and on the other PCs through the normal
+  sync cycle.
+- The mirror is one-way: the source folder remains authoritative and changes
+  made to the copy elsewhere are overwritten on the next pass. Copies update
+  almost immediately (inotify detection) with a safety re-sync every 5 minutes.
 
 ## 1.11.2 - 2026-08-16
 
-- Reso esplicito il codice di uscita usato da `flock` quando il lock NAS resta
-  occupato fino al timeout, evitando che la normale contesa venga interpretata
-  come errore tecnico.
+- Made explicit the exit code used by `flock` when the NAS lock stays busy
+  until timeout, preventing normal contention from being interpreted as a
+  technical error.
 
 ## 1.11.1 - 2026-08-16
 
-- La normale attesa del lock NAS occupato da un altro PC non viene piu
-  presentata come errore: NASBox spiega che la sincronizzazione e stata
-  rimandata, che nessun dato e stato perso e che riprovera automaticamente.
-- Gli errori reali di SSH o del supporto lock restano distinti e visibili come
-  problemi da correggere.
+- Normal waiting for the NAS lock held by another PC is no longer presented as
+  an error: NASBox explains that the sync was deferred, that no data was lost
+  and that it will retry automatically.
+- Real SSH or lock-support errors remain distinct and visible as problems to
+  fix.
 
 ## 1.11.0 - 2026-08-16
 
-- Aggiunto il wizard grafico completo sul PC per cartella locale, collegamento
-  SSH e rilevamento del server su NAS amministrati anche solo da shell.
-- La home distingue connessione, coda e trasferimenti, mostra l'ultima
-  sincronizzazione e raccoglie i problemi con azioni correttive.
-- Unificato il salvataggio delle impostazioni e reso il layout utilizzabile su
-  finestre e schermi piu piccoli.
-- La pulizia dei conflitti permette di rivedere e selezionare i file e li sposta
-  nello storico locale recuperabile invece di eliminarli direttamente.
-- Semplificato lo Storico, aggiunti aggiornamento esplicito e distinzione piu
-  chiara tra versioni locali e NAS.
-- Resi leggibili e completi i filtri del Log; aggiunti ricerca, breadcrumb e
-  menu contestuale a Sfoglia NAS.
-- Corretto il significato della retention remota `0`: le versioni non vengono
-  eliminate automaticamente.
-- Aggiunti workflow GitHub per AppImage, pacchetto Debian e bundle di
-  aggiornamento client riproducibile.
+- Added the full graphical wizard on the PC for local folder, SSH connection
+  and server detection on NAS managed via shell only.
+- The home separates connection, queue and transfers, shows the last sync and
+  collects problems with corrective actions.
+- Unified settings saving and made the layout usable on smaller windows and
+  screens.
+- Conflict cleanup lets you review and select files and moves them to the
+  recoverable local history instead of deleting them directly.
+- Simplified History, added explicit refresh and a clearer distinction between
+  local and NAS versions.
+- Made the Log filters readable and complete; added search, breadcrumbs and
+  context menu to Sfoglia NAS.
+- Corrected the meaning of remote retention `0`: versions are not deleted
+  automatically.
+- Added GitHub workflows for AppImage, Debian package and reproducible client
+  update bundle.
 
 ## 1.10.35 - 2026-08-09
 
-- Ignorate dalla coda le cancellazioni locali di percorsi già inesistenti.
+- Ignored in the queue local deletions of paths that no longer exist.
 
 ## 1.10.34 - 2026-08-09
 
-- La coda trasferimenti usa manifest e journal NAS invece di due scansioni
-  `rsync --dry-run` complete a ogni intervallo.
-- I pull senza nuove transazioni journalizzate non rilanciano `rsync`; resta una
-  riconciliazione completa periodica per rilevare modifiche NAS legacy o manuali.
+- The transfer queue uses the NAS manifest and journal instead of two full
+  `rsync --dry-run` scans at every interval.
+- Pulls without new journal transactions no longer rerun `rsync`; a periodic
+  full reconciliation remains to detect legacy or manual NAS changes.
 
 ## 1.10.33 - 2026-08-09
 
-- Evitate le scansioni complete dell'albero locale durante le anteprime quando
-  il watcher ha già rilevato i percorsi modificati.
-- Limitato il parallelismo degli hash nelle riconciliazioni complete per evitare
-  picchi di CPU e mantenere reattivo il desktop.
+- Avoided full scans of the local tree during previews when the watcher has
+  already detected the changed paths.
+- Limited hash parallelism in full reconciliations to avoid CPU spikes and
+  keep the desktop responsive.
 
 ## 1.10.32 - 2026-08-09
 
-- Corretto l'errore `Path is not defined` durante l'installazione manuale degli
-  aggiornamenti client.
+- Fixed the `Path is not defined` error during manual installation of client
+  updates.
 
 ## 1.10.31 - 2026-08-09
 
-- Rese ridimensionabili manualmente tutte le colonne della tabella Log.
-- Impostate larghezze iniziali piu leggibili per ora, azione, percorso e
-  dettaglio.
+- Made all columns of the Log table manually resizable.
+- Set more readable initial widths for time, action, path and detail.
 
 ## 1.10.30 - 2026-08-08
 
-- Rimossi dalla coda i file appena completati, mantenendo la numerazione
-  progressiva originale per i file ancora in attesa.
+- Removed just-completed files from the queue, keeping the original sequential
+  numbering for files still waiting.
 
 ## 1.10.29 - 2026-08-08
 
-- Ripristinata la numerazione progressiva della coda: ogni file conserva la
-  propria posizione, anche quando gli elementi completati vengono spostati in fondo.
+- Restored sequential numbering of the queue: each file keeps its position,
+  even when completed items are moved to the bottom.
 
 ## 1.10.28 - 2026-08-08
 
-- Corretta la coda Trasferimenti: la numerazione segue l’ordine visualizzato e
-  il progresso non raggiunge il 100% finché l’ultimo file è ancora in corso.
+- Fixed the Transfers queue: numbering follows the displayed order and
+  progress does not reach 100% while the last file is still in progress.
 
 ## 1.10.27 - 2026-08-08
 
-- La coda Trasferimenti ordina gli elementi in corso e ancora da trasferire in
-  alto, lasciando quelli completati in fondo per rendere visibile l’avanzamento.
-- Nella tab Log `Percorso` usa lo spazio principale e `Dettaglio` resta compatto.
+- The Transfers queue sorts in-progress and pending items at the top, leaving
+  completed ones at the bottom to make progress visible.
+- In the Log tab `Percorso` uses the main space and `Dettaglio` stays compact.
 
 ## 1.10.26 - 2026-08-08
 
-- Allargata la finestra principale e resa la tabella Log più leggibile: percorso
-  e dettaglio ora si dividono lo spazio disponibile.
+- Widened the main window and made the Log table more readable: path and
+  detail now share the available space.
 
 ## 1.10.25 - 2026-08-08
 
-- Il controllo aggiornamenti resta sulla stessa riga della versione e viene
-  eseguito automaticamente al massimo una volta ogni ora.
-- La cartella `sync-daemon` viene esclusa interamente dalla sincronizzazione,
-  evitando conflitti tra i file del pacchetto e le copie sul NAS.
+- The update check stays on the same line as the version and runs
+  automatically at most once an hour.
+- The `sync-daemon` folder is excluded entirely from syncing, avoiding
+  conflicts between package files and copies on the NAS.
 
 ## 1.9.0 - 2026-08-08
 
-- Nuovo tab "Sfoglia NAS": naviga la cartella remota così com'è sul NAS,
-  scarica singoli file, rinomina o elimina file/cartelle. Rinomina ed
-  eliminazione passano sempre dallo stesso cestino/retention del NAS usato
-  dalla sincronizzazione (mai una cancellazione diretta) -- richiede il
-  pacchetto server >= 3.8.0 (nuovi comandi `--browse-list`, `--browse-delete`,
-  `--browse-rename`).
-- rsync ora rileva automaticamente se il NAS usa una versione molto vecchia
-  (< 3.2.4) e in quel caso aggiunge `--old-args`, evitando un bug noto di
-  corruzione del percorso remoto quando client e NAS hanno versioni rsync
-  molto distanti.
-- L'installer del client (`install.sh`) ora offre di copiare la chiave SSH
-  pubblica sul NAS/bastione in automatico (chiede la password una tantum,
-  mai salvata) invece di richiedere `ssh-copy-id` manuale in un altro
-  terminale.
-- Corretto un loop di retry senza backoff in PullWorker su errori che
-  falliscono rapidamente (poteva ripetere un tentativo ogni ~1s invece di
-  rispettare l'intervallo configurato).
-- Il watcher locale ora rileva anche le scritture in corso (`modify`), non
-  solo apertura/chiusura file: evita di avviare un caricamento a metà di una
-  scrittura lenta su un file di grandi dimensioni.
-- La verifica del volume locale ora blocca anche le sincronizzazioni non
-  distruttive se il marker locale manca ma il repository era già associato,
-  invece di ignorare silenziosamente il controllo.
-- Il calcolo dei checksum per una sincronizzazione completa (es. dopo aver
-  copiato una cartella molto grande) ora usa più thread in parallelo invece
-  di leggere un file alla volta.
-- Riallineato `server/sync-daemon-server.sh` nel repository alla versione
-  realmente in uso sul NAS (era rimasto circa due versioni indietro).
+- New "Sfoglia NAS" tab: browses the remote folder as it is on the NAS,
+  downloads individual files, renames or deletes files/folders. Renames and
+  deletions always go through the same NAS trash/retention used by syncing
+  (never a direct deletion) -- requires server package >= 3.8.0 (new commands
+  `--browse-list`, `--browse-delete`, `--browse-rename`).
+- rsync now automatically detects if the NAS uses a very old version
+  (< 3.2.4) and in that case adds `--old-args`, avoiding a known bug of remote
+  path corruption when client and NAS have very different rsync versions.
+- The client installer (`install.sh`) now offers to copy the public SSH key to
+  the NAS/bastion automatically (asks for the password once, never saved)
+  instead of requiring manual `ssh-copy-id` in another terminal.
+- Fixed a retry loop without backoff in PullWorker on fast-failing errors (it
+  could retry every ~1s instead of respecting the configured interval).
+- The local watcher now also detects in-progress writes (`modify`), not only
+  file open/close: avoids starting an upload halfway through a slow write on a
+  large file.
+- The local volume check now also blocks non-destructive syncs if the local
+  marker is missing but the repository was already associated, instead of
+  silently skipping the check.
+- Checksum calculation for a full sync (e.g. after copying a very large
+  folder) now uses multiple threads in parallel instead of reading one file at
+  a time.
+- Realigned `server/sync-daemon-server.sh` in the repository with the version
+  actually in use on the NAS (it was about two versions behind).
 
 ## 1.6.0 - 2026-08-07
 
-- Aggiunto il marker UUID del repository sul NAS (`.nasbox-root`), creato dal
-  wizard server e verificato dal client.
-- Il client registra il filesystem della cartella locale fuori dall'albero
-  sincronizzato e blocca le operazioni distruttive se il volume cambia o il
-  repository NAS non è verificato.
-- Aggiunto il preflight delle cancellazioni e un limite ai batch anomali.
-- Aggiunta verifica esplicita delle chiavi host SSH con `known_hosts` dedicato.
-- Le cancellazioni locali mantengono un tombstone nello stato di sincronizzazione
-  per distinguere assenza, eliminazione e file mai sincronizzati.
-- Aggiunta protezione per il conflitto modifica locale/cancellazione remota.
+- Added the repository UUID marker on the NAS (`.nasbox-root`), created by the
+  server wizard and verified by the client.
+- The client records the filesystem of the local folder outside the synced
+  tree and blocks destructive operations if the volume changes or the NAS
+  repository is not verified.
+- Added deletion preflight and a limit on anomalous batches.
+- Added explicit SSH host key verification with a dedicated `known_hosts`.
+- Local deletions keep a tombstone in the sync state to distinguish absence,
+  deletion and files never synced.
+- Added protection for the local-modification/remote-deletion conflict.
 
 ## 1.5.6 - 2026-08-07
 
-- Corretto il dialogo di chiusura nascosto quando NASBox esce dal tray.
-- L'uscita interrompe anche la sessione SSH in attesa del lock NAS.
+- Fixed the quit dialog being hidden when NASBox exits from the tray.
+- Quit also interrupts the SSH session waiting for the NAS lock.
 
 ## 1.5.5 - 2026-08-07
 
-- Aggiunta barra di avanzamento percentuale della coda nel riquadro Velocità.
+- Added a percentage progress bar for the queue in the Speed panel.
 
 ## 1.5.4 - 2026-08-07
 
-- Limitato il rendering della coda a 500 righe per mantenere l'interfaccia reattiva durante sincronizzazioni molto grandi.
+- Limited queue rendering to 500 rows to keep the interface responsive during
+  very large syncs.
 
 ## 1.5.3 - 2026-08-07
 
-- Trasferimenti mostra un riepilogo dell'ultimo ciclo completato anche quando la coda termina prima dell'anteprima.
+- Transfers shows a summary of the last completed cycle even when the queue
+  finishes before the preview.
 
 ## 1.5.2 - 2026-08-07
 
-- Corretto il blocco della sincronizzazione manuale dovuto al controllo conflitti sull'intero albero locale.
-- La coda mostra quando attende il lock NAS occupato da un'altra sincronizzazione.
-- Aggiunto stato e avanzamento in tempo reale per i trasferimenti.
+- Fixed manual sync being blocked by conflict checking across the entire local
+  tree.
+- The queue shows when it is waiting for the NAS lock held by another sync.
+- Added real-time status and progress for transfers.
 
 ## 1.5.1 - 2026-08-07
 
-- La sincronizzazione manuale forza anche il controllo delle modifiche locali.
-- Aggiunto feedback visibile durante la richiesta di sincronizzazione e la chiusura dell'app.
-- Aggiunta selezione multipla per ripristino ed eliminazione nel cestino locale.
-- Aggiunta preparazione del progetto per la pubblicazione su GitHub con licenza source-available non commerciale.
+- Manual sync also forces a check of local changes.
+- Added visible feedback when requesting a sync and when closing the app.
+- Added multi-select for restore and deletion in the local trash.
+- Added project preparation for publication on GitHub with a non-commercial
+  source-available license.
 
 ## 1.5.0
 
-- Versione iniziale del client grafico NASBox e del pacchetto server 3.4.0.
+- Initial release of the NASBox graphical client and server package 3.4.0.
