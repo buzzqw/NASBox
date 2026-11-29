@@ -11,7 +11,7 @@ import (
 
 var internalDirs = map[string]bool{
 	".sync-trash": true, ".sync-partial": true, ".nasbox-staging": true,
-	".nasbox-root": true, "@eaDir": true,
+	".~tmp~": true, ".nasbox-root": true, "@eaDir": true,
 }
 
 // ValidateRelative rejects absolute paths, traversal and NASBox internals.

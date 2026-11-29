@@ -232,7 +232,7 @@ func cmdHistoryChunks(ctx *Context, args []string) error {
 		return exitCode(1)
 	}
 	for _, component := range strings.Split(args[0], "/") {
-		if component == ".." || component == ".nasbox-staging" || component == ".sync-partial" || component == "@eaDir" {
+		if component == ".." || component == ".nasbox-staging" || component == ".sync-partial" || component == ".~tmp~" || component == "@eaDir" {
 			return exitCode(1)
 		}
 	}

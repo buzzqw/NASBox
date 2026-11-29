@@ -220,7 +220,7 @@ func (ctx *Context) webHandler() http.Handler {
 			return
 		}
 		for _, component := range strings.Split(relative, "/") {
-			if component == ".nasbox-staging" || component == ".sync-partial" || component == "@eaDir" {
+			if component == ".nasbox-staging" || component == ".sync-partial" || component == ".~tmp~" || component == "@eaDir" {
 				http.Error(w, "percorso non valido", http.StatusBadRequest)
 				return
 			}

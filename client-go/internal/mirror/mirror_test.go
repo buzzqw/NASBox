@@ -188,7 +188,7 @@ func TestRsyncCommandIsLocalAndProtectsInternals(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"--exclude", "*.tmp", ".sync-trash", ".sync-partial", ".nasbox-staging",
+		"--exclude", "*.tmp", ".sync-trash", ".sync-partial", ".nasbox-staging", ".~tmp~",
 		ConflictGlob, ArchivedGlob, source + "/", root + "/Docs/",
 	} {
 		if !hasArg(args, want) {
@@ -407,5 +407,109 @@ func TestCountChangesIgnoresDirectoryTimestampNoise(t *testing.T) {
 	args := insertItemize([]string{"-a", "--delete-after", "/src/", "/dst/"})
 	if len(args) != 5 || args[2] != "--itemize-changes" || args[3] != "/src/" {
 		t.Fatalf("itemize must sit before source and destination: %v", args)
+	}
+}
+
+// A mirror pass must tell the engine which destinations it touched, so the
+// engine can rescan exactly those folders instead of being woken by every
+// copied file (the watcher is fenced while rsync runs).
+func TestSyncAllChangedReportsTouchedDestinations(t *testing.T) {
+	cfg, _, source := mirrorSetup(t)
+	writeFiles(t, source, 21)
+	if err := cfg.Set("mirrors", []any{
+		map[string]any{"source": source, "dest": "Docs", "enabled": true},
+		map[string]any{"source": source, "dest": "Altro", "enabled": true},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	// Only the Docs destination receives a change; Altro is already in sync.
+	fakeRsync(t, "#!/bin/sh\ncase \"$*\" in *'/Docs/'*) echo '>f+++++++++ new.txt';; esac\nexit 0\n")
+
+	synced, changed, err := SyncAllChanged(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if synced != 2 {
+		t.Fatalf("synced = %d, want 2", synced)
+	}
+	if len(changed) != 1 || changed[0] != "Docs" {
+		t.Fatalf("changed destinations = %q, want [Docs]", changed)
+	}
+}
+
+// A pass that fails halfway still left files in the destination: the caller
+// must rescan it, or the copies already made stay invisible until the next
+// full pull.
+func TestSyncAllChangedReportsDestinationAfterFailure(t *testing.T) {
+	cfg, _, source := mirrorSetup(t)
+	writeFiles(t, source, 21)
+	if err := cfg.Set("mirrors", []any{
+		map[string]any{"source": source, "dest": "Docs", "enabled": true},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	fakeRsync(t, "#!/bin/sh\necho 'rsync guasto' >&2\nexit 1\n")
+
+	synced, changed, err := SyncAllChanged(context.Background(), cfg)
+	if err == nil {
+		t.Fatal("failure was not reported")
+	}
+	if synced != 0 || len(changed) != 1 || changed[0] != "Docs" {
+		t.Fatalf("synced=%d changed=%q, want 0 and [Docs]", synced, changed)
+	}
+}
+
+// The watcher must ignore only the mirror destination written right now:
+// another folder, or the same folder after the pass, is normal traffic.
+func TestEventWhileMirroringOnlyCoversActiveDestination(t *testing.T) {
+	beginActive("Docs")
+	beginActive("Musica/Sub")
+	defer endActive("Musica/Sub")
+	for _, path := range []string{"Docs", "Docs/file.txt", "Musica/Sub/album/track.flac"} {
+		if !EventWhileMirroring(path) {
+			t.Fatalf("%q should be fenced while rsync writes it", path)
+		}
+	}
+	for _, path := range []string{"Docs2/file.txt", "Musica/altro.txt", "Altro/file.txt"} {
+		if EventWhileMirroring(path) {
+			t.Fatalf("%q is outside the active mirror destination", path)
+		}
+	}
+	endActive("Docs")
+	if EventWhileMirroring("Docs/file.txt") {
+		t.Fatal("events must flow again once the destination pass is over")
+	}
+	if !EventWhileMirroring("Musica/Sub/album/track.flac") {
+		t.Fatal("the other destination must stay fenced until its own pass ends")
+	}
+}
+
+// The fence must be active exactly while rsync runs: that is what stops the
+// watcher from turning every copied file into a new sync pass.
+func TestSyncAllChangedFencesWatcherDuringRsync(t *testing.T) {
+	cfg, _, source := mirrorSetup(t)
+	writeFiles(t, source, 21)
+	if err := cfg.Set("mirrors", []any{
+		map[string]any{"source": source, "dest": "Docs", "enabled": true},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	fakeRsync(t, "#!/bin/sh\nsleep 0.3\nexit 0\n")
+
+	done := make(chan struct{})
+	go func() {
+		_, _, _ = SyncAllChanged(context.Background(), cfg)
+		close(done)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for !EventWhileMirroring("Docs/file.txt") {
+		if time.Now().After(deadline) {
+			t.Fatal("watcher was not fenced while rsync was running")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	<-done
+	if EventWhileMirroring("Docs/file.txt") {
+		t.Fatal("watcher stayed fenced after the mirror pass")
 	}
 }

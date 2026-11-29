@@ -30,7 +30,7 @@ func pruneEmptyDirs(root, relative string) {
 	for dir != "." && dir != string(os.PathSeparator) {
 		full := filepath.Join(root, dir)
 		base := filepath.Base(dir)
-		if base == ".sync-trash" || base == ".nasbox-staging" || base == ".sync-partial" {
+		if base == ".sync-trash" || base == ".nasbox-staging" || base == ".sync-partial" || base == ".~tmp~" {
 			return
 		}
 		if err := os.Remove(full); err != nil {

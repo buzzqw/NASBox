@@ -795,3 +795,24 @@ func TestDropRenamesOntoExistingFiles(t *testing.T) {
 		t.Fatalf("unexplained: %+v", got.Unexplained)
 	}
 }
+
+// The tombstone-baseline fix must stay narrow: a path the client has never
+// seen (no entry at all) is still "unknown local history", so a NAS deletion
+// wins and the local copy is removed. Only a known tombstone baseline turns
+// the local file into a legitimate re-creation to upload.
+func TestSyncOnceUnknownLocalFileStillLosesToRemoteTombstone(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("delete_enabled", true, false)
+	if err := os.WriteFile(filepath.Join(root, "unknown.txt"), []byte("contenuto"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nas := &fakeNAS{config: nasConfig(), manifest: "NASBOX_MANIFEST_V1\n" +
+		manifestLine("unknown.txt", "", 0, 1700000000000000000, "")}
+	result, err := SyncOnce(cfg, store, nas, &fakeTransfer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.LocalDeleted != 1 || result.Uploaded != 0 {
+		t.Fatalf("storia sconosciuta: attesa cancellazione locale, ottenuto %+v", result)
+	}
+}

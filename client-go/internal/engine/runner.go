@@ -225,8 +225,19 @@ func (r *Runner) mirrorDue() bool {
 }
 
 func (r *Runner) markDirty(path string) {
+	r.markDirtyAll([]string{path})
+}
+
+// markDirtyAll records several paths in one pass: a mirror can change a whole
+// folder, and waking the loop once per path would just queue empty iterations.
+func (r *Runner) markDirtyAll(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
 	r.mu.Lock()
-	r.dirty[path] = true
+	for _, path := range paths {
+		r.dirty[path] = true
+	}
 	r.mu.Unlock()
 	r.touchActivity()
 	r.notify()
@@ -375,7 +386,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	mirrorTicker := time.NewTicker(mirrorInterval)
 	defer mirrorTicker.Stop()
-	watcher := watch.New(r.cfg.LocalRoot(), debounce, r.excluded)
+	watcher := watch.New(r.cfg.LocalRoot(), debounce, func(relative string) bool {
+		return r.excluded(relative) || mirror.EventWhileMirroring(relative)
+	})
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	go watcher.Run(watchCtx)
@@ -427,6 +440,40 @@ func (r *Runner) Run(ctx context.Context) error {
 		if paused || timedPause(r.cfg) || scheduledPause(r.cfg) || !pending || time.Now().Before(next) {
 			continue
 		}
+		r.mu.Lock()
+		transferCtx := r.transferCtx
+		r.mu.Unlock()
+		r.transfers.SetContext(transferCtx)
+		// Local mirrors run first, before the dirty paths are consumed: the
+		// normal push below then picks up the freshly written copies in
+		// local_root and propagates them with the usual journal and backup.
+		// This uses the same cancellable context as the transfer instead of a
+		// remote lease or a sleeping idle loop.
+		// The tick is consumed here whether or not a mirror is due, so a stale
+		// tick can never keep requesting passes.
+		r.mu.Lock()
+		tick := r.mirrorTick
+		r.mirrorTick = false
+		r.mu.Unlock()
+		var mirrorErr error
+		if r.mirrorDue() {
+			r.mu.Lock()
+			r.nextMirror = time.Now().Add(mirrorInterval)
+			r.mu.Unlock()
+			// rsync writes inside a watched destination: the mirror package
+			// fences the watcher for the duration of each pass, and here we
+			// rescan exactly the destinations it touched instead of turning
+			// every copied file into a new pass.
+			_, changedDests, err := mirror.SyncAllChanged(transferCtx, r.cfg)
+			mirrorErr = err
+			if err != nil {
+				r.emit("error", "mirror: "+err.Error())
+			}
+			if len(changedDests) > 0 {
+				r.emit("status", fmt.Sprintf("mirror: %d cartelle locali aggiornate", len(changedDests)))
+				r.markDirtyAll(changedDests)
+			}
+		}
 		paths, remoteOnly := r.takeDirty()
 		if r.logger != nil && len(paths) > 0 && len(paths) <= 5 {
 			// Which local paths woke this pass: the clue when passes come in bursts.
@@ -444,34 +491,8 @@ func (r *Runner) Run(ctx context.Context) error {
 			// reserved for startup, the periodic full pull and local "sync now".
 			fullPass = false
 		}
-		r.mu.Lock()
-		transferCtx := r.transferCtx
-		r.mu.Unlock()
-		r.transfers.SetContext(transferCtx)
-		// Local mirrors run first: the normal push below then picks up the
-		// freshly written copies in local_root and propagates them with the
-		// usual journal and backup. This uses the same cancellable context as
-		// the transfer instead of a remote lease or a sleeping idle loop.
-		// The tick is consumed here whether or not a mirror is due, so a stale
-		// tick can never keep requesting passes.
-		r.mu.Lock()
-		tick := r.mirrorTick
-		r.mirrorTick = false
-		r.mu.Unlock()
-		if r.mirrorDue() {
-			r.mu.Lock()
-			r.nextMirror = time.Now().Add(mirrorInterval)
-			r.mu.Unlock()
-			count, changed, mirrorErr := mirror.SyncAllChanged(transferCtx, r.cfg)
-			if mirrorErr != nil {
-				r.emit("error", "mirror: "+mirrorErr.Error())
-			}
-			if changed > 0 {
-				r.emit("status", fmt.Sprintf("mirror: %d cartelle locali aggiornate", count))
-			}
-			if tick && changed == 0 && mirrorErr == nil && len(paths) == 0 && !remoteOnly {
-				continue // nothing changed anywhere: no pass at all
-			}
+		if tick && mirrorErr == nil && len(paths) == 0 && !remoteOnly {
+			continue // nothing changed anywhere: no pass at all
 		}
 		r.emit("status", i18n.T("metrics.sync_busy_title", nil))
 		manifestStart := time.Now()

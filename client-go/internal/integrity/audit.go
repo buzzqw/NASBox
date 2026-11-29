@@ -327,7 +327,7 @@ func hashFile(filePath string) (string, error) {
 // internalDirs are never mirrored (server state, trash, staging, exports).
 var internalDirs = map[string]bool{
 	".sync-trash": true, ".sync-partial": true, ".nasbox-staging": true,
-	".nasbox-root": true, "@eaDir": true, ".git": true, ".venv": true,
+	".~tmp~": true, ".nasbox-root": true, "@eaDir": true, ".git": true, ".venv": true,
 	".nasbox-client-update": true, ".nasbox-client-update-go": true,
 	".nasbox": true,
 }

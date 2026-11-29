@@ -41,7 +41,9 @@ const (
 
 var (
 	// MirrorExcludeDirs are NASBox internals that must never be mirrored.
-	MirrorExcludeDirs = []string{".sync-trash", ".sync-partial", ".nasbox-staging"}
+	// .~tmp~ is rsync's --delay-updates temp dir: older clients left it inside
+	// the destination, and it must never be copied to the NAS as user content.
+	MirrorExcludeDirs = []string{".sync-trash", ".sync-partial", ".nasbox-staging", ".~tmp~"}
 	// ConflictGlob and ArchivedGlob protect copies created inside the mirrored
 	// destination by the sync engine: rsync --delete must not erase them.
 	ConflictGlob = `*conflitto\ da\ *`
@@ -51,6 +53,17 @@ var (
 		".sync-trash": true, ".sync-partial": true, ".nasbox-staging": true,
 		".nasbox-root": true, ".~tmp~": true,
 	}
+
+	// passMu serialises mirror passes. The UI ("Sincronizza ora") and the
+	// scheduled runner can ask for one at the same time; two rsync processes
+	// writing the same destination would only copy the same bytes twice.
+	passMu sync.Mutex
+
+	// activeMu guards activeDests: the destinations rsync is writing right now.
+	// The watcher consults it so a mirror pass does not wake the sync engine
+	// once per copied file.
+	activeMu    sync.RWMutex
+	activeDests []string
 )
 
 // Mirror is one configured external folder. LastSync is a Unix timestamp in
@@ -262,15 +275,55 @@ func insertItemize(args []string) []string {
 	return append(out, args[len(args)-2:]...)
 }
 
-// SyncAllChanged is SyncAll that also reports how many files/folders really
-// changed in the destinations. A pass whose mirrors changed nothing has no
+// EventWhileMirroring reports whether a filesystem event under relative was
+// caused by the mirror rsync that is running right now. Mirror destinations
+// live inside the watched NASBox root, so without this fence every copied file
+// woke the sync engine while rsync was still writing. Outside a mirror pass the
+// same folders stay watched: a manual edit there is still noticed.
+func EventWhileMirroring(relative string) bool {
+	activeMu.RLock()
+	defer activeMu.RUnlock()
+	for _, dest := range activeDests {
+		if relative == dest || strings.HasPrefix(relative, dest+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func beginActive(dest string) {
+	activeMu.Lock()
+	activeDests = append(activeDests, dest)
+	activeMu.Unlock()
+}
+
+func endActive(dest string) {
+	activeMu.Lock()
+	for index, active := range activeDests {
+		if active == dest {
+			activeDests = append(activeDests[:index], activeDests[index+1:]...)
+			break
+		}
+	}
+	activeMu.Unlock()
+}
+
+// SyncAllChanged is SyncAll that also reports the destination folders that a
+// pass actually touched (files copied or deleted, or a pass that failed after
+// rsync started). The caller uses that list to scan only those folders: the
+// watcher deliberately ignores the mirror destinations while rsync runs, so
+// without it the freshly copied files would wait for the next full pull.
+// A pass whose mirrors changed nothing returns an empty list and has no
 // reason to wake the whole sync engine.
-func SyncAllChanged(ctx context.Context, cfg *config.Config) (int, int, error) {
+func SyncAllChanged(ctx context.Context, cfg *config.Config) (int, []string, error) {
+	// One rsync at a time, even when the UI and the runner ask at once.
+	passMu.Lock()
+	defer passMu.Unlock()
 	mirrors := Configured(cfg)
 	if len(mirrors) == 0 {
-		return 0, 0, nil
+		return 0, nil, nil
 	}
-	changed := 0
+	changed := make([]string, 0, len(mirrors))
 	timeout := time.Duration(cfg.Int("mirror_sync_timeout_seconds")) * time.Second
 	if timeout <= 0 {
 		timeout = DefaultSyncTimeout
@@ -305,7 +358,9 @@ func SyncAllChanged(ctx context.Context, cfg *config.Config) (int, int, error) {
 		cmd := exec.CommandContext(passCtx, "rsync", insertItemize(RsyncCommand(cfg, source, destination))...)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		beginActive(dest)
 		err := cmd.Run()
+		endActive(dest)
 		cancel()
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -317,6 +372,10 @@ func SyncAllChanged(ctx context.Context, cfg *config.Config) (int, int, error) {
 			}
 			failures = append(failures, fmt.Errorf("mirror %s: %s", source, detail))
 			recordMirrorError(cfg, item.Source, detail)
+			// A pass that failed halfway still left files in the destination:
+			// scan them so the copies already made are not ignored until the
+			// next full pull.
+			changed = append(changed, dest)
 			continue
 		}
 
@@ -328,7 +387,9 @@ func SyncAllChanged(ctx context.Context, cfg *config.Config) (int, int, error) {
 			continue
 		}
 		synced++
-		changed += CountChanges(stdout.String())
+		if CountChanges(stdout.String()) > 0 {
+			changed = append(changed, dest)
+		}
 	}
 	return synced, changed, errors.Join(failures...)
 }

@@ -57,7 +57,7 @@ func Preview(
 // or counted as deleted when absent locally.
 var internalDirNames = map[string]bool{
 	".sync-trash": true, ".sync-partial": true, ".nasbox-staging": true,
-	".nasbox-root": true, ".nasbox-client-update": true,
+	".~tmp~": true, ".nasbox-root": true, ".nasbox-client-update": true,
 	".nasbox-client-update-go": true, "@eaDir": true, ".git": true,
 	".venv": true, ".hg": true, ".svn": true, "__pycache__": true,
 	"node_modules": true,

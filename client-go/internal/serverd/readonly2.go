@@ -16,7 +16,7 @@ import (
 
 var internalNames = map[string]bool{
 	".sync-trash": true, ".sync-partial": true, ".nasbox-staging": true,
-	".nasbox-root": true, "@eaDir": true,
+	".~tmp~": true, ".nasbox-root": true, "@eaDir": true,
 }
 
 var errInvalidPath = errors.New("percorso non valido")

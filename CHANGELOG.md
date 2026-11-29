@@ -4,6 +4,29 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.28.9 / 3.39.5 - 2026-11-29
+
+Client 1.28.9, daemon 3.39.5. No manifest, journal or intent format change:
+clients 1.28.8 keep working with the new daemon.
+
+- **Mirror passes no longer wake the engine file by file.** Mirror
+  destinations live inside the watched NASBox folder, so every file rsync
+  copied used to start a sync pass even after 1.28.8 removed the
+  `--delay-updates` temp files. The watcher now ignores a destination exactly
+  while rsync writes it (`mirror.EventWhileMirroring`) and the runner rescans
+  in the same pass only the destinations that actually changed. A pass that
+  fails halfway also rescans its destination, so the files copied before the
+  error are not invisible until the next full pull.
+- **One mirror pass at a time.** The GUI "sync now" and the scheduled pass
+  could run rsync on the same destination at the same time; `SyncAllChanged` is
+  now serialised.
+- `.~tmp~` (rsync's `--delay-updates` temporary directory, left inside
+  destinations by older clients) is treated as an internal folder everywhere,
+  like `.sync-partial`: never mirrored, never uploaded, never browsed.
+- Added regression tests for the watcher fence, the destinations reported by a
+  pass (including a failed one) and for the planner rule that an unknown local
+  path still loses to a NAS tombstone.
+
 ## 1.28.8 - 2026-11-29
 
 Client 1.28.8, daemon 3.39.4 (unchanged).

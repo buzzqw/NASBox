@@ -35,7 +35,7 @@ const (
 // interna quanto quella nella radice e i client rifiutano quei percorsi.
 var auditInternalComponents = map[string]bool{
 	".sync-trash": true, ".nasbox-staging": true, ".sync-partial": true,
-	".nasbox-client-update": true, ".nasbox-client-update-go": true,
+	".~tmp~": true, ".nasbox-client-update": true, ".nasbox-client-update-go": true,
 	"@eaDir": true, ".nasbox-root": true,
 }
 

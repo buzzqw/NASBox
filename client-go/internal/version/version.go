@@ -4,5 +4,5 @@ package version
 
 const (
 	AppName    = "NASBox"
-	AppVersion = "1.28.8"
+	AppVersion = "1.28.9"
 )
