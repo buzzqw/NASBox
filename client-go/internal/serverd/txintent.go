@@ -756,8 +756,14 @@ func (c *Context) applyPublishOpsLocked(payload publishIntentPayload) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := store.Assemble(op.Chunks, target); err != nil {
+		// Hash while assembling: re-reading the whole new file only to
+		// compute the digest again doubled I/O for large publishes.
+		assembled, err := store.AssembleVerified(op.Chunks, target, op.Digest)
+		if err != nil {
 			return err
+		}
+		if !assembled {
+			return exitCode(1)
 		}
 		runTxIntentFailpoint("after_assemble", payload.TxID)
 		stamp := time.Unix(0, op.MTimeNS)
@@ -768,7 +774,7 @@ func (c *Context) applyPublishOpsLocked(payload publishIntentPayload) error {
 		if err != nil {
 			return err
 		}
-		if !publishTargetExactMatch(info, target, op) {
+		if info.Size() != op.Size || info.ModTime().UnixNano() != op.MTimeNS {
 			return exitCode(1)
 		}
 	}
@@ -780,6 +786,7 @@ func (c *Context) savePublishMetadataAndSync(payload publishIntentPayload) error
 	if err != nil {
 		return err
 	}
+	metaDirs := map[string]bool{}
 	for _, op := range payload.Ops {
 		if err := store.SaveFileMeta(op.Digest, op.Chunks); err != nil {
 			return err
@@ -788,7 +795,12 @@ func (c *Context) savePublishMetadataAndSync(payload publishIntentPayload) error
 		if err := syncFile(metaPath); err != nil {
 			return err
 		}
-		if err := syncDir(filepath.Dir(metaPath)); err != nil {
+		metaDirs[filepath.Dir(metaPath)] = true
+	}
+	// Many batch ops share the same two-digit prefix directory: fsync it once
+	// instead of once per file. Durability is unchanged.
+	for dir := range metaDirs {
+		if err := syncDir(dir); err != nil {
 			return err
 		}
 	}

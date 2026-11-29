@@ -150,6 +150,8 @@ func openMetadataIndexOnce(paths StatePaths) (*metadataIndex, error) {
 			ON entry(updated_revision);
 		CREATE INDEX IF NOT EXISTS idx_entry_deleted_ts
 			ON entry(deleted, event_ts);
+		CREATE INDEX IF NOT EXISTS idx_entry_digest
+			ON entry(digest);
 		CREATE TABLE IF NOT EXISTS journal_tx (
 			txid TEXT PRIMARY KEY,
 			revision INTEGER NOT NULL,
@@ -791,29 +793,65 @@ func (i *metadataIndex) lookupEntry(path string, ttlConfig string) (metadataEntr
 	if internalPath.MatchString(path) {
 		return metadataEntry{}, false, nil
 	}
-	var entry metadataEntry
-	var causalPresent, deleted int
-	err := i.db.QueryRow(`
-		SELECT path, digest, size, mtime_ns, device, event_ts, causal,
-		       causal_present, deleted
-		FROM entry WHERE path=?
-	`, path).Scan(
-		&entry.Path, &entry.Digest, &entry.Size, &entry.MTimeNS,
-		&entry.Device, &entry.EventTS, &entry.Causal, &causalPresent, &deleted,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return metadataEntry{}, false, nil
-	}
+	entries, err := i.lookupEntries([]string{path}, ttlConfig)
 	if err != nil {
 		return metadataEntry{}, false, err
 	}
+	entry, found := entries[path]
+	return entry, found, nil
+}
+
+// lookupEntries resolves a batch with SELECT ... IN instead of one QueryRow
+// per path. --file-states-current receives up to 100k paths on the client hot
+// path; a query per path serialized them on the single SQLite connection.
+func (i *metadataIndex) lookupEntries(paths []string, ttlConfig string) (map[string]metadataEntry, error) {
+	result := make(map[string]metadataEntry, len(paths))
 	cutoff := tombstoneCutoff(ttlConfig)
-	if deleted != 0 && cutoff > 0 && entry.EventTS < cutoff {
-		return metadataEntry{}, false, nil
+	const batchSize = 400
+	for start := 0; start < len(paths); start += batchSize {
+		end := min(start+batchSize, len(paths))
+		batch := paths[start:end]
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		rows, err := i.db.Query(`
+			SELECT path, digest, size, mtime_ns, device, event_ts, causal,
+			       causal_present, deleted
+			FROM entry WHERE path IN (`+placeholders+`)`, batchToArgs(batch)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var entry metadataEntry
+			var causalPresent, deleted int
+			if err := rows.Scan(&entry.Path, &entry.Digest, &entry.Size, &entry.MTimeNS,
+				&entry.Device, &entry.EventTS, &entry.Causal, &causalPresent, &deleted); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if internalPath.MatchString(entry.Path) {
+				continue
+			}
+			if deleted != 0 && cutoff > 0 && entry.EventTS < cutoff {
+				continue
+			}
+			entry.CausalPresent = causalPresent != 0
+			entry.Deleted = deleted != 0
+			result[entry.Path] = entry
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
 	}
-	entry.CausalPresent = causalPresent != 0
-	entry.Deleted = deleted != 0
-	return entry, true, nil
+	return result, nil
+}
+
+func batchToArgs(batch []string) []any {
+	args := make([]any, len(batch))
+	for index, value := range batch {
+		args[index] = value
+	}
+	return args
 }
 
 // manifestRowPath returns both the encoded path (as it appears in a manifest
@@ -1070,6 +1108,31 @@ func (c *Context) lookupManifest(path string) (string, bool, error) {
 	return row, found, err
 }
 
+// liveDigests reads the reachable chunk digests straight from the index.
+// Rendering the whole manifest (~98k tab-separated strings) only to discard
+// everything but column 2 was the largest allocation of a chunk-GC pass.
+func (i *metadataIndex) liveDigests(ttlConfig string) (map[string]bool, error) {
+	cutoff := tombstoneCutoff(ttlConfig)
+	rows, err := i.db.Query(`
+		SELECT DISTINCT digest FROM entry
+		WHERE digest != '' AND (? = 0 OR deleted = 0 OR event_ts >= ?)`, cutoff, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := map[string]bool{}
+	for rows.Next() {
+		var digest string
+		if err := rows.Scan(&digest); err != nil {
+			return nil, err
+		}
+		if isDigest(digest) {
+			result[digest] = true
+		}
+	}
+	return result, rows.Err()
+}
+
 // lookupManifestMany resolves a batch against one consistent index snapshot.
 // It is used by file-states-current so recent journal commits are visible and
 // the whole manifest does not need to be rendered for every sync pass.
@@ -1082,17 +1145,15 @@ func (c *Context) lookupManifestMany(paths []string) (map[string]manifestEntry, 
 			err = index.syncLocked()
 		}
 		if err == nil {
-			for _, path := range paths {
-				entry, found, lookupErr := index.lookupEntry(path, c.Config["TOMBSTONE_TTL_DAYS"])
-				if lookupErr != nil {
-					return lookupErr
-				}
-				if found {
-					result[path] = manifestEntry{
-						Digest: entry.Digest, Size: strconv.FormatInt(entry.Size, 10),
-						MTimeNS: strconv.FormatInt(entry.MTimeNS, 10), Epoch: strconv.FormatInt(entry.EventTS, 10),
-						Causal: entry.Causal,
-					}
+			entries, lookupErr := index.lookupEntries(paths, c.Config["TOMBSTONE_TTL_DAYS"])
+			if lookupErr != nil {
+				return lookupErr
+			}
+			for path, entry := range entries {
+				result[path] = manifestEntry{
+					Digest: entry.Digest, Size: strconv.FormatInt(entry.Size, 10),
+					MTimeNS: strconv.FormatInt(entry.MTimeNS, 10), Epoch: strconv.FormatInt(entry.EventTS, 10),
+					Causal: entry.Causal,
 				}
 			}
 			return nil

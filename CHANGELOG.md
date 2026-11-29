@@ -4,6 +4,24 @@ Tutte le modifiche rilevanti di NASBox sono documentate in questo file.
 
 ## Unreleased
 
+## 3.39.3 - 2026-11-29
+
+Demone 3.39.3, client 1.28.4 (invariato).
+
+- **`--file-states-current` più veloce**: le query SQLite vengono raggruppate
+  (`WHERE path IN (...)` invece di una per file), le directory senza symlink
+  sono verificate una volta per batch e l'hashing usa il pool parallelo già
+  configurato (`FILE_STATES_PARALLELISM`, buffer da 256 KB).
+- **Upload chunk senza hash doppio**: il digest arriva già verificato dal
+  client, ora `PutWithDigest` lo riutilizza e risparmia un hash e uno stat per
+  chunk; `--chunk-has` fa già un solo stat per digest.
+- **GC chunk legge i digest vivi direttamente da SQLite** con un nuovo indice
+  su `entry(digest)`, invece di costruire ~98k righe di manifesto da scartare.
+- **Publish: un solo hash per file** (calcolato durante l'assemblaggio invece
+  di rileggere il file appena scritto) e un solo `fsync` di directory per
+  prefisso nei batch. La durabilità resta invariata.
+- Buffer di I/O da 4–32 KB portati a 256 KB nei percorsi chunk e publish.
+
 ## 3.39.2 - 2026-11-29
 
 Demone 3.39.2, client 1.28.4 (invariato).

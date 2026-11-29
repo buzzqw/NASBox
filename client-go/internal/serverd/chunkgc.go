@@ -430,13 +430,31 @@ func (s *ChunkStore) Fsck(repair bool) (FsckReport, error) {
 	return report, nil
 }
 
-// liveDigests legge dal manifest vivo i digest dei file interi.
+// liveDigests legge i digest dei file vivi direttamente dall'indice SQLite,
+// senza costruire ~98k righe di manifesto. Se l'indice non è utilizzabile,
+// ricade sul manifesto renderizzato (comportamento storico).
 func (c *Context) liveDigests() (map[string]bool, error) {
-	rows, err := c.cachedManifestRows()
-	if err != nil {
-		return nil, err
+	var live map[string]bool
+	err := c.withJournalLock(func() error {
+		index, err := openMetadataIndex(c.paths())
+		if err != nil {
+			return err
+		}
+		defer index.Close()
+		if err := index.syncLocked(); err != nil {
+			return err
+		}
+		live, err = index.liveDigests(c.Config["TOMBSTONE_TTL_DAYS"])
+		return err
+	})
+	if err == nil {
+		return live, nil
 	}
-	live := make(map[string]bool, len(rows))
+	rows, renderErr := c.cachedManifestRows()
+	if renderErr != nil {
+		return nil, renderErr
+	}
+	live = make(map[string]bool, len(rows))
 	for _, row := range rows {
 		fields := strings.Split(row, "\t")
 		if len(fields) > 1 && isDigest(fields[1]) {

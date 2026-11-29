@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 var digest64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -80,62 +81,147 @@ func (c *Context) cmdFileStates(current bool) error {
 	return c.fileStates(protocol, fields[2:count+2], os.Stdout)
 }
 
+// symlinkChecker memoises the directories already proven free of symlinks.
+// A batch of paths in the same folder used to Lstat each ancestor again, once
+// per path: O(paths × depth) syscalls on the client hot path.
+type symlinkChecker struct {
+	root    string
+	checked map[string]bool
+}
+
+func (s *symlinkChecker) hasAncestor(relative string) bool {
+	parts := strings.Split(relative, "/")
+	if len(parts) < 2 {
+		return false
+	}
+	current := s.root
+	for _, part := range parts[:len(parts)-1] {
+		if part == "" || part == "." || part == ".." {
+			return true
+		}
+		current = filepath.Join(current, part)
+		if safe, known := s.checked[current]; known {
+			if !safe {
+				return true
+			}
+			continue
+		}
+		info, err := os.Lstat(current)
+		safe := err == nil && info.Mode()&os.ModeSymlink == 0
+		s.checked[current] = safe
+		if !safe {
+			return true
+		}
+	}
+	return false
+}
+
+type fileStateResult struct {
+	path, kind, digest, size, mtime, causal string
+}
+
+func hashFileForStates(path string, buffer []byte) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.New()
+	_, err = io.CopyBuffer(hash, file, buffer)
+	file.Close()
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
 func (c *Context) fileStates(protocol string, want []string, out io.Writer) error {
 	count := len(want)
 	manifest, err := c.lookupManifestMany(want)
 	if err != nil {
 		return err
 	}
-	type result struct {
-		path, kind, digest, size, mtime, causal string
+	results := make([]fileStateResult, count)
+	checker := &symlinkChecker{root: c.ShareRoot, checked: make(map[string]bool)}
+	type hashJob struct {
+		index int
+		full  string
 	}
-	results := make([]result, 0, count)
-	for _, path := range want {
-		if !validRelative(path) || pathHasSymlinkAncestor(c.ShareRoot, path) {
+	pending := []hashJob{}
+	for index, path := range want {
+		if !validRelative(path) || checker.hasAncestor(path) {
 			return exitCode(1)
 		}
 		full := filepath.Join(c.ShareRoot, path)
 		entry, known := manifest[path]
-		info, statErr := os.Lstat(full)
+		info, statErr := os.Lstat(full) // final component is stat'd exactly once
 		if statErr != nil {
 			if !known {
-				results = append(results, result{path: path, kind: "ABSENT", size: "0", mtime: "0"})
+				results[index] = fileStateResult{path: path, kind: "ABSENT", size: "0", mtime: "0"}
 				continue
 			}
 			epoch, _ := strconv.ParseInt(entry.Epoch, 10, 64)
-			results = append(results, result{
+			results[index] = fileStateResult{
 				path: path, kind: "TOMBSTONE", size: "0",
 				mtime: strconv.FormatInt(epoch*1_000_000_000, 10), causal: entry.Causal,
-			})
+			}
 			continue
 		}
 		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			results = append(results, result{path: path, kind: "OTHER", size: "0", mtime: "0"})
+			results[index] = fileStateResult{path: path, kind: "OTHER", size: "0", mtime: "0"}
 			continue
 		}
 		size := strconv.FormatInt(info.Size(), 10)
 		mtime := strconv.FormatInt(info.ModTime().UnixNano(), 10)
-		digest := ""
-		causal := ""
 		if known && digest64.MatchString(entry.Digest) && entry.Size == size && entry.MTimeNS == mtime {
-			digest = entry.Digest
-			causal = entry.Causal
+			results[index] = fileStateResult{
+				path: path, kind: "FILE", digest: entry.Digest, size: size, mtime: mtime, causal: entry.Causal,
+			}
 		} else {
-			file, err := os.Open(full)
-			if err != nil {
-				return exitCode(1)
-			}
-			hash := sha256.New()
-			if _, err := io.Copy(hash, file); err != nil {
-				file.Close()
-				return exitCode(1)
-			}
-			file.Close()
-			digest = hex.EncodeToString(hash.Sum(nil))
+			results[index] = fileStateResult{path: path, kind: "FILE", size: size, mtime: mtime}
+			pending = append(pending, hashJob{index: index, full: full})
 		}
-		results = append(results, result{
-			path: path, kind: "FILE", digest: digest, size: size, mtime: mtime, causal: causal,
-		})
+	}
+	if len(pending) > 0 {
+		// FILE_STATES_PARALLELISM was already configured but only the audit
+		// used it. Hashing changed files is now a bounded worker pool.
+		workers := int(parseConfigInt(c.Config["FILE_STATES_PARALLELISM"], 4))
+		if workers < 1 {
+			workers = 1
+		}
+		if workers > len(pending) {
+			workers = len(pending)
+		}
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		var hashErr error
+		var errMu sync.Mutex
+		for worker := 0; worker < workers; worker++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				buffer := make([]byte, 256*1024)
+				for job := range jobs {
+					digest, err := hashFileForStates(pending[job].full, buffer)
+					if err != nil {
+						errMu.Lock()
+						if hashErr == nil {
+							hashErr = err
+						}
+						errMu.Unlock()
+						continue
+					}
+					results[pending[job].index].digest = digest
+				}
+			}()
+		}
+		for index := range pending {
+			jobs <- index
+		}
+		close(jobs)
+		wg.Wait()
+		if hashErr != nil {
+			return exitCode(1)
+		}
 	}
 	writer := bufio.NewWriter(out)
 	defer writer.Flush()

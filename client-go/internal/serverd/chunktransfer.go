@@ -135,11 +135,12 @@ func cmdChunkPutCompressed(ctx *Context) error {
 		if hex.EncodeToString(sum[:]) != digest {
 			return exitCode(1)
 		}
-		if !store.Has(digest) {
-			stored++
-		}
-		if _, err := store.Put(data); err != nil {
+		storedNew, err := store.PutWithDigest(digest, data)
+		if err != nil {
 			return err
+		}
+		if storedNew {
+			stored++
 		}
 	}
 	ctx.recordChunkPut(int64(stored))

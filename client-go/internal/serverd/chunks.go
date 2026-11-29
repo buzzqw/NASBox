@@ -52,34 +52,47 @@ func (s *ChunkStore) Has(digest string) bool {
 func (s *ChunkStore) Put(data []byte) (string, error) {
 	sum := sha256.Sum256(data)
 	digest := hex.EncodeToString(sum[:])
+	if _, err := s.PutWithDigest(digest, data); err != nil {
+		return "", err
+	}
+	return digest, nil
+}
+
+// PutWithDigest stores bytes whose SHA-256 was already verified by the caller.
+// It also reports whether the object was new, so the transfer verbs can count
+// stored chunks without a second Has() stat and a second hash inside Put.
+func (s *ChunkStore) PutWithDigest(digest string, data []byte) (bool, error) {
+	if !digest64.MatchString(digest) {
+		return false, fmt.Errorf("digest non valido")
+	}
 	if s.Has(digest) {
-		return digest, nil
+		return false, nil
 	}
 	tmp, err := os.CreateTemp(filepath.Join(s.root, "tmp"), "chunk-*")
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	name := tmp.Name()
 	defer os.Remove(name)
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
-		return "", err
+		return false, err
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return "", err
+		return false, err
 	}
 	if err := tmp.Close(); err != nil {
-		return "", err
+		return false, err
 	}
 	path := s.objectPath(digest)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", err
+		return false, err
 	}
 	if err := os.Rename(name, path); err != nil && !errors.Is(err, os.ErrExist) {
-		return "", err
+		return false, err
 	}
-	return digest, nil
+	return true, nil
 }
 
 // Open returns a reader and the stored size for a chunk.
@@ -138,33 +151,57 @@ func (s *ChunkStore) StoreFile(path string, chunkSize int) (string, int64, []str
 
 // Assemble writes chunks to a temporary file and atomically renames it.
 func (s *ChunkStore) Assemble(chunks []string, target string) error {
+	_, err := s.assemble(chunks, target, "")
+	return err
+}
+
+// AssembleVerified hashes while assembling and reports whether the result
+// matches expected. Publishing can then skip re-reading the whole new file
+// just to compute the digest a second time.
+func (s *ChunkStore) AssembleVerified(chunks []string, target, expected string) (bool, error) {
+	return s.assemble(chunks, target, expected)
+}
+
+func (s *ChunkStore) assemble(chunks []string, target, expected string) (bool, error) {
 	tmp, err := os.CreateTemp(filepath.Dir(target), ".nasbox-assemble-*")
 	if err != nil {
-		return err
+		return false, err
 	}
 	name := tmp.Name()
 	defer os.Remove(name)
+	hash := sha256.New()
+	var writer io.Writer = tmp
+	if expected != "" {
+		writer = io.MultiWriter(tmp, hash)
+	}
+	buffer := make([]byte, 256*1024)
 	for _, digest := range chunks {
 		file, size, err := s.Open(digest)
 		if err != nil {
 			tmp.Close()
-			return fmt.Errorf("chunk %s: %w", digest, err)
+			return false, fmt.Errorf("chunk %s: %w", digest, err)
 		}
-		written, err := io.CopyN(tmp, file, size)
+		// The anonymous wrapper hides os.File.ReadFrom so the large buffer
+		// is actually used instead of Go's default 32 KB.
+		written, err := io.CopyBuffer(struct{ io.Writer }{writer}, io.LimitReader(file, size), buffer)
 		file.Close()
 		if err != nil || written != size {
 			tmp.Close()
-			return fmt.Errorf("chunk %s incompleto", digest)
+			return false, fmt.Errorf("chunk %s incompleto", digest)
 		}
+	}
+	if expected != "" && hex.EncodeToString(hash.Sum(nil)) != expected {
+		tmp.Close()
+		return false, nil
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return err
+		return false, err
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return false, err
 	}
-	return os.Rename(name, target)
+	return true, os.Rename(name, target)
 }
 
 type SnapshotFile struct {

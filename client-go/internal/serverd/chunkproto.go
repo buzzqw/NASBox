@@ -86,11 +86,14 @@ func cmdChunkPutBatch(ctx *Context) error {
 		if hex.EncodeToString(sum[:]) != digest {
 			return exitCode(1)
 		}
-		if !store.Has(digest) {
-			stored++
-		}
-		if _, err := store.Put(data); err != nil {
+		// digest is already verified: PutWithDigest skips the second hash
+		// and reports whether the object was new without another stat.
+		storedNew, err := store.PutWithDigest(digest, data)
+		if err != nil {
 			return err
+		}
+		if storedNew {
+			stored++
 		}
 	}
 	ctx.recordChunkPut(int64(stored))
@@ -113,7 +116,7 @@ func cmdChunkGet(ctx *Context, args []string) error {
 		return exitCode(1)
 	}
 	defer file.Close()
-	out := bufio.NewWriter(os.Stdout)
+	out := bufio.NewWriterSize(os.Stdout, 256*1024)
 	defer out.Flush()
 	fmt.Fprintf(out, "CHUNK_GET_V1\x00%d\x00", size)
 	if _, err := io.CopyN(out, file, size); err != nil {
@@ -203,7 +206,7 @@ func ingestFileChunks(ctx *Context, full string, out io.Writer) error {
 	if err := store.SaveFileMeta(digest, digests); err != nil {
 		return err
 	}
-	writer := bufio.NewWriter(out)
+	writer := bufio.NewWriterSize(out, 256*1024)
 	defer writer.Flush()
 	fmt.Fprintf(writer, "FILE_CHUNKS_V1\x00%s\x00%d\x00%d\x00%d\x00", digest, info.Size(), info.ModTime().UnixNano(), len(digests))
 	for _, chunk := range digests {

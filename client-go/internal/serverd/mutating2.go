@@ -123,7 +123,7 @@ func sha256File(path string) (string, error) {
 	}
 	defer file.Close()
 	hash := sha256.New()
-	if _, err := bufio.NewReader(file).WriteTo(hash); err != nil {
+	if _, err := bufio.NewReaderSize(file, 256*1024).WriteTo(hash); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
