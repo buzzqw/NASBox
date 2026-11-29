@@ -294,7 +294,7 @@ func (c *clientApp) runSearch() {
 
 // focusSearch jumps to Sfoglia NAS with the cursor in the search box (Ctrl+F).
 func (c *clientApp) focusSearch() {
-	c.navigate(sectionFiles, 0)
+	c.navigate(sectionFiles, filesTabBrowse)
 	if c.window != nil && c.window.Canvas() != nil && c.searchEntry != nil {
 		c.window.Canvas().Focus(c.searchEntry)
 	}

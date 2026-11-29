@@ -120,7 +120,7 @@ func (c *clientApp) showPreviewDialog(report classify.Report) {
 			}, c.setHint),
 		newHintButton(tr("main_window.tab_log", nil), theme.ListIcon(),
 			tr("ui.preview.open_log", nil), widget.LowImportance, func() {
-				c.navigate(sectionActivity, 3)
+				c.navigate(sectionActivity, activityLog)
 			}, c.setHint),
 	)
 

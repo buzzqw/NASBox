@@ -38,8 +38,6 @@ func walkUI(root fyne.CanvasObject, visit func(fyne.CanvasObject)) {
 		walkUI(value.content, visit)
 	case *hintButton:
 		walkUI(&value.Button, visit)
-	case *hintArea:
-		walkUI(value.Widget, visit)
 	case *widthWidget:
 		walkUI(value.content, visit)
 	case *surfacePanel:
@@ -386,51 +384,46 @@ func TestBackendSelectionSupportsX11AndWayland(t *testing.T) {
 	}
 }
 
-func TestSimpleModeHidesTechnicalAreasAndLinksRevealThem(t *testing.T) {
+func TestSimpleModeKeepsEveryAreaReachable(t *testing.T) {
 	c := newTestClient(t)
 	c.setAdvanced(false, false)
-	if c.navs[sectionActivity].Visible() || c.navs[sectionNAS].Visible() {
-		t.Fatal("in modalità semplice Attività e NAS non devono comparire nella barra")
-	}
-	if !c.navs[sectionStatus].Visible() || !c.navs[sectionFiles].Visible() || !c.navs[sectionSettings].Visible() {
-		t.Fatal("Home, File e Impostazioni devono restare sempre visibili")
+	// The density switch hides the home counters, not the app map: Attività and
+	// NAS are everyday places and must stay one click away in every mode.
+	for _, id := range []sectionID{sectionStatus, sectionActivity, sectionFiles, sectionNAS, sectionSettings} {
+		if !c.navs[id].Visible() {
+			t.Fatalf("sezione %v nascosta in modalità semplice", id)
+		}
 	}
 	for _, object := range c.advancedHome {
 		if object.Visible() {
 			t.Fatal("contatori e strumenti tecnici nascosti nella Home semplice")
 		}
 	}
-	// Un rimando interno (es. il banner verso il log) non deve finire nel vuoto.
-	c.navigate(sectionActivity, 3)
-	if !c.navs[sectionActivity].Visible() || c.active != sectionActivity {
-		t.Fatal("un rimando a un'area tecnica deve mostrarla")
+	c.navigate(sectionActivity, activityLog)
+	if c.active != sectionActivity || c.advancedOn {
+		t.Fatal("un rimando non deve cambiare modalità")
 	}
 	c.setAdvanced(false, false)
-	if c.active != sectionStatus {
-		t.Fatal("nascondendo gli strumenti avanzati si torna alla Home")
+	if c.active != sectionActivity {
+		t.Fatal("cambiare densità non deve spostare la sezione attiva")
 	}
 }
 
-func TestSettingsShowOnlyEssentialTabsInSimpleViewAndLinksFindAdvancedOnes(t *testing.T) {
+func TestSettingsAlwaysShowEveryTab(t *testing.T) {
 	c := newTestClient(t)
 	c.setAdvanced(false, false)
-	if got := len(c.settingsTabs.Items); got != 3 {
-		t.Fatalf("vista semplice: attese 3 schede (Generale, Cartelle, Informazioni), trovate %d", got)
-	}
-	c.setAdvanced(true, false)
 	if got := len(c.settingsTabs.Items); got != 6 {
-		t.Fatalf("vista avanzata: attese 6 schede, trovate %d", got)
+		t.Fatalf("vista semplice: attese 6 schede sempre raggiungibili, trovate %d", got)
 	}
-	c.setAdvanced(false, false)
-	// Un rimando alla scheda Integrità (indice 2 nella lista completa) la mostra.
-	c.navigate(sectionSettings, 2)
-	if !c.advancedOn || c.settingsTabs.Selected() != c.settingsAll[2] {
-		t.Fatal("il rimando deve rivelare e selezionare la scheda Integrità")
+	c.navigate(sectionSettings, settingsTabIntegrity)
+	if c.advancedOn {
+		t.Fatal("il rimando a Integrità non deve attivare gli strumenti avanzati")
 	}
-	// Un rimando a una scheda sempre visibile non cambia la vista.
-	c.setAdvanced(false, false)
-	c.navigate(sectionSettings, 3)
-	if c.advancedOn || c.settingsTabs.Selected() != c.settingsAll[3] {
-		t.Fatal("la scheda Cartelle è sempre visibile")
+	if c.settingsTabs.Selected() != c.settingsAll[settingsTabIntegrity] {
+		t.Fatal("il rimando deve selezionare la scheda Integrità")
+	}
+	c.navigate(sectionSettings, settingsTabFolders)
+	if c.settingsTabs.Selected() != c.settingsAll[settingsTabFolders] {
+		t.Fatal("il rimando deve selezionare la scheda Cartelle")
 	}
 }

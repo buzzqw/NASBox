@@ -76,6 +76,37 @@ const (
 	sectionSettings
 )
 
+// Secondary tabs and panes. The many navigate(id, tab) call sites used to pass
+// bare integers: inserting a tab silently redirected links to the wrong pane.
+const (
+	filesTabBrowse = iota
+	filesTabConflicts
+	filesTabHistory
+	filesTabDifferences
+)
+
+const (
+	nasTabMonitor = iota
+	nasTabDevices
+	nasTabStorage
+)
+
+const (
+	settingsTabGeneral = iota
+	settingsTabSafety
+	settingsTabIntegrity
+	settingsTabFolders
+	settingsTabAdvanced
+	settingsTabAbout
+)
+
+// Activity has no tabs: its only distinction is the everyday timeline and the
+// technical log.
+const (
+	activityTimeline = iota
+	activityLog
+)
+
 // statusLevel drives the semantic colour and the suggested next action of the
 // overview banner.
 type statusLevel int
@@ -125,36 +156,44 @@ type clientApp struct {
 	bannerGo     func()
 	level        statusLevel
 
+	needsCard  *fyne.Container
+	needsTitle *widget.Label
+	needsHint  *widget.Label
+	needsRows  *fyne.Container
+
 	statTracked   *widget.Label
 	statConflicts *widget.Label
 	statUndo      *widget.Label
 	statAudit     *widget.Label
 
-	pauseBtn       *tipButton
-	pauseBtnStatus *tipButton
-	detailsBtn     *hintButton
-	logger         *diagnostics.Logger
-	logLines       []string
-	activityEvents []activityEvent
-	activityRows   []logRow
-	activityTech   bool
-	activityList   *widget.List
-	activityBox    *fyne.Container
-	activityEmpty  *widget.Label
-	activitySearch *widget.Entry
-	activityRetry  *tipButton
-	activityToggle *tipButton
-	logEntries     []diagnostics.Entry
-	logFiltered    []diagnostics.Entry
-	confGroups     []conflicts.Group
-	confList       *widget.List
-	confChoices    []string
-	confChoiceList *widget.List
-	confDetail     *widget.Label
-	versions       []history.Version
-	histList       *widget.List
-	histDetail     *widget.Label
-	historyFilter  *widget.Entry
+	pauseBtn             *tipButton
+	pauseBtnStatus       *tipButton
+	cancelBtn            *tipButton
+	detailsBtn           *hintButton
+	logger               *diagnostics.Logger
+	logLines             []string
+	activityEvents       []activityEvent
+	activityRows         []logRow
+	activityTech         bool
+	activityList         *widget.List
+	activityBox          *fyne.Container
+	activityEmpty        *widget.Label
+	activitySearch       *widget.Entry
+	activityFilter       int
+	activityFilterSelect *widget.Select
+	activityRetry        *tipButton
+	activityToggle       *tipButton
+	logEntries           []diagnostics.Entry
+	logFiltered          []diagnostics.Entry
+	confGroups           []conflicts.Group
+	confList             *widget.List
+	confChoices          []string
+	confChoiceList       *widget.List
+	confDetail           *widget.Label
+	versions             []history.Version
+	histList             *widget.List
+	histDetail           *widget.Label
+	historyFilter        *widget.Entry
 
 	browsePath          string
 	browsePathLabel     *widget.Label
@@ -199,6 +238,7 @@ type clientApp struct {
 	tipLayer            *fyne.Container
 	searchIdx           searchIndex
 	historyMode         *widget.Select
+	historyDeletedOnly  bool
 	versionDeleted      map[string]bool
 	searchEntry         *widget.Entry
 	searchInfo          *widget.Label
@@ -214,9 +254,7 @@ type clientApp struct {
 	searchVersionsBtn   *tipButton
 	searchCopyBtn       *tipButton
 	heldBox             *fyne.Container
-	waitingCard         fyne.CanvasObject
 	deletesCard         fyne.CanvasObject
-	waitingTitle        *widget.Label
 	deletesTitle        *widget.Label
 	deletesDetail       *widget.Label
 	tipTimer            *time.Timer
@@ -301,6 +339,11 @@ type clientApp struct {
 	statusKnown      bool
 	lastStatusLevel  statusLevel
 	lastStatusReason string
+	// What the runner last reported, kept apart from what the banner shows:
+	// the visible level also depends on what is waiting for the user.
+	runnerLevel      statusLevel
+	runnerReason     string
+	receivedStatus   bool
 	okMu             sync.Mutex
 	okTimer          *time.Timer
 	okHoldOverride   time.Duration
@@ -398,7 +441,7 @@ func startClient(
 	if c.ghost {
 		// A consultation client opens straight on the NAS tree, with the
 		// sync-related areas hidden by applyGhostUI().
-		c.navigate(sectionFiles, 0)
+		c.navigate(sectionFiles, filesTabBrowse)
 	} else {
 		c.showSection(sectionStatus)
 	}
@@ -416,6 +459,20 @@ func startClient(
 			c.showSection(sectionSettings)
 		}
 	}
+	window.SetOnDropped(func(_ fyne.Position, uris []fyne.URI) {
+		// Dropping is only meaningful in the NAS browser: elsewhere it would
+		// silently copy files to whatever folder was last open.
+		if c.ghost || c.active != sectionFiles {
+			return
+		}
+		locals := make([]string, 0, len(uris))
+		for _, uri := range uris {
+			if uri != nil && uri.Scheme() == "file" {
+				locals = append(locals, uri.Path())
+			}
+		}
+		c.uploadLocalFiles(locals)
+	})
 	window.SetCloseIntercept(func() {
 		c.windowVisible.Store(false)
 		window.Hide()
@@ -493,6 +550,7 @@ func (c *clientApp) tickRelativeTimes(ctx context.Context) {
 				c.refreshTransfersPane()
 				c.refreshHeld()
 			})
+			c.refreshMirrorLabel()
 		}
 	}
 }
@@ -502,13 +560,13 @@ func (c *clientApp) tickRelativeTimes(ctx context.Context) {
 func detectLanguage(cfg *config.Config) {
 	switch strings.ToLower(cfg.String("language")) {
 	case "it", "en":
-		i18n.Language = strings.ToLower(cfg.String("language"))
+		i18n.SetLanguage(strings.ToLower(cfg.String("language")))
 	default:
 		locale := strings.ToLower(os.Getenv("LANG"))
 		if strings.HasPrefix(locale, "en") {
-			i18n.Language = "en"
+			i18n.SetLanguage("en")
 		} else {
-			i18n.Language = "it"
+			i18n.SetLanguage("it")
 		}
 	}
 }
@@ -579,22 +637,47 @@ func (c *clientApp) applyGhostUI() {
 	}
 }
 
+// installShortcuts publishes the shortcuts in the main menu. Canvas-level
+// shortcuts are swallowed by a focused widget.Entry (the Fyne driver hands the
+// shortcut to the focused Shortcutable and never reaches the canvas), so after
+// a click in the search box Ctrl+S, Ctrl+F, F5 and Ctrl+1..5 did nothing. The
+// main menu is checked first, so it works in every case and makes the
+// shortcuts discoverable.
 func (c *clientApp) installShortcuts() {
-	if c.window == nil || c.window.Canvas() == nil {
+	if c.window == nil {
 		return
 	}
-	canvas := c.window.Canvas()
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyS, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { c.onSync() })
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyP, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { c.onPause() })
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF5}, func(fyne.Shortcut) { c.refreshCurrentSection() })
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyL, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { c.navigate(sectionActivity, 3) })
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.Key1, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { c.showSection(sectionStatus) })
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.Key2, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { c.showSection(sectionActivity) })
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.Key3, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { c.showSection(sectionFiles) })
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.Key4, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { c.showSection(sectionNAS) })
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.Key5, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { c.showSection(sectionSettings) })
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyF, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { c.focusSearch() })
-	canvas.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyComma, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { c.navigate(sectionSettings, 0) })
+	ctrl := func(key fyne.KeyName) fyne.Shortcut {
+		return &desktop.CustomShortcut{KeyName: key, Modifier: fyne.KeyModifierControl}
+	}
+	item := func(label string, shortcut fyne.Shortcut, action func()) *fyne.MenuItem {
+		entry := fyne.NewMenuItem(label, action)
+		entry.Shortcut = shortcut
+		return entry
+	}
+	file := fyne.NewMenu(tr("ui.menu.file", nil),
+		item(tr("ui.action.sync_short", nil), ctrl(fyne.KeyS), c.onSync),
+		item(tr("ui.menu.pause_resume", nil), ctrl(fyne.KeyP), c.onPause),
+		fyne.NewMenuItemSeparator(),
+		item(tr("status.open_folder_btn", nil), nil, c.openLocalFolder),
+	)
+	view := fyne.NewMenu(tr("ui.menu.view", nil),
+		item(tr("main_window.tab_status", nil), ctrl(fyne.Key1), func() { c.showSection(sectionStatus) }),
+		item(tr("ui.nav.activity", nil), ctrl(fyne.Key2), func() { c.showSection(sectionActivity) }),
+		item(tr("ui.nav.files", nil), ctrl(fyne.Key3), func() { c.showSection(sectionFiles) }),
+		item(tr("ui.nav.nas", nil), ctrl(fyne.Key4), func() { c.showSection(sectionNAS) }),
+		item(tr("main_window.tab_settings", nil), ctrl(fyne.Key5), func() { c.showSection(sectionSettings) }),
+		fyne.NewMenuItemSeparator(),
+		item(tr("ui.menu.search", nil), ctrl(fyne.KeyF), c.focusSearch),
+		item(tr("ui.menu.refresh", nil), &desktop.CustomShortcut{KeyName: fyne.KeyF5}, c.refreshCurrentSection),
+		item(tr("ui.menu.activity_log", nil), ctrl(fyne.KeyL), func() { c.navigate(sectionActivity, activityLog) }),
+	)
+	help := fyne.NewMenu(tr("ui.menu.help", nil),
+		item(tr("ui.link.manual", nil), nil, func() { c.openExternal(githubManualURL) }),
+		item(tr("ui.link.github", nil), nil, func() { c.openExternal(githubProjectURL) }),
+		item(tr("ui.action.donate", nil), nil, func() { c.openExternal(paypalDonateURL) }),
+	)
+	c.window.SetMainMenu(fyne.NewMainMenu(file, view, help))
 }
 
 func (c *clientApp) refreshCurrentSection() {
@@ -641,11 +724,6 @@ func (c *clientApp) showSection(id sectionID) {
 	if !ok {
 		return
 	}
-	if isAdvancedSection(id) && !c.advancedOn {
-		// An internal link (banner, tile, shortcut) leads to a technical area:
-		// reveal the advanced tools for this session instead of a dead end.
-		c.setAdvanced(true, false)
-	}
 	c.active = id
 	c.content.Objects = []fyne.CanvasObject{view}
 	c.content.Refresh()
@@ -660,30 +738,11 @@ func (c *clientApp) showSection(id sectionID) {
 
 // navigate switches area and, when requested, a secondary tab inside it.
 func (c *clientApp) navigate(id sectionID, tab int) {
-	var wanted *container.TabItem
-	if id == sectionSettings && tab >= 0 && tab < len(c.settingsAll) {
-		// The index refers to the full list; in the simple view some tabs are
-		// not shown, so find the tab itself (and reveal the advanced ones).
-		wanted = c.settingsAll[tab]
-		if !c.advancedOn && !c.settingsTabVisible(tab) {
-			c.setAdvanced(true, false)
-		}
-	}
 	c.showSection(id)
-	if wanted != nil && c.settingsTabs != nil {
-		for index, item := range c.settingsTabs.Items {
-			if item == wanted {
-				c.settingsTabs.SelectIndex(index)
-			}
-		}
-		return
-	}
 	if id == sectionActivity {
-		// Activity is one timeline: the old tab indexes (0 recent, 1 transfers,
-		// 2 waiting, 3 log) still arrive from banner links and shortcuts. Only
-		// the log needs a different list; the rest is the same view.
+		// One timeline; the technical log is the only different pane.
 		if c.activityToggle != nil {
-			c.setActivityTech(tab == 3)
+			c.setActivityTech(tab == activityLog)
 		}
 		return
 	}
@@ -718,7 +777,7 @@ func (c *clientApp) filteredVersions() []history.Version {
 	if c.historyFilter != nil {
 		query = strings.ToLower(strings.TrimSpace(c.historyFilter.Text))
 	}
-	onlyDeleted := c.historyMode == nil || c.historyMode.Selected == lt("File eliminati di recente", "Recently deleted files")
+	onlyDeleted := c.historyMode == nil || c.historyDeletedOnly
 	result := make([]history.Version, 0, len(c.versions))
 	seen := map[string]bool{}
 	for _, version := range c.versions {
@@ -907,11 +966,7 @@ func (c *clientApp) settingsView() fyne.CanvasObject {
 			entry := c.mirrorEntries[id]
 			row.icon.SetResource(theme.FolderIcon())
 			row.name.SetText(entry.Source)
-			state := tr("mirrors.state_idle", nil)
-			if !entry.Enabled {
-				state = tr("mirrors.state_disabled", nil)
-			}
-			row.meta.SetText(entry.Dest + " · " + state)
+			row.meta.SetText(entry.Dest + " · " + mirrorStateShort(entry))
 		},
 	)
 	c.mirrorList.OnSelected = func(id widget.ListItemID) {
@@ -959,8 +1014,8 @@ func (c *clientApp) settingsView() fyne.CanvasObject {
 					tr("mirrors.sync_now_tooltip", nil), widget.MediumImportance, c.onMirrorSync, c.setHint),
 				newHintButton(tr("ui.action.add_mirror", nil), theme.ContentAddIcon(),
 					tr("ui.settings.add_mirror_hint", nil), widget.HighImportance, c.onAddMirror, c.setHint),
-				withHint(c.mirrorToggleBtn, tr("mirrors.col_enabled_tooltip", nil), c.setHint),
-				withHint(c.mirrorRemoveBtn, tr("mirrors.remove_tooltip", nil), c.setHint),
+				c.mirrorToggleBtn,
+				c.mirrorRemoveBtn,
 			),
 		), ""),
 		c.surface(container.NewVBox(
@@ -1018,13 +1073,35 @@ func (c *clientApp) settingsView() fyne.CanvasObject {
 // the banner for the same state is what made the window blink.
 func (c *clientApp) applyStatus(level statusLevel, reason string) {
 	c.statusMu.Lock()
+	c.runnerLevel, c.runnerReason, c.receivedStatus = level, reason, true
+	c.statusMu.Unlock()
+	fyne.Do(c.renderStatus)
+}
+
+// renderStatus merges what the runner reported with what is waiting for the
+// user. The banner may say "all synced" only when nothing needs a decision:
+// three conflicts used to coexist with a green "Tutto sincronizzato".
+// Runs on the UI thread (fyne.Do from applyStatus, direct from refreshNeeds).
+func (c *clientApp) renderStatus() {
+	c.statusMu.Lock()
+	level, reason, received := c.runnerLevel, c.runnerReason, c.receivedStatus
+	c.statusMu.Unlock()
+	if !received {
+		return
+	}
+	if level == statusOK {
+		if summary := c.needsSummary(); summary != "" {
+			level, reason = statusAttention, summary
+		}
+	}
+	c.statusMu.Lock()
 	same := c.statusKnown && c.lastStatusLevel == level && c.lastStatusReason == reason
 	c.statusKnown, c.lastStatusLevel, c.lastStatusReason = true, level, reason
 	c.statusMu.Unlock()
 	if same {
 		return
 	}
-	fyne.Do(func() { c.applyStatusUI(level, reason) })
+	c.applyStatusUI(level, reason)
 }
 
 // okHold is how long "all synced" waits before it is shown. One change often
@@ -1072,6 +1149,14 @@ func iconStateForLevel(level statusLevel) string {
 }
 
 func (c *clientApp) applyStatusUI(level statusLevel, reason string) {
+	// Invariant, enforced at the last possible point: a green "all synced"
+	// while something waits for the user is never acceptable, even when a
+	// caller skips renderStatus.
+	if level == statusOK {
+		if summary := c.needsSummary(); summary != "" {
+			level, reason = statusAttention, summary
+		}
+	}
 	if strings.TrimSpace(reason) == "" {
 		reason = tr("status.sync_state_ready", nil)
 	}
@@ -1089,19 +1174,27 @@ func (c *clientApp) applyStatusUI(level statusLevel, reason string) {
 		action, goFn = tr("ui.action.sync_short", nil), func() { c.onSync() }
 	case statusProgress:
 		title, next, colour = tr("overview.banner_progress", nil), tr("ui.status.progress_next", nil), theme.ColorNamePrimary
-		action, goFn = tr("main_window.tab_transfers", nil), func() { c.navigate(sectionActivity, 1) }
+		action, goFn = tr("main_window.tab_transfers", nil), func() { c.navigate(sectionActivity, activityTimeline) }
 	case statusAttention:
 		title, next, colour = tr("overview.banner_warning", nil), tr("ui.status.attention_next", nil), theme.ColorNameWarning
-		action, goFn = tr("main_window.tab_log", nil), func() { c.navigate(sectionActivity, 3) }
+		action, goFn = tr("main_window.tab_log", nil), func() { c.navigate(sectionActivity, activityTimeline) }
+		if c.needsSummary() != "" {
+			// The reason is already the list of what needs the user; the button
+			// opens the first item instead of the raw technical log.
+			title, next = tr("ui.status.needs_title", nil), tr("ui.status.needs_action", nil)
+			action, goFn = tr("ui.status.needs_action", nil), c.firstNeed
+		}
 	case statusBlocked:
 		title, next, colour = tr("ui.status.blocked", nil), tr("ui.status.blocked_next", nil), theme.ColorNameError
 		if len(engine.PendingDeletes.Paths()) > 0 {
 			next = lt("scegli qui sotto se eliminarli anche dal NAS o ripristinarli.", "choose below whether to delete them from the NAS too or bring them back.")
 		}
-		action, goFn = tr("main_window.tab_log", nil), func() { c.navigate(sectionActivity, 3) }
+		// The decision (held deletions, folder guard confirmation) is on the
+		// home page, not in the technical log.
+		action, goFn = tr("ui.status.needs_action", nil), func() { c.showSection(sectionStatus) }
 	case statusOffline:
 		title, next, colour = tr("overview.banner_offline", nil), tr("overview.step_unreachable", nil), theme.ColorNameError
-		action, goFn = tr("main_window.tab_settings", nil), func() { c.navigate(sectionSettings, 0) }
+		action, goFn = tr("main_window.tab_settings", nil), func() { c.navigate(sectionSettings, settingsTabGeneral) }
 	case statusPaused:
 		title, next, colour = tr("ui.status.paused", nil), tr("overview.step_paused", nil), theme.ColorNameWarning
 		action, goFn = tr("status.resume_btn", nil), func() { c.onPause() }
@@ -1163,6 +1256,13 @@ func (c *clientApp) applyStatusUI(level statusLevel, reason string) {
 	}
 	if c.pauseBtnStatus != nil {
 		c.pauseBtnStatus.Hide()
+	}
+	if c.cancelBtn != nil {
+		if level == statusProgress {
+			c.cancelBtn.Show()
+		} else {
+			c.cancelBtn.Hide()
+		}
 	}
 	if c.homeBox != nil {
 		c.homeBox.Refresh()
@@ -1375,6 +1475,7 @@ func (c *clientApp) refreshConflicts() {
 				tr("ui.tray.conflicts", map[string]any{"count": len(groups)}), 10*time.Minute)
 		}
 		c.updateNavBadges()
+		c.refreshNeeds()
 		c.refreshTray()
 		copies := []string{}
 		for _, group := range groups {
@@ -1471,21 +1572,41 @@ func (c *clientApp) refreshSelective() {
 	})
 }
 
+// mirrorStateShort is the compact state shown in the mirror row.
+func mirrorStateShort(entry mirror.Mirror) string {
+	switch {
+	case !entry.Enabled:
+		return tr("mirrors.state_disabled", nil)
+	case strings.TrimSpace(entry.Error) != "":
+		return tr("mirrors.state_error", nil)
+	case entry.LastSync <= 0:
+		return tr("mirrors.last_sync_never", nil)
+	default:
+		return tr("mirrors.last_sync", map[string]any{
+			"when": relativeTime(time.Unix(int64(entry.LastSync), 0), time.Now()),
+		})
+	}
+}
+
+// refreshMirrorLabel reads client.json off the UI thread and publishes the
+// result there: the scheduled mirror pass writes last_sync/error, and the
+// settings page used to show only "Attivo" forever.
 func (c *clientApp) refreshMirrorLabel() {
-	c.mirrorEntries = mirror.Configured(c.cfg)
-	lines := []string{}
-	for _, item := range c.mirrorEntries {
-		state := tr("mirrors.last_sync_never", nil)
-		if item.Enabled {
-			state = tr("devices.active", nil)
+	entries := mirror.Configured(c.cfg)
+	lines := make([]string, 0, len(entries))
+	for _, item := range entries {
+		line := fmt.Sprintf("%s → %s · %s", item.Source, item.Dest, mirrorStateShort(item))
+		if detail := strings.TrimSpace(item.Error); detail != "" {
+			line += "\n    " + detail
 		}
-		lines = append(lines, fmt.Sprintf("%s → %s (%s)", item.Source, item.Dest, state))
+		lines = append(lines, line)
 	}
 	text := tr("mirrors.last_sync_never", nil)
 	if len(lines) > 0 {
 		text = strings.Join(lines, "\n")
 	}
 	fyne.Do(func() {
+		c.mirrorEntries = entries
 		if c.mirrorLabel != nil {
 			c.mirrorLabel.SetText(text)
 		}
@@ -1828,8 +1949,18 @@ func (c *clientApp) onAddMirror() {
 	source.SetPlaceHolder(tr("ui.hint.mirror_source", nil))
 	destination := widget.NewEntry()
 	destination.SetPlaceHolder(tr("ui.hint.mirror_dest", nil))
+	choose := plainButton(tr("mirrors.choose_folder", nil), theme.FolderOpenIcon(),
+		tr("mirrors.source_tooltip", nil), widget.LowImportance, func() {
+			dialog.NewFolderOpen(func(uri fyne.ListableURI, err error) {
+				if err != nil || uri == nil {
+					return
+				}
+				source.SetText(uri.Path())
+			}, c.window).Show()
+		}, c.setHint)
 	content := container.NewVBox(
-		widget.NewLabel(tr("ui.hint.mirror_source", nil)), source,
+		widget.NewLabel(tr("ui.hint.mirror_source", nil)),
+		container.NewBorder(nil, nil, nil, choose, source),
 		widget.NewLabel(tr("ui.hint.mirror_dest", nil)), destination,
 	)
 	confirm := dialog.NewCustomConfirm(
@@ -1839,14 +1970,23 @@ func (c *clientApp) onAddMirror() {
 				c.appendAction(tr("ui.action.cancelled", nil))
 				return
 			}
-			if strings.TrimSpace(source.Text) == "" || strings.TrimSpace(destination.Text) == "" {
+			src := strings.TrimSpace(source.Text)
+			dst := strings.Trim(strings.TrimSpace(destination.Text), "/")
+			if src == "" || dst == "" {
 				c.appendLog(tr("ui.mirror.invalid", nil))
+				return
+			}
+			// The engine validates again before every destructive pass; doing
+			// it here too means the user sees the reason while adding it.
+			if err := mirror.ValidateMirror(c.cfg, src, dst); err != nil {
+				c.appendLog(tr("ui.mirror.invalid", nil) + ": " + err.Error())
+				dialog.ShowError(err, c.window)
 				return
 			}
 			values, _ := c.cfg.Get("mirrors").([]any)
 			values = append(values, map[string]any{
-				"source":  strings.TrimSpace(source.Text),
-				"dest":    strings.TrimSpace(destination.Text),
+				"source":  src,
+				"dest":    dst,
 				"enabled": true,
 			})
 			if !c.persistSetting("mirrors", values) {
@@ -1974,10 +2114,10 @@ func (c *clientApp) onRestoreVersion() {
 }
 
 func (c *clientApp) setLanguage(language string) {
-	if i18n.Language == language && c.cfg.String("language") == language {
+	if i18n.Current() == language && c.cfg.String("language") == language {
 		return
 	}
-	i18n.Language = language
+	i18n.SetLanguage(language)
 	c.cfg.Set("language", language, true)
 	c.window.SetContent(c.buildRoot())
 	c.showSection(c.active)
@@ -2041,45 +2181,74 @@ func (c *clientApp) onBrowseGo(text string) {
 }
 
 func (c *clientApp) onBrowseUpload() {
-	if c.browseUploadBtn != nil {
-		c.browseUploadBtn.Disable()
-	}
-	enable := func() {
-		if c.browseUploadBtn != nil {
-			c.browseUploadBtn.Enable()
-		}
-	}
 	dlg := dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
 		if err != nil || reader == nil {
-			fyne.Do(enable)
 			return
 		}
 		local := reader.URI().Path()
 		_ = reader.Close()
-		remotePath := c.joinBrowsePath(filepath.Base(local))
-		go func() {
-			device := "ghost"
-			if c.store != nil {
-				device = c.store.DeviceID()
-			}
-			uploadErr := transfer.UploadLocalFiles(c.cfg, c.client, c.syncTransfers(), device,
-				[]transfer.LocalUpload{{Local: local, Remote: remotePath}})
-			fyne.Do(func() {
-				enable()
-				if uploadErr != nil {
-					c.appendLog(lt("Caricamento non riuscito", "Upload failed") + ": " + uploadErr.Error())
-					c.showDownloadNotice(lt("Caricamento non riuscito", "Upload failed") + ": " + uploadErr.Error())
-					dialog.ShowError(uploadErr, c.window)
-					return
-				}
-				done := lt("Caricato sul NAS: ", "Uploaded to the NAS: ") + remotePath
-				c.appendAction(done)
-				c.showDownloadNotice(done)
-				c.refreshBrowse()
-			})
-		}()
+		c.uploadLocalFiles([]string{local})
 	}, c.window)
 	dlg.Show()
+}
+
+// uploadLocalFiles uploads one or more local files to the folder currently
+// shown in the NAS browser. It is the single path used by the dialog and by
+// drag and drop, so both behave the same.
+func (c *clientApp) uploadLocalFiles(locals []string) {
+	if len(locals) == 0 {
+		return
+	}
+	if c.browseUploadBtn != nil {
+		c.browseUploadBtn.Disable()
+	}
+	uploads := make([]transfer.LocalUpload, 0, len(locals))
+	skipped := 0
+	for _, local := range locals {
+		info, err := os.Stat(local)
+		if err != nil || !info.Mode().IsRegular() {
+			skipped++
+			continue
+		}
+		uploads = append(uploads, transfer.LocalUpload{
+			Local: local, Remote: c.joinBrowsePath(filepath.Base(local)),
+		})
+	}
+	if len(uploads) == 0 {
+		if c.browseUploadBtn != nil {
+			c.browseUploadBtn.Enable()
+		}
+		c.appendLog(tr("browse.upload_failed_title", nil) + ": " + tr("ui.browse.drop_invalid", nil))
+		return
+	}
+	device := "ghost"
+	if c.store != nil {
+		device = c.store.DeviceID()
+	}
+	go func() {
+		uploadErr := transfer.UploadLocalFiles(c.cfg, c.client, c.syncTransfers(), device, uploads)
+		fyne.Do(func() {
+			if c.browseUploadBtn != nil {
+				c.browseUploadBtn.Enable()
+			}
+			if uploadErr != nil {
+				c.appendLog(tr("browse.upload_failed_title", nil) + ": " + uploadErr.Error())
+				c.showDownloadNotice(tr("browse.upload_failed_title", nil) + ": " + uploadErr.Error())
+				dialog.ShowError(uploadErr, c.window)
+				return
+			}
+			done := lt("Caricato sul NAS: ", "Uploaded to the NAS: ") + uploads[0].Remote
+			if len(uploads) > 1 {
+				done = tr("ui.browse.uploaded", map[string]any{"count": formatCount(len(uploads))})
+			}
+			if skipped > 0 {
+				done += " · " + tr("ui.browse.drop_skipped", map[string]any{"count": formatCount(skipped)})
+			}
+			c.appendAction(done)
+			c.showDownloadNotice(done)
+			c.refreshBrowse()
+		})
+	}()
 }
 
 func (c *clientApp) startDownload(relative string) {

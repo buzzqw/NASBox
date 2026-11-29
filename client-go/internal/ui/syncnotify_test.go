@@ -91,9 +91,9 @@ func TestSyncNotifierCapsLongBursts(t *testing.T) {
 }
 
 func TestSyncDigestBodyHasTotalsAndNoUnresolvedPlaceholders(t *testing.T) {
-	old := i18n.Language
-	t.Cleanup(func() { i18n.Language = old })
-	i18n.Language = "it"
+	old := i18n.Current()
+	t.Cleanup(func() { i18n.SetLanguage(old) })
+	i18n.SetLanguage("it")
 	body := syncDigestBody(engine.SyncCounts{Uploads: 2, Downloads: 3, Deletes: 4, Conflicts: 5}, 7)
 	for _, want := range []string{
 		"9 file sincronizzati", "2 caricamenti", "3 download", "4 eliminazioni", "5 conflitti",

@@ -91,16 +91,21 @@ By default the window shows three areas, designed for everyday use:
 
 | Area | What it is for |
 |---|---|
-| **Status** | Tells you whether everything is in sync, what changed recently, the NAS free space and the **maximum speed**. When something needs your attention it says so. |
-| **Files** | Browse the NAS, download, rename, previous versions, trash and conflicts. |
-| **Settings** | Language and theme, NAS connection, folders to skip, version information and updates. |
+| **Status** | Tells you whether everything is in sync, what changed recently, the NAS free space and the **maximum speed**. **What needs you** lists conflicts, held deletions, waiting files and audit differences with the action that resolves each one. |
+| **Activity** | One timeline of transfers, your actions and the few things that need a decision, with the filters *Everything*, *Transfers*, *Waiting* and *Problems*. The technical log is one click away. |
+| **Files** | Browse and search the NAS, download or upload, rename, previous versions, trash and conflicts. Files can also be dragged onto the window. |
+| **NAS** | Monitor, devices and storage details. |
+| **Settings** | Language and theme, NAS connection, safety, integrity, folders and mirrors, advanced options, version information and updates. Every tab is always available. |
 
-The top bar always offers **Search**, **Open folder**, **Pause** and **Sync**.
+The top bar always offers **Open folder**, **Pause** and **Sync**; while a
+transfer runs it also shows **Cancel**. The global shortcuts live in the menu
+(*File*, *View*, *Help*): Ctrl+S sync, Ctrl+P pause, Ctrl+F search, F5 refresh,
+Ctrl+1…5 sections, Ctrl+L technical log. They work even while a text field has
+the focus.
 
-At the bottom of the sidebar is **Advanced tools**. It reveals *Activity* (transfer
-queue, waiting items, event log), *NAS* (monitor, devices, storage) and, in
-Settings, the *Safety*, *Integrity* and *Advanced* tabs. You can ignore them; if a
-message points to one of those screens, it opens by itself.
+At the bottom of the sidebar is **More tools** / **Fewer tools**: it only adds
+or removes the home counters and the technical actions (preview, audit, undo).
+No section or settings tab is hidden by it.
 
 ## 5. The tray icon
 
@@ -323,9 +328,9 @@ latest errors, and tells you what to do.
 | Symptom | What to check |
 |---|---|
 | "NAS unreachable" | Is the NAS on? Are you on the network? Does `ssh user@nas` work from a terminal? Check the address and port in *Settings → NAS connection*. |
-| "NAS busy" | Another PC is syncing: it is normal and it retries by itself. If it lasts, look at *Advanced tools → NAS*. |
+| "NAS busy" | Another PC is syncing: it is normal and it retries by itself. If it lasts, look at *NAS*. |
 | Syncing stops with a red warning | It is the mass-deletion guard: review the preview and confirm only if it is intended. |
-| A file does not sync | It may be excluded, open in another program, or have an invalid name. See *Advanced tools → Activity*. |
+| A file does not sync | It may be excluded, open in another program, or have an invalid name. See *Activity*. |
 | The tray menu does not appear | Some desktops need an extension for status icons (GNOME) or a plugin (XFCE). You can still use the window. |
 | The web page keeps asking for the password | Check `WEB_USER` and `WEB_PASSWORD` in `server.conf`; after 5 wrong attempts the block lasts 10 minutes. |
 

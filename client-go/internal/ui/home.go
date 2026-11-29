@@ -24,7 +24,6 @@ func itoa(value int) string { return strconv.Itoa(value) }
 // reason wrapped differently and the whole card jumped while syncing.
 const (
 	bannerActionWidth = 140
-	bannerReasonLines = 42 // two lines at the default text size
 	bannerMinHeight   = 92
 )
 
@@ -52,13 +51,13 @@ func (c *clientApp) statusView() fyne.CanvasObject {
 		}, c.setHint)
 
 	numberTracked, trackedTile := c.kpiTile(theme.DocumentIcon(), tr("assurance.stat_tracked", nil), tr("ui.tip.tracked", nil),
-		func() { c.navigate(sectionFiles, 0) })
+		func() { c.navigate(sectionFiles, filesTabBrowse) })
 	numberConflicts, conflictsTile := c.kpiTile(theme.WarningIcon(), tr("assurance.stat_conflicts", nil), tr("ui.tip.conflicts", nil),
-		func() { c.navigate(sectionFiles, 1) })
+		func() { c.navigate(sectionFiles, filesTabConflicts) })
 	numberUndo, undoTile := c.kpiTile(theme.ContentUndoIcon(), tr("ui.stat.undo", nil), tr("ui.tip.undo", nil),
-		func() { c.navigate(sectionFiles, 2) })
+		func() { c.navigate(sectionFiles, filesTabHistory) })
 	numberAudit, auditTile := c.kpiTile(theme.ConfirmIcon(), tr("overview.stat_audit", nil), tr("ui.tip.audit", nil),
-		func() { c.navigate(sectionFiles, 3) })
+		func() { c.navigate(sectionFiles, filesTabDifferences) })
 	c.statTracked, c.statConflicts, c.statUndo, c.statAudit = numberTracked, numberConflicts, numberUndo, numberAudit
 	stats := container.NewGridWithColumns(4, trackedTile, conflictsTile, undoTile, auditTile)
 
@@ -72,10 +71,7 @@ func (c *clientApp) statusView() fyne.CanvasObject {
 			tr("audit.run_now_tooltip", nil), widget.LowImportance, c.onAudit, c.setHint),
 		newHintButton(tr("ui.action.undo_short", nil), theme.ContentUndoIcon(),
 			tr("ui.action.undo_hint", nil), widget.LowImportance, c.onUndo, c.setHint),
-		newHintButton(tr("ui.action.cancel", nil), theme.CancelIcon(),
-			tr("status.cancel_tooltip", nil), widget.LowImportance, c.onCancel, c.setHint),
 		layout.NewSpacer(),
-		c.confirmDeleteBtn,
 	)
 
 	columns := container.NewGridWithColumns(2, c.buildRecentCard(), c.buildNASCard())
@@ -85,7 +81,9 @@ func (c *clientApp) statusView() fyne.CanvasObject {
 	c.advancedHome = []fyne.CanvasObject{stats, toolsTitle, more}
 	c.homeBox = container.NewVBox(
 		c.buildBanner(),
+		c.buildNeedsCard(),
 		c.buildHeldCards(),
+		c.confirmDeleteBtn,
 		c.buildTransferCard(),
 		stats,
 		columns,
@@ -95,6 +93,7 @@ func (c *clientApp) statusView() fyne.CanvasObject {
 		toolsTitle,
 		more,
 	)
+	c.refreshNeeds()
 	return container.NewPadded(c.homeBox)
 }
 
@@ -105,7 +104,10 @@ func (c *clientApp) buildBanner() fyne.CanvasObject {
 	c.bannerTitle.SizeName = theme.SizeNameSubHeadingText
 	c.bannerReason = widget.NewLabel("")
 	c.bannerReason.Wrapping = fyne.TextWrapWord
-	c.bannerReason.Truncation = fyne.TextTruncateEllipsis
+	// No ellipsis: with a single line truncated the end of the longest reasons
+	// (the ones that matter) disappeared, and the banner is the only place that
+	// shows them.
+	c.bannerReason.Truncation = fyne.TextTruncateClip
 	c.bannerBG = canvas.NewRectangle(c.bannerTint(theme.ColorNamePrimary))
 	c.bannerBG.CornerRadius = 14
 	c.heroCircle = canvas.NewCircle(c.tint(theme.ColorNamePrimary))
@@ -117,8 +119,11 @@ func (c *clientApp) buildBanner() fyne.CanvasObject {
 	// Only title and reason live in the hero: the "what to do now" sentence
 	// repeated the button and its tooltip, and cost a whole line of height.
 	// Spacers centre the text without shrinking a wrapping label to one word.
+	// No height cap: a truncated reason loses the end of the messages that
+	// matter ("ho trattenuto 2.034 cancellazioni..."), and there is no tooltip
+	// to recover it. The minimum height above keeps the card stable.
 	text := container.NewVBox(layout.NewSpacer(),
-		container.NewVBox(c.bannerTitle, maxHeight(c.bannerReason, bannerReasonLines)),
+		container.NewVBox(c.bannerTitle, c.bannerReason),
 		layout.NewSpacer())
 	// Reserve the button slot even when the button is hidden: otherwise the
 	// text column widens and rewraps, changing the card height on every pass.
@@ -201,7 +206,7 @@ func (c *clientApp) cardTitle(text string) fyne.CanvasObject {
 func (c *clientApp) buildRecentCard() fyne.CanvasObject {
 	c.recentBox = container.New(layout.NewCustomPaddedVBoxLayout(0))
 	all := widget.NewButtonWithIcon(tr("ui.home.see_all", nil), theme.NavigateNextIcon(), func() {
-		c.navigate(sectionActivity, 1)
+		c.navigate(sectionActivity, activityTimeline)
 	})
 	all.Importance = widget.LowImportance
 	c.renderRecent()
@@ -236,7 +241,7 @@ func (c *clientApp) buildNASCard() fyne.CanvasObject {
 	c.homeTrashLabel.Wrapping = fyne.TextWrapWord
 	c.homeTrashLabel.Hide()
 	open := widget.NewButtonWithIcon(tr("ui.home.nas_details", nil), theme.NavigateNextIcon(), func() {
-		c.navigate(sectionNAS, 0)
+		c.navigate(sectionNAS, nasTabMonitor)
 	})
 	open.Importance = widget.LowImportance
 	return c.surface(container.NewVBox(
@@ -324,6 +329,7 @@ type tapCard struct {
 	onTap   func()
 	bg      *canvas.Rectangle
 	hovered bool
+	focused bool
 	tip     string
 }
 
@@ -371,6 +377,15 @@ func (t *tapCard) MouseOut() {
 }
 func (t *tapCard) Cursor() desktop.Cursor { return desktop.PointerCursor }
 
+func (t *tapCard) FocusGained()   { t.focused = true; t.Refresh() }
+func (t *tapCard) FocusLost()     { t.focused = false; t.Refresh() }
+func (t *tapCard) TypedRune(rune) {}
+func (t *tapCard) TypedKey(event *fyne.KeyEvent) {
+	if event.Name == fyne.KeyReturn || event.Name == fyne.KeySpace {
+		t.Tapped(&fyne.PointEvent{})
+	}
+}
+
 func (t *tapCard) CreateRenderer() fyne.WidgetRenderer {
 	// List rows (plain) carry no extra padding: the labels already have inner
 	// padding, and doubling it spread the rows far apart.
@@ -414,6 +429,10 @@ func (r *tapCardRenderer) Refresh() {
 		r.t.bg.StrokeColor = r.t.app.tint(theme.ColorNamePrimary)
 	default:
 		r.t.bg.StrokeColor = r.t.app.tint(theme.ColorNameSeparator)
+	}
+	if r.t.focused {
+		r.t.bg.StrokeColor = r.t.app.tint(theme.ColorNameFocus)
+		r.t.bg.StrokeWidth = 2
 	}
 	r.t.bg.Refresh()
 	r.padded.Refresh()

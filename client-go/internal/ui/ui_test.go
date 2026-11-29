@@ -77,7 +77,7 @@ func TestNavigationSwitchesAreaAndTab(t *testing.T) {
 	if got := c.headerTitle.Text; got != tr("ui.nav.files", nil) {
 		t.Fatalf("header title = %q, want %q", got, tr("ui.nav.files", nil))
 	}
-	c.navigate(sectionFiles, 2)
+	c.navigate(sectionFiles, filesTabHistory)
 	if got := c.fileTabs.SelectedIndex(); got != 2 {
 		t.Fatalf("selected file tab = %d, want 2", got)
 	}
@@ -134,15 +134,19 @@ func TestStatusBannerSemantics(t *testing.T) {
 	}
 }
 
-func TestBannerActionNavigatesToGuidance(t *testing.T) {
+func TestBannerActionsOpenTheDecisionNotTheLog(t *testing.T) {
 	c := newTestClient(t)
+	// Blocked: the decision (held deletions, folder guard) is on the home.
 	c.applyStatusUI(statusBlocked, "blocco")
 	c.bannerGo()
-	if c.active != sectionActivity {
-		t.Fatalf("active = %v, want activity", c.active)
+	if c.active != sectionStatus {
+		t.Fatalf("blocked active = %v, want the home decision", c.active)
 	}
-	if !c.activityTech {
-		t.Fatal("the log link must open the technical list")
+	// Attention without a pending item: the everyday timeline, never the log.
+	c.applyStatusUI(statusAttention, "attenzione")
+	c.bannerGo()
+	if c.active != sectionActivity || c.activityTech {
+		t.Fatalf("attention active = %v tech=%v, want the timeline", c.active, c.activityTech)
 	}
 }
 

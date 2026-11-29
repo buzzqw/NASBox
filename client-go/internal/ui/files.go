@@ -402,16 +402,20 @@ func (c *clientApp) buildHistoryPane() fyne.CanvasObject {
 			c.updateHistorySelection()
 		}
 	}
-	c.historyMode = widget.NewSelect([]string{
-		lt("File eliminati di recente", "Recently deleted files"),
-		lt("Tutte le versioni precedenti", "All earlier versions"),
-	}, func(string) {
+	// The labels are captured once and compared with the value the Select was
+	// built with. Comparing against a freshly translated string made a
+	// translation edit change the filter behaviour.
+	deletedLabel := lt("File eliminati di recente", "Recently deleted files")
+	allLabel := lt("Tutte le versioni precedenti", "All earlier versions")
+	c.historyDeletedOnly = true
+	c.historyMode = widget.NewSelect([]string{deletedLabel, allLabel}, func(selected string) {
+		c.historyDeletedOnly = selected != allLabel
 		c.selectedVersion = ""
 		c.updateHistorySelection()
 		c.histList.UnselectAll()
 		c.histList.Refresh()
 	})
-	c.historyMode.SetSelected(lt("File eliminati di recente", "Recently deleted files"))
+	c.historyMode.SetSelected(deletedLabel)
 	c.histDetail = widget.NewLabel(tr("ui.history.none_selected", nil))
 	c.histDetail.Wrapping = fyne.TextWrapWord
 	c.restoreBtn = plainButton(tr("ui.action.restore", nil), theme.ContentRedoIcon(),

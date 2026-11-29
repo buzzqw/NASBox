@@ -76,21 +76,6 @@ func issueRetryText(issue engine.Issue, now time.Time) string {
 func (c *clientApp) buildHeldCards() fyne.CanvasObject {
 	c.heldBox = container.NewVBox()
 
-	c.waitingTitle = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	c.waitingTitle.Wrapping = fyne.TextWrapWord
-	waitingNote := c.note(lt("Gli altri file continuano a sincronizzarsi. Questi li riprovo da solo.",
-		"The other files keep syncing. I retry these by myself."))
-	waitingNote.Importance = widget.LowImportance
-	c.waitingCard = c.surface(container.NewVBox(
-		c.waitingTitle, waitingNote,
-		container.NewHBox(
-			plainButton(lt("Vedi elenco", "See list"), theme.ListIcon(), lt("Apri l'elenco dei file in attesa", "Open the list of waiting files"),
-				widget.MediumImportance, func() { c.navigate(sectionActivity, 2) }, c.setHint),
-			plainButton(lt("Riprova ora", "Retry now"), theme.ViewRefreshIcon(), lt("Riprova subito", "Retry right away"),
-				widget.LowImportance, func() { c.runner.RetryWaiting() }, c.setHint),
-		),
-	), theme.ColorNameWarning)
-
 	c.deletesTitle = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	c.deletesTitle.Wrapping = fyne.TextWrapWord
 	c.deletesDetail = widget.NewLabel("")
@@ -136,12 +121,6 @@ func (c *clientApp) refreshHeld() {
 		c.deletesDetail.SetText(strings.Join(lines, "\n"))
 		objects = append(objects, c.deletesCard)
 	}
-	if len(issues) > 0 {
-		c.waitingTitle.SetText(lt(
-			fmt.Sprintf("%s file in attesa di un nuovo tentativo", formatCount(len(issues))),
-			fmt.Sprintf("%s files waiting to be retried", formatCount(len(issues)))))
-		objects = append(objects, c.waitingCard)
-	}
 	if !sameObjects(c.heldBox.Objects, objects) {
 		c.heldBox.Objects = objects
 	}
@@ -150,10 +129,15 @@ func (c *clientApp) refreshHeld() {
 		c.homeBox.Refresh()
 	}
 	if c.navs != nil {
-		if nav := c.navs[sectionActivity]; nav != nil && len(issues) > 0 {
-			nav.setBadge(itoa(len(issues)))
+		if nav := c.navs[sectionActivity]; nav != nil {
+			badge := ""
+			if len(issues) > 0 {
+				badge = itoa(len(issues))
+			}
+			nav.setBadge(badge)
 		}
 	}
+	c.refreshNeeds()
 }
 
 func sameObjects(a, b []fyne.CanvasObject) bool {

@@ -28,6 +28,7 @@ type navButton struct {
 	icon     fyne.Resource
 	selected bool
 	hovered  bool
+	focused  bool
 	badge    string
 
 	bg        *canvas.Rectangle
@@ -97,6 +98,17 @@ func navKey(id sectionID) string {
 	return "status"
 }
 func (n *navButton) Cursor() desktop.Cursor { return desktop.PointerCursor }
+
+// FocusGained/FocusLost/TypedRune/TypedKey make the sidebar reachable with Tab:
+// before this the navigation existed only for the mouse.
+func (n *navButton) FocusGained()   { n.focused = true; n.Refresh() }
+func (n *navButton) FocusLost()     { n.focused = false; n.Refresh() }
+func (n *navButton) TypedRune(rune) {}
+func (n *navButton) TypedKey(event *fyne.KeyEvent) {
+	if event.Name == fyne.KeyReturn || event.Name == fyne.KeySpace {
+		n.Tapped(&fyne.PointEvent{})
+	}
+}
 
 func (n *navButton) setSelected(selected bool) {
 	n.selected = selected
@@ -186,6 +198,12 @@ func (r *navRenderer) Refresh() {
 		n.badgeBG.FillColor = c.tint(theme.ColorNameError)
 	} else {
 		n.badgeBG.FillColor = colorTransparent
+	}
+	if n.focused {
+		n.bg.StrokeColor = c.tint(theme.ColorNameFocus)
+		n.bg.StrokeWidth = 2
+	} else {
+		n.bg.StrokeWidth = 0
 	}
 	r.Layout(n.Size())
 	canvas.Refresh(n)
@@ -300,11 +318,17 @@ func (c *clientApp) buildHeader() fyne.CanvasObject {
 	folderButton := newHintButton(lt("Apri cartella", "Open folder"), theme.FolderOpenIcon(),
 		lt("Apri la cartella NASBox sul tuo PC", "Open the NASBox folder on your PC"),
 		widget.LowImportance, c.openLocalFolder, c.setHint)
-	actions := container.NewHBox(folderButton, c.pauseBtn, syncButton)
+	// Stopping a transfer is a safety action, not an advanced tool: it lives
+	// in the header and appears only while data is moving.
+	c.cancelBtn = plainButton(tr("ui.action.cancel_short", nil), theme.CancelIcon(),
+		tr("status.cancel_tooltip", nil), widget.LowImportance, c.onCancel, c.setHint)
+	c.cancelBtn.Hide()
+	actions := container.NewHBox(folderButton, c.cancelBtn, c.pauseBtn, syncButton)
 	if c.ghost {
 		// Nothing is synced in the background, so these controls would be dead.
 		syncButton.Hide()
 		c.pauseBtn.Hide()
+		c.cancelBtn.Hide()
 	}
 	line := canvas.NewRectangle(c.tint(theme.ColorNameSeparator))
 	line.SetMinSize(fyne.NewSize(1, 1))
@@ -322,10 +346,6 @@ func labelPause(paused bool) string {
 }
 
 // sectionSubtitle explains each area in one line, under the page title.
-func (c *clientApp) sectionTitleText(id sectionID) string {
-	return c.sectionLabel(id)
-}
-
 // updateNavBadges shows the conflict count on "File".
 func (c *clientApp) updateNavBadges() {
 	if c.navs == nil {
@@ -343,19 +363,14 @@ func (c *clientApp) updateNavBadges() {
 // setAdvanced shows or hides the technical areas (Activity: queue and log;
 // NAS: monitor, devices, storage) and the counters/tools on the home page. The
 // simple view keeps what people use every day: Home, Files and Settings.
+// setAdvanced controls the density of the everyday pages, not the map of the
+// app: every section and every settings tab stays reachable. The old version
+// hid whole sections and silently re-enabled itself from internal links, so
+// the same click sequence led to different interfaces across sessions.
 func (c *clientApp) setAdvanced(on, persist bool) {
 	c.advancedOn = on
 	if persist {
 		_ = c.cfg.Set("ui_advanced", on, true)
-	}
-	for _, id := range []sectionID{sectionActivity, sectionNAS} {
-		if item, ok := c.navs[id]; ok {
-			if on {
-				item.Show()
-			} else {
-				item.Hide()
-			}
-		}
 	}
 	for _, object := range c.advancedHome {
 		if on {
@@ -366,72 +381,14 @@ func (c *clientApp) setAdvanced(on, persist bool) {
 	}
 	if c.advancedToggle != nil {
 		if on {
-			c.advancedToggle.SetText(lt("Strumenti avanzati", "Advanced tools"))
+			c.advancedToggle.SetText(tr("ui.advanced.hide", nil))
 			c.advancedToggle.SetIcon(theme.MenuDropUpIcon())
 		} else {
-			c.advancedToggle.SetText(lt("Strumenti avanzati", "Advanced tools"))
+			c.advancedToggle.SetText(tr("ui.advanced.show", nil))
 			c.advancedToggle.SetIcon(theme.MenuDropDownIcon())
 		}
 	}
-	c.applySettingsTabs()
-	if c.uiReady {
-		if c.navBox != nil {
-			c.navBox.Refresh() // a container does not re-layout children shown later
-		}
-		if c.homeBox != nil {
-			c.homeBox.Refresh()
-		}
+	if c.uiReady && c.homeBox != nil {
+		c.homeBox.Refresh()
 	}
-	if !on && (c.active == sectionActivity || c.active == sectionNAS) {
-		c.showSection(sectionStatus)
-	}
-}
-
-func isAdvancedSection(id sectionID) bool { return id == sectionActivity || id == sectionNAS }
-
-// simpleSettingsTabs are the positions (in the full list) shown in the simple
-// view: General, Folders and mirrors, About. Safety, Integrity and Advanced
-// belong to the advanced tools.
-var simpleSettingsTabs = map[int]bool{0: true, 3: true, 5: true}
-
-func (c *clientApp) settingsTabVisible(index int) bool {
-	return c.advancedOn || simpleSettingsTabs[index]
-}
-
-func (c *clientApp) applySettingsTabs() {
-	if c.settingsTabs == nil || len(c.settingsAll) == 0 {
-		return
-	}
-	items := make([]*container.TabItem, 0, len(c.settingsAll))
-	for index, item := range c.settingsAll {
-		if c.settingsTabVisible(index) {
-			items = append(items, item)
-		}
-	}
-	selected := c.settingsTabs.Selected()
-	if !c.uiReady || c.active != sectionSettings {
-		// Not on screen: just change the list. It is drawn when the section is
-		// shown (showSection refreshes the content), so redrawing every settings
-		// pane now would only cost time.
-		c.settingsTabs.Items = items
-		if !containsTab(items, selected) && len(items) > 0 {
-			c.settingsTabs.SelectIndex(0)
-		}
-		return
-	}
-	c.settingsTabs.SetItems(items)
-	for index, item := range items {
-		if item == selected {
-			c.settingsTabs.SelectIndex(index)
-		}
-	}
-}
-
-func containsTab(items []*container.TabItem, wanted *container.TabItem) bool {
-	for _, item := range items {
-		if item == wanted {
-			return true
-		}
-	}
-	return false
 }

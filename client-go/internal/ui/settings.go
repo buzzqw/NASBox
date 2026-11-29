@@ -85,7 +85,7 @@ func (c *clientApp) settingRow(label string, object fyne.CanvasObject, helpKey s
 	leftObjects := []fyne.CanvasObject{name}
 	if info, ok := settingHelp[helpKey]; ok {
 		text := info.it
-		if strings.EqualFold(i18n.Language, "en") {
+		if i18n.English() {
 			text = info.en
 		}
 		help := widget.NewLabel(text)
@@ -119,7 +119,7 @@ func (c *clientApp) settingCell(label string, object fyne.CanvasObject, helpKey 
 	items := append([]fyne.CanvasObject{head}, body...)
 	if info, ok := settingHelp[helpKey]; ok {
 		text := info.it
-		if strings.EqualFold(i18n.Language, "en") {
+		if i18n.English() {
 			text = info.en
 		}
 		help := widget.NewLabel(text)
@@ -387,14 +387,14 @@ func (c *clientApp) deviceLabelsSetting() fyne.CanvasObject {
 	label := c.note(tr("ui.settings.device_labels_note", nil))
 	button := newHintButton(tr("ui.settings.open_devices", nil), theme.ComputerIcon(),
 		tr("ui.settings.open_devices_hint", nil), widget.MediumImportance,
-		func() { c.navigate(sectionNAS, 1) }, c.setHint)
+		func() { c.navigate(sectionNAS, nasTabDevices) }, c.setHint)
 	return c.wideSetting(c.settingCell(tr("ui.settings.device_labels", nil), container.NewVBox(label, container.NewHBox(button)), "device_labels"))
 }
 
 func (c *clientApp) languageSelect() fyne.CanvasObject {
 	selectWidget := widget.NewSelect([]string{"Italiano", "English"}, nil)
 	selectWidget.SetSelected("Italiano")
-	if strings.EqualFold(i18n.Language, "en") {
+	if i18n.English() {
 		selectWidget.SetSelected("English")
 	}
 	selectWidget.OnChanged = func(value string) {

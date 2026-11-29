@@ -13,7 +13,7 @@ import (
 )
 
 func TestBuildLogRowsFoldsBulkTransfersAndWritesSentences(t *testing.T) {
-	i18n.Language = "it"
+	i18n.SetLanguage("it")
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.Local)
 	var entries []diagnostics.Entry
 	entries = append(entries, diagnostics.Entry{Timestamp: now, Level: "ERROR", Action: "ERROR", Path: "-", Detail: "ssh: exit status 1: "})

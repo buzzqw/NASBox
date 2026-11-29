@@ -5787,8 +5787,8 @@
     "it": "Scorciatoie da tastiera"
   },
   "ui.settings.shortcuts_value": {
-    "en": "Ctrl+S sync · Ctrl+F search · Ctrl+P pause · F5 refresh · Ctrl+1…5 areas · Ctrl+L log · Ctrl+, settings",
-    "it": "Ctrl+S sincronizza · Ctrl+F cerca · Ctrl+P pausa · F5 aggiorna · Ctrl+1…5 aree · Ctrl+L log · Ctrl+, impostazioni"
+    "en": "Ctrl+S sync · Ctrl+F search · Ctrl+P pause · F5 refresh · Ctrl+1…5 areas · Ctrl+L log · Ctrl+5 settings",
+    "it": "Ctrl+S sincronizza · Ctrl+F cerca · Ctrl+P pausa · F5 aggiorna · Ctrl+1…5 aree · Ctrl+L log · Ctrl+5 impostazioni"
   },
   "ui.settings.ssh_port": {
     "en": "SSH port",
@@ -6753,5 +6753,157 @@
   "overview.reason_waiting": {
     "en": "{count} files waiting to be retried",
     "it": "{count} file in attesa di un nuovo tentativo"
+  },
+  "ui.advanced.show": {
+    "it": "Più strumenti",
+    "en": "More tools"
+  },
+  "ui.advanced.hide": {
+    "it": "Meno strumenti",
+    "en": "Fewer tools"
+  },
+  "ui.status.needs_title": {
+    "it": "Serve una tua scelta",
+    "en": "Something needs you"
+  },
+  "ui.status.needs_action": {
+    "it": "Vedi cosa fare",
+    "en": "See what to do"
+  },
+  "ui.needs.title": {
+    "it": "Cosa richiede te",
+    "en": "What needs you"
+  },
+  "ui.needs.hint": {
+    "it": "Qui c'e' solo cio' che aspetta una tua decisione.",
+    "en": "Only what awaits your decision appears here."
+  },
+  "ui.needs.conflicts": {
+    "it": "{count} conflitti da risolvere",
+    "en": "{count} conflicts to resolve"
+  },
+  "ui.needs.conflicts_one": {
+    "it": "1 conflitto da risolvere",
+    "en": "1 conflict to resolve"
+  },
+  "ui.needs.held": {
+    "it": "{count} file eliminati qui e ancora sul NAS",
+    "en": "{count} files deleted here but still on the NAS"
+  },
+  "ui.needs.held_one": {
+    "it": "1 file eliminato qui e ancora sul NAS",
+    "en": "1 file deleted here but still on the NAS"
+  },
+  "ui.needs.waiting": {
+    "it": "{count} file in attesa di un nuovo tentativo",
+    "en": "{count} files waiting to be retried"
+  },
+  "ui.needs.waiting_one": {
+    "it": "1 file in attesa di un nuovo tentativo",
+    "en": "1 file waiting to be retried"
+  },
+  "ui.needs.differences": {
+    "it": "{count} file diversi dal NAS",
+    "en": "{count} files differ from the NAS"
+  },
+  "ui.needs.differences_one": {
+    "it": "1 file diverso dal NAS",
+    "en": "1 file differs from the NAS"
+  },
+  "ui.needs.resolve": {
+    "it": "Risolvi",
+    "en": "Resolve"
+  },
+  "ui.needs.decide": {
+    "it": "Decidi",
+    "en": "Decide"
+  },
+  "ui.needs.retry": {
+    "it": "Riprova",
+    "en": "Retry"
+  },
+  "ui.needs.see": {
+    "it": "Vedi",
+    "en": "See"
+  },
+  "ui.menu.file": {
+    "it": "File",
+    "en": "File"
+  },
+  "ui.menu.view": {
+    "it": "Visualizza",
+    "en": "View"
+  },
+  "ui.menu.help": {
+    "it": "Aiuto",
+    "en": "Help"
+  },
+  "ui.menu.pause_resume": {
+    "it": "Pausa / Riprendi",
+    "en": "Pause / Resume"
+  },
+  "ui.menu.search": {
+    "it": "Cerca un file",
+    "en": "Search for a file"
+  },
+  "ui.menu.refresh": {
+    "it": "Aggiorna la vista",
+    "en": "Refresh the view"
+  },
+  "ui.menu.activity_log": {
+    "it": "Log tecnico",
+    "en": "Technical log"
+  },
+  "ui.activity.filter": {
+    "it": "Mostra",
+    "en": "Show"
+  },
+  "ui.activity.all": {
+    "it": "Tutto",
+    "en": "Everything"
+  },
+  "ui.activity.transfers": {
+    "it": "Trasferimenti",
+    "en": "Transfers"
+  },
+  "ui.activity.waiting": {
+    "it": "In attesa",
+    "en": "Waiting"
+  },
+  "ui.activity.problems": {
+    "it": "Problemi",
+    "en": "Problems"
+  },
+  "mirrors.last_sync": {
+    "it": "ultima: {when}",
+    "en": "last: {when}"
+  },
+  "mirrors.choose_folder": {
+    "it": "Scegli...",
+    "en": "Choose..."
+  },
+  "mirrors.source_tooltip": {
+    "it": "Scegli la cartella esterna da replicare dentro NASBox.",
+    "en": "Choose the external folder to replicate inside NASBox."
+  },
+  "ui.browse.drop": {
+    "it": "Trascina qui i file per caricarli",
+    "en": "Drop files here to upload"
+  },
+  "ui.browse.drop_uploading": {
+    "it": "Carico {count} file...",
+    "en": "Uploading {count} files..."
+  },
+  "ui.browse.uploaded": {
+    "it": "{count} file caricati sul NAS",
+    "en": "{count} files uploaded to the NAS"
+  },
+  "ui.browse.drop_invalid": {
+    "it": "Trascina solo file, non cartelle o collegamenti.",
+    "en": "Drop files only, not folders or links."
+  },
+  "ui.browse.drop_skipped": {
+    "it": "{count} elementi ignorati",
+    "en": "{count} items skipped"
   }
 }

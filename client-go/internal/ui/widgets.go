@@ -165,7 +165,7 @@ func tileRows(columns int, tiles ...fyne.CanvasObject) fyne.CanvasObject {
 // formatCount groups digits ("111.402" in Italian, "111,402" in English).
 func formatCount(value int) string {
 	separator := "."
-	if strings.EqualFold(i18n.Language, "en") {
+	if i18n.English() {
 		separator = ","
 	}
 	digits := strconv.Itoa(value)
@@ -182,19 +182,6 @@ func formatCount(value int) string {
 		return "-" + string(out)
 	}
 	return string(out)
-}
-
-// hintArea is kept only for compatibility with older call sites: wrapping a
-// widget in another widget without its own renderer broke drawing (labels
-// clipped, buttons without background). withHint now returns the widget as is.
-type hintArea struct {
-	fyne.Widget
-	hint    string
-	setHint func(string)
-}
-
-func withHint(object fyne.Widget, _ string, _ func(string)) fyne.CanvasObject {
-	return object
 }
 
 // hintButton is a real widget.Button (ExtendBaseWidget) that also reports a
@@ -353,8 +340,6 @@ func findListRow(object fyne.CanvasObject) *listRow {
 				return row
 			}
 		}
-	case *hintArea:
-		return findListRow(value.Widget)
 	}
 	return nil
 }

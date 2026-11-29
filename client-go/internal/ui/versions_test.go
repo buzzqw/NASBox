@@ -36,9 +36,9 @@ func TestSizeDetailShowsExactBytes(t *testing.T) {
 }
 
 func TestVersionDetailIncludesFullInfo(t *testing.T) {
-	previous := i18n.Language
-	i18n.Language = "it"
-	t.Cleanup(func() { i18n.Language = previous })
+	previous := i18n.Current()
+	i18n.SetLanguage("it")
+	t.Cleanup(func() { i18n.SetLanguage(previous) })
 
 	local := fileVersion{
 		Source: "local",

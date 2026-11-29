@@ -17,7 +17,7 @@ import (
 
 func newBrowseTestApp(t *testing.T) (*clientApp, string) {
 	t.Helper()
-	i18n.Language = "it"
+	i18n.SetLanguage("it")
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	cfg := config.New("")

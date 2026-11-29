@@ -13,15 +13,15 @@ import (
 )
 
 func TestFormatCountGroupsDigits(t *testing.T) {
-	old := i18n.Language
-	t.Cleanup(func() { i18n.Language = old })
-	i18n.Language = "it"
+	old := i18n.Current()
+	t.Cleanup(func() { i18n.SetLanguage(old) })
+	i18n.SetLanguage("it")
 	for in, want := range map[int]string{0: "0", 999: "999", 1000: "1.000", 111402: "111.402", 19445: "19.445", -1234567: "-1.234.567"} {
 		if got := formatCount(in); got != want {
 			t.Fatalf("formatCount(%d) = %q, want %q", in, got, want)
 		}
 	}
-	i18n.Language = "en"
+	i18n.SetLanguage("en")
 	if got := formatCount(111402); got != "111,402" {
 		t.Fatalf("en: %q", got)
 	}
@@ -54,7 +54,7 @@ func TestGroupRecentFoldsRunsOfTheSameKindAndFolder(t *testing.T) {
 }
 
 func TestRecentGroupTextForSingleFileAndBulk(t *testing.T) {
-	i18n.Language = "it"
+	i18n.SetLanguage("it")
 	if got := recentGroupText(recentGroup{Kind: "up", Folder: "Musica", Name: "a.m3u", Count: 1}); got != "a.m3u  ·  Musica" {
 		t.Fatalf("single: %q", got)
 	}

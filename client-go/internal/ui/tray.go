@@ -101,11 +101,11 @@ func (c *clientApp) buildTrayItems() []*fyne.MenuItem {
 	if count := len(c.confGroups); count > 0 {
 		items = append(items, fyne.NewMenuItemSeparator(),
 			fyne.NewMenuItem("⚠ "+tr("ui.tray.conflicts", map[string]any{"count": count}),
-				func() { c.showWindow(); c.navigate(sectionFiles, 1) }))
+				func() { c.showWindow(); c.navigate(sectionFiles, filesTabConflicts) }))
 	}
 	return append(items,
 		fyne.NewMenuItemSeparator(),
-		fyne.NewMenuItem(tr("main_window.tab_settings", nil), func() { c.showWindow(); c.navigate(sectionSettings, 0) }),
+		fyne.NewMenuItem(tr("main_window.tab_settings", nil), func() { c.showWindow(); c.navigate(sectionSettings, settingsTabGeneral) }),
 		fyne.NewMenuItem(tr("ui.tray.quit", nil), func() { c.cancel(); c.fyneApp.Quit() }),
 	)
 }

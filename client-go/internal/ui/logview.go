@@ -30,7 +30,7 @@ var groupableActions = map[string]bool{
 }
 
 func lt(it, en string) string {
-	if strings.EqualFold(i18n.Language, "en") {
+	if i18n.English() {
 		return en
 	}
 	return it

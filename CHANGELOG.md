@@ -4,6 +4,44 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.29.0 - 2026-11-29
+
+Client 1.29.0, daemon 3.39.5 (unchanged).
+
+- **The status tells the truth.** The home banner and the sidebar can no longer
+  say "all synced" while conflicts, held deletions, waiting files or audit
+  differences are open. A new **What needs you** card lists them with the action
+  that resolves each one, and the hero turns yellow until the list is empty. The
+  error banner opens the decision (home) or the everyday timeline, never the raw
+  technical log by default.
+- **Every area and every settings tab is always reachable.** "More tools" now
+  only changes the density of the home (counters and technical actions): it no
+  longer hides Activity, NAS and three settings tabs, and internal links no
+  longer switch the mode behind the user's back. The toggle is labelled with
+  what it will do.
+- **Shortcuts work while typing.** They moved from canvas shortcuts to the main
+  menu (File / View / Help), which Fyne checks before the focused widget:
+  Ctrl+S, Ctrl+P, Ctrl+F, Ctrl+L, Ctrl+1..5 and F5 used to die after a click in
+  the search box. The menu also makes them discoverable.
+- **Safety actions are no longer hidden.** "Confirm deletions" is on the home,
+  "Cancel" appears in the header while a transfer runs, and the banner offers
+  "Resume" while paused.
+- **Keyboard and focus.** Sidebar items and clickable cards are reachable with
+  Tab, activate with Enter/Space and draw a focus ring.
+- **Mirror outcome visible.** The list and the summary show the last sync and
+  the error of the last pass, refreshed every 30 seconds; adding a mirror opens
+  a folder picker and runs the same validation as the engine.
+- **Activity filters.** The timeline has Everything / Transfers / Waiting /
+  Problems, and the waiting badge disappears when the queue empties.
+- **Uploads.** Drag files onto the NAS browser, or use the upload dialog:
+  multiple files share one code path and one notice.
+- **A translation can no longer change behaviour.** The history filter compares
+  a value instead of the translated label, `i18n.Language` is atomic, the
+  catalogue is checked against every `tr()` key and the inline `lt()` count
+  cannot grow.
+- The banner reason is no longer truncated, the muted text reaches AA contrast,
+  and the render tests run in CI instead of being skipped.
+
 ## 1.28.9 / 3.39.5 - 2026-11-29
 
 Client 1.28.9, daemon 3.39.5. No manifest, journal or intent format change:

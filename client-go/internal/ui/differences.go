@@ -73,4 +73,5 @@ func (c *clientApp) refreshDifferences() {
 	if c.diffList != nil {
 		c.diffList.Refresh()
 	}
+	c.refreshNeeds()
 }

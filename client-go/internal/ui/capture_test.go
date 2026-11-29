@@ -32,12 +32,24 @@ import (
 func TestCaptureSoftware(t *testing.T) {
 	dir := os.Getenv("NASBOX_UI_CAPTURE")
 	if dir == "" {
-		t.Skip("set NASBOX_UI_CAPTURE=<dir> to render PNG captures")
+		// Always render in CI: these are the only tests that actually draw the
+		// screens, and a truncated label or an oversized MinSize used to be
+		// invisible until someone ran them by hand.
+		dir = t.TempDir()
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	i18n.Language = "it"
+	i18n.SetLanguage("it")
+	// The waiting-file and held-deletion trackers are process globals: this
+	// test fills them for the screenshots and must not leak them into the
+	// behavioural tests that run after it.
+	t.Cleanup(func() {
+		for _, issue := range engine.Issues.Snapshot() {
+			engine.Issues.Clear(issue.Path)
+		}
+		engine.PendingDeletes.Set(nil)
+	})
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
@@ -220,7 +232,7 @@ func TestCaptureSoftware(t *testing.T) {
 	c.refreshHeld()
 	c.showSection(sectionStatus)
 	save("01d-status-held")
-	c.navigate(sectionActivity, 2)
+	c.navigate(sectionActivity, activityTimeline)
 	save("02f-waiting")
 	c.searchIdx.entries = map[string]state.EntryState{
 		"Documenti/Progetti/preventivo.txt":             {Digest: "a", Size: 2048, MTimeNS: now.Add(-time.Hour).UnixNano()},
@@ -229,7 +241,7 @@ func TestCaptureSoftware(t *testing.T) {
 		"Foto/2026/mare/IMG_2041.jpg":                   {Digest: "d", Size: 4200000, MTimeNS: now.Add(-12 * time.Minute).UnixNano()},
 	}
 	c.searchIdx.at = time.Now()
-	c.navigate(sectionFiles, 0)
+	c.navigate(sectionFiles, filesTabBrowse)
 	c.searchEntry.SetText("preventivo")
 	c.setFileSearchMode(true)
 	c.runSearch()
@@ -237,7 +249,7 @@ func TestCaptureSoftware(t *testing.T) {
 	c.searchEntry.SetText("")
 	c.setFileSearchMode(false)
 	c.runSearch()
-	c.navigate(sectionActivity, 1)
+	c.navigate(sectionActivity, activityTimeline)
 	save("02c-transfers-live")
 	logEntries := []diagnostics.Entry{
 		{Timestamp: now, Level: "ERROR", Action: "ERROR", Path: "-", Detail: "ssh: exit status 1: "},
@@ -254,7 +266,7 @@ func TestCaptureSoftware(t *testing.T) {
 		diagnostics.Entry{Timestamp: now.Add(-27 * time.Hour), Level: "INFO", Action: "MIRROR", Path: "/home/andres/RPG", Detail: "replica aggiornata in NASBox/RPG"})
 	c.logEntries = logEntries
 	c.refreshLogView()
-	c.navigate(sectionActivity, 3)
+	c.navigate(sectionActivity, activityLog)
 	save("02d-log")
 	c.showTip(tr("ui.tip.audit", nil), fyne.NewPos(700, 300))
 	save("02e-tooltip")
@@ -292,9 +304,9 @@ func TestCaptureSoftware(t *testing.T) {
 		c.loadChart.add(0.3 + wave/25)
 		c.netChart.add(float64((index*37)%23) / 3)
 	}
-	c.navigate(sectionNAS, 0)
+	c.navigate(sectionNAS, nasTabMonitor)
 	save("06b-nas-charts")
-	c.navigate(sectionSettings, 5)
+	c.navigate(sectionSettings, settingsTabAbout)
 	save("09b-info-health")
 	c.setTheme("dark")
 	c.showSection(sectionStatus)
@@ -308,7 +320,16 @@ func TestReportMinSize(t *testing.T) {
 	if os.Getenv("NASBOX_UI_MINSIZE") == "" {
 		t.Skip("set NASBOX_UI_MINSIZE=1")
 	}
-	i18n.Language = "it"
+	i18n.SetLanguage("it")
+	// The waiting-file and held-deletion trackers are process globals: this
+	// test fills them for the screenshots and must not leak them into the
+	// behavioural tests that run after it.
+	t.Cleanup(func() {
+		for _, issue := range engine.Issues.Snapshot() {
+			engine.Issues.Clear(issue.Path)
+		}
+		engine.PendingDeletes.Set(nil)
+	})
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg := config.New("")
@@ -346,7 +367,16 @@ func TestReportAdvancedRows(t *testing.T) {
 	if os.Getenv("NASBOX_UI_MINSIZE") == "" {
 		t.Skip()
 	}
-	i18n.Language = "it"
+	i18n.SetLanguage("it")
+	// The waiting-file and held-deletion trackers are process globals: this
+	// test fills them for the screenshots and must not leak them into the
+	// behavioural tests that run after it.
+	t.Cleanup(func() {
+		for _, issue := range engine.Issues.Snapshot() {
+			engine.Issues.Clear(issue.Path)
+		}
+		engine.PendingDeletes.Set(nil)
+	})
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg := config.New("")
@@ -392,7 +422,16 @@ func TestRealStateMinSize(t *testing.T) {
 	if dir == "" {
 		t.Skip()
 	}
-	i18n.Language = "it"
+	i18n.SetLanguage("it")
+	// The waiting-file and held-deletion trackers are process globals: this
+	// test fills them for the screenshots and must not leak them into the
+	// behavioural tests that run after it.
+	t.Cleanup(func() {
+		for _, issue := range engine.Issues.Snapshot() {
+			engine.Issues.Clear(issue.Path)
+		}
+		engine.PendingDeletes.Set(nil)
+	})
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	logger, err := diagnostics.OpenDir(dir)
@@ -432,7 +471,16 @@ func TestCaptureSetupWizard(t *testing.T) {
 	if dir == "" {
 		t.Skip()
 	}
-	i18n.Language = "it"
+	i18n.SetLanguage("it")
+	// The waiting-file and held-deletion trackers are process globals: this
+	// test fills them for the screenshots and must not leak them into the
+	// behavioural tests that run after it.
+	t.Cleanup(func() {
+		for _, issue := range engine.Issues.Snapshot() {
+			engine.Issues.Clear(issue.Path)
+		}
+		engine.PendingDeletes.Set(nil)
+	})
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg := config.New("")
@@ -464,7 +512,16 @@ func TestCaptureGhostSoftware(t *testing.T) {
 	if dir == "" {
 		t.Skip("set NASBOX_UI_CAPTURE=<dir> to render PNG captures")
 	}
-	i18n.Language = "it"
+	i18n.SetLanguage("it")
+	// The waiting-file and held-deletion trackers are process globals: this
+	// test fills them for the screenshots and must not leak them into the
+	// behavioural tests that run after it.
+	t.Cleanup(func() {
+		for _, issue := range engine.Issues.Snapshot() {
+			engine.Issues.Clear(issue.Path)
+		}
+		engine.PendingDeletes.Set(nil)
+	})
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg := config.New("")
@@ -497,7 +554,7 @@ func TestCaptureGhostSoftware(t *testing.T) {
 		{Name: "preventivo.txt", Kind: "FILE", Size: 2048, MTime: time.Now().Add(-2 * time.Hour).Unix()},
 	}
 	window.SetContent(c.buildRoot())
-	c.navigate(sectionFiles, 0)
+	c.navigate(sectionFiles, filesTabBrowse)
 	if c.active != sectionFiles {
 		t.Fatalf("ghost mode must open on the browser, got %v", c.active)
 	}

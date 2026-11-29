@@ -127,11 +127,16 @@ VPN / HTTPS reverse proxy — never expose port 8080 without TLS.
 
 ## Everyday use
 
-The window has **Status**, **Files** and **Settings**; **Advanced tools** reveals
-**Activity** and **NAS** plus the advanced settings tabs. Highlights:
+The window has **Status**, **Activity**, **Files**, **NAS** and **Settings**,
+always one click away. **More tools** only adds the home counters and the
+technical actions; it never hides a section. Highlights:
 
-- The home screen keeps a compact sync banner, NAS health (CPU, RAM, uptime, disk,
-  devices — from the existing metrics poll) and a seven-day local activity summary.
+- The home screen keeps a compact sync banner and **What needs you**: conflicts,
+  deletions waiting for a decision, files waiting for a retry and audit
+  differences, each with its action. The banner turns yellow until that list is
+  empty, so "all synced" is never shown while something needs attention.
+- NAS health (CPU, RAM, uptime, disk, devices — from the existing metrics poll)
+  and a seven-day local activity summary.
 - Search from the top bar; browse the NAS, restore versions or deleted files from
   *Files → History / Trash*, resolve edits in *Files → Conflicts*, and inspect the
   last full integrity audit in *Files → Differences*.

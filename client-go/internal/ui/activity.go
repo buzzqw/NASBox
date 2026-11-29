@@ -43,6 +43,15 @@ type activityEvent struct {
 
 const maxActivityEvents = 300
 
+// Activity filters. "Everything" is the default; the others narrow the same
+// timeline instead of hiding it behind a different screen.
+const (
+	activityFilterAll = iota
+	activityFilterTransfers
+	activityFilterWaiting
+	activityFilterProblems
+)
+
 func (c *clientApp) activityView() fyne.CanvasObject {
 	c.activityRows = nil
 	c.activityEvents = nil
@@ -71,6 +80,20 @@ func (c *clientApp) activityView() fyne.CanvasObject {
 			c.appendAction(tr("log.refresh_btn", nil))
 		}, c.setHint)
 	c.logReload.Hide()
+
+	labels := []string{
+		tr("ui.activity.all", nil), tr("ui.activity.transfers", nil),
+		tr("ui.activity.waiting", nil), tr("ui.activity.problems", nil),
+	}
+	c.activityFilterSelect = widget.NewSelect(labels, func(selected string) {
+		for index, label := range labels {
+			if label == selected {
+				c.activityFilter = index
+			}
+		}
+		c.refreshActivity()
+	})
+	c.activityFilterSelect.SetSelected(labels[activityFilterAll])
 
 	c.activityToggle = plainButton(tr("ui.activity.tech", nil), theme.ListIcon(),
 		tr("ui.activity.tech_hint", nil), widget.LowImportance,
@@ -107,7 +130,7 @@ func (c *clientApp) activityView() fyne.CanvasObject {
 	// log). The old chip row, the summary line and the item counter are gone:
 	// they repeated what the sidebar and the list already say.
 	toolbar := container.NewBorder(nil, nil, nil,
-		container.NewHBox(c.activityRetry, c.logReload, c.activityToggle),
+		container.NewHBox(minWidth(c.activityFilterSelect, 150), c.activityRetry, c.logReload, c.activityToggle),
 		c.activitySearch)
 	header := container.NewVBox(toolbar, c.tabTransferBox, c.activityEmpty)
 	c.activityBox = container.NewBorder(header, nil, nil, nil, c.activityList)
@@ -165,6 +188,13 @@ func (c *clientApp) updateActivityTools() {
 			c.logReload.Hide()
 		}
 	}
+	if c.activityFilterSelect != nil {
+		if c.activityTech {
+			c.activityFilterSelect.Hide()
+		} else {
+			c.activityFilterSelect.Show()
+		}
+	}
 }
 
 // refreshActivity recomputes the visible rows.
@@ -206,32 +236,43 @@ func (c *clientApp) buildActivityRows() []logRow {
 		return query == "" || strings.Contains(strings.ToLower(text), query)
 	}
 
+	filter := c.activityFilter
+	showTransfers := filter == activityFilterAll || filter == activityFilterTransfers
+	showEvents := filter == activityFilterAll
+	showProblems := filter == activityFilterAll || filter == activityFilterProblems
+	showWaiting := filter == activityFilterAll || filter == activityFilterWaiting ||
+		filter == activityFilterProblems
+
 	rows := make([]logRow, 0, 64)
-	for _, item := range c.recent {
-		name, folder := splitPath(item.Path)
-		text := name + "  —  " + folder
-		if !match(text) {
-			continue
+	if showTransfers {
+		for _, item := range c.recent {
+			name, folder := splitPath(item.Path)
+			text := name + "  —  " + folder
+			if !match(text) {
+				continue
+			}
+			rows = append(rows, logRow{
+				Icon: recentIcon(item.Kind), Text: text,
+				When: relativeTime(item.At, now), Path: item.Path, At: item.At,
+			})
 		}
-		rows = append(rows, logRow{
-			Icon: recentIcon(item.Kind), Text: text,
-			When: relativeTime(item.At, now), Path: item.Path, At: item.At,
-		})
 	}
-	for _, event := range c.activityEvents {
-		if !match(event.Text) {
-			continue
+	if showEvents {
+		for _, event := range c.activityEvents {
+			if !match(event.Text) {
+				continue
+			}
+			rows = append(rows, logRow{
+				Icon: event.Icon, Text: event.Text,
+				When: relativeTime(event.At, now), Path: event.Path, At: event.At,
+			})
 		}
-		rows = append(rows, logRow{
-			Icon: event.Icon, Text: event.Text,
-			When: relativeTime(event.At, now), Path: event.Path, At: event.At,
-		})
 	}
 
 	// Pinned on top: the one thing that needs a decision or a retry, and it
 	// has no event time of its own.
 	pinned := make([]logRow, 0, 8)
-	if held := len(engine.PendingDeletes.Paths()); held > 0 {
+	if held := len(engine.PendingDeletes.Paths()); held > 0 && showProblems {
 		pinned = append(pinned, logRow{
 			Icon: theme.NewErrorThemedResource(theme.ErrorIcon()),
 			Text: lt(
@@ -240,15 +281,17 @@ func (c *clientApp) buildActivityRows() []logRow {
 			When: lt("da decidere", "needs a decision"),
 		})
 	}
-	for _, issue := range engine.Issues.Snapshot() {
-		text := issue.Path + "  —  " + humanIssueReason(issue)
-		if !match(text) {
-			continue
+	if showWaiting {
+		for _, issue := range engine.Issues.Snapshot() {
+			text := issue.Path + "  —  " + humanIssueReason(issue)
+			if !match(text) {
+				continue
+			}
+			pinned = append(pinned, logRow{
+				Icon: theme.NewWarningThemedResource(theme.WarningIcon()),
+				Text: text, When: issueRetryText(issue, now), Path: issue.Path,
+			})
 		}
-		pinned = append(pinned, logRow{
-			Icon: theme.NewWarningThemedResource(theme.WarningIcon()),
-			Text: text, When: issueRetryText(issue, now), Path: issue.Path,
-		})
 	}
 
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].At.After(rows[j].At) })

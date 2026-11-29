@@ -37,7 +37,7 @@ func TestDifferencesTabListsLastAudit(t *testing.T) {
 	}
 
 	// The home tile leads to the list, not to the integrity settings.
-	c.navigate(sectionFiles, 3)
+	c.navigate(sectionFiles, filesTabDifferences)
 	if c.active != sectionFiles || c.fileTabs.SelectedIndex() != 3 {
 		t.Fatalf("il tile apre %v/tab %d, atteso File/Differenze", c.active, c.fileTabs.SelectedIndex())
 	}
