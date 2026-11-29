@@ -642,6 +642,31 @@ func TestSyncOnceDeletesRemoteOnlyWhenBaselineUnchanged(t *testing.T) {
 	})
 }
 
+// A known tombstone baseline is not the same as no baseline: when a one-way
+// mirror recreates a file that the NAS deleted, the copy must be uploaded
+// instead of being deleted again on every pass (a CPU-heavy feedback loop).
+func TestSyncOnceUploadsLocalRecreationAfterRemoteTombstone(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("delete_enabled", true, false)
+	recordBaseline(t, cfg, store, "recreated.txt", "", 0, "")
+	if err := os.WriteFile(filepath.Join(root, "recreated.txt"), []byte("contenuto"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nas := &fakeNAS{config: nasConfig(), manifest: "NASBOX_MANIFEST_V1\n" +
+		manifestLine("recreated.txt", "", 0, 1700000000000000000, "")}
+	transfers := &fakeTransfer{}
+	result, err := SyncOnce(cfg, store, nas, transfers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Uploaded != 1 || result.LocalDeleted != 0 {
+		t.Fatalf("ricreazione locale non caricata o file cancellato: %+v", result)
+	}
+	if _, err := os.Stat(filepath.Join(root, "recreated.txt")); err != nil {
+		t.Fatalf("il file locale non doveva essere cancellato: %v", err)
+	}
+}
+
 // The rename already moved the file to its new local path: it must not also be
 // uploaded to that path, which would create a second version and bump the clock.
 func TestSyncOnceRenameTargetIsNotUploadedTwice(t *testing.T) {

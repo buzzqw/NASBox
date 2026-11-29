@@ -319,7 +319,11 @@ func syncPass(
 
 	plan := func(path string, remoteState reconcile.RemoteState) (reconcile.Decision, error) {
 		var baseline *reconcile.Fingerprint
-		if entry, ok := entries[path]; ok && entry.Digest != "" {
+		// Keep tombstone baselines too (empty digest). Dropping them made a
+		// locally recreated file look like "unknown local history", so the
+		// planner deleted it instead of uploading it: a one-way mirror kept
+		// re-copying the same files every pass while the client deleted them.
+		if entry, ok := entries[path]; ok {
 			baseline = &reconcile.Fingerprint{
 				Digest: entry.Digest, Size: entry.Size,
 				MTimeNS: entry.MTimeNS, Causal: entry.Causal,

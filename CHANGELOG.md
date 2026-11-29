@@ -4,6 +4,18 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.28.7 - 2026-11-29
+
+Client 1.28.7, daemon 3.39.4 (unchanged).
+
+- **Fixed a CPU-heavy sync loop with one-way mirrors.** The planner discarded
+  known tombstone baselines (entries with no digest), so a file recreated by a
+  mirror inside the NASBox folder was treated as "unknown local history" and
+  deleted again instead of being uploaded. The mirror copied it back, the client
+  deleted it again, once per pass, keeping the GUI busy at tens of percent CPU.
+  Tombstone baselines are now passed to the planner, so a local recreation is
+  uploaded and the NAS tombstone is replaced. Added a regression test.
+
 ## 1.28.6 - 2026-11-29
 
 Client 1.28.6, daemon 3.39.4 (unchanged).
