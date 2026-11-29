@@ -47,9 +47,9 @@ func cmdChunkHas(ctx *Context) error {
 			continue
 		}
 		seen[digest] = true
-		if store.Has(digest) {
-			store.Touch(digest) // protegge il chunk riusato dalla GC
-		} else {
+		// One stat instead of two: HasAndTouch also protects reused chunks
+		// from GC by refreshing their mtime when needed.
+		if !store.HasAndTouch(digest) {
 			missing = append(missing, digest)
 		}
 	}

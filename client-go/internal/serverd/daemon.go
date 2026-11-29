@@ -73,7 +73,10 @@ func cmdDaemonForeground(ctx *Context) error {
 	if err := cmdRunOnce(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "passo di manutenzione fallito:", err)
 	}
-	maintenance := time.NewTimer(time.Duration(interval) * time.Minute)
+	period := time.Duration(interval) * time.Minute
+	first := nextMaintenanceDelay(ctx, period)
+	fmt.Printf("prossimo passo di manutenzione tra %s\n", first.Round(time.Minute))
+	maintenance := time.NewTimer(first)
 	defer maintenance.Stop()
 	// The lease watchdog must not wait for the maintenance interval: an
 	// abandoned global lock blocks every PC.
@@ -90,9 +93,31 @@ func cmdDaemonForeground(ctx *Context) error {
 			if err := cmdRunOnce(ctx); err != nil {
 				fmt.Fprintln(os.Stderr, "passo di manutenzione fallito:", err)
 			}
-			maintenance.Reset(time.Duration(interval) * time.Minute)
+			maintenance.Reset(period)
 		}
 	}
+}
+
+// nextMaintenanceDelay allinea il primo passo all'inizio della finestra di
+// scrub. Con un timer fisso di 12 h ancorato all'avvio, un demone partito alle
+// 08:19 faceva i passi alle 08:19 e 20:19: GC, fsck e quota non giravano mai.
+// Dopo il primo passo la cadenza resta quella configurata (12 h).
+func nextMaintenanceDelay(c *Context, interval time.Duration) time.Duration {
+	window := parseConfigInt(c.Config["CHUNK_SCRUB_WINDOW_HOURS"], 0)
+	if window <= 0 || window >= 24 {
+		return interval
+	}
+	startHour := parseConfigInt(c.Config["CHUNK_SCRUB_HOUR"], 3) % 24
+	now := c.now()
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	start := midnight.Add(time.Duration(startHour) * time.Hour)
+	if !now.Before(start) {
+		start = start.Add(24 * time.Hour)
+	}
+	if delay := start.Sub(now); delay > 0 {
+		return delay
+	}
+	return interval
 }
 
 func cmdStart(ctx *Context) error {

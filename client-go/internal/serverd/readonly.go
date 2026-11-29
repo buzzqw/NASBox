@@ -22,13 +22,30 @@ func runTrim(name string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// dfFields returns the data row of "df -Pk <path>", not the header.
+// dfFields returns the data row of "df -Pk <path>", not the header. Statfs
+// gives the same numbers without forking df on every metrics/print-config.
 func dfFields(root string) []string {
-	lines := strings.Split(runTrim("df", "-Pk", root), "\n")
-	if len(lines) < 2 {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(root, &stat); err != nil || stat.Blocks == 0 {
 		return nil
 	}
-	return strings.Fields(lines[1])
+	blocks, bfree, bavail := uint64(stat.Blocks), uint64(stat.Bfree), uint64(stat.Bavail)
+	bsize := uint64(stat.Bsize)
+	total := blocks * bsize
+	used := (blocks - bfree) * bsize
+	avail := bavail * bsize
+	percent := float64(0)
+	if used+avail > 0 {
+		percent = float64(used) * 100 / float64(used+avail)
+	}
+	return []string{
+		root,
+		strconv.FormatUint(total/1024, 10),
+		strconv.FormatUint(used/1024, 10),
+		strconv.FormatUint(avail/1024, 10),
+		fmt.Sprintf("%.0f%%", percent),
+		root,
+	}
 }
 
 func capabilityValues(ctx *Context) []string {
@@ -322,8 +339,11 @@ func cmdPrintConfig(ctx *Context) error {
 	}
 	flockOK := commandExists("flock")
 	shaOK := commandExists("sha256sum")
+	// capabilityValues spawns several subprocesses (nproc, df, rsync, ...):
+	// compute it once instead of twice per --print-config.
 	caps := ""
-	for _, line := range capabilityValues(ctx) {
+	capsList := capabilityValues(ctx)
+	for _, line := range capsList {
 		if strings.HasPrefix(line, "CAPABILITIES=") {
 			caps = strings.TrimPrefix(line, "CAPABILITIES=")
 		}
@@ -372,7 +392,7 @@ func cmdPrintConfig(ctx *Context) error {
 		"STATE_TEMP_MAX_AGE_HOURS=" + ctx.Config["STATE_TEMP_MAX_AGE_HOURS"],
 		"CAPABILITIES=" + caps,
 	}
-	for _, line := range capabilityValues(ctx) {
+	for _, line := range capsList {
 		if !strings.HasPrefix(line, "CAPABILITIES=") {
 			lines = append(lines, line)
 		}

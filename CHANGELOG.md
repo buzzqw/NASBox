@@ -4,6 +4,26 @@ Tutte le modifiche rilevanti di NASBox sono documentate in questo file.
 
 ## Unreleased
 
+## 3.39.2 - 2026-11-29
+
+Demone 3.39.2, client 1.28.4 (invariato).
+
+- **Manutenzione finalmente nella finestra notturna**: il primo passo dopo
+  l'avvio viene allineato a `CHUNK_SCRUB_HOUR`, poi resta la cadenza di 12 h.
+  Con un avvio alle 08:19 i passi cadevano alle 08:19 e 20:19 e GC, fsck e
+  quota chunk non giravano mai.
+- **Manifesto renderizzato una volta per passo** invece di due o tre volte
+  (audit orfani, fantasmi e digest chunk): meno lock sul journal e ~11 MB di
+  stringhe in meno per passo. L'audit di drift ora ha il suo stamp giornaliero.
+- **`--chunk-has` con un solo `stat` per digest** invece di due, e
+  **`--print-config` calcola le capability una sola volta** (~14 fork in meno).
+- **Web UI**: `/api/metrics` usa uno snapshot condiviso di 3 secondi e `statfs`
+  invece di forkare `df` a ogni richiesta (la scheda Stato lo chiama ogni 5 s).
+- **Correzioni**: `chunk-ingest` non registra più digest di un file troncato in
+  caso di errore di lettura; `fsck --repair` non rimuove più un chunk corrotto
+  se è ancora referenziato da uno snapshot; `LOG_RETENTION_DAYS` finalmente
+  rimuove i log ruotati vecchi.
+
 ## 1.28.4 - 2026-11-29
 
 Client 1.28.4, server 3.39.1 (invariato).

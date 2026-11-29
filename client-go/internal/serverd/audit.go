@@ -54,7 +54,7 @@ func auditPathIgnored(rel string) bool {
 
 // liveManifestPaths returns the encoded paths of live rows (a 64-hex digest).
 func (c *Context) liveManifestPaths() (map[string]bool, error) {
-	rows, err := c.renderManifest()
+	rows, err := c.cachedManifestRows()
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +245,7 @@ func cmdAuditAdopt(ctx *Context, args []string) error {
 // phantomPaths lists live rows whose file is gone. A path that exists as a
 // directory or a link is a shape the sync never wrote: left to a human.
 func (c *Context) phantomPaths() ([]string, error) {
-	rows, err := c.renderManifest()
+	rows, err := c.cachedManifestRows()
 	if err != nil {
 		return nil, err
 	}

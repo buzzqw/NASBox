@@ -45,6 +45,21 @@ func (s *ChunkStore) Touch(digest string) {
 	_ = os.Chtimes(path, now, now)
 }
 
+// HasAndTouch combines Has and Touch in one stat. --chunk-has receives up to
+// 100k digests per sync, so two stats per digest doubled the syscalls.
+func (s *ChunkStore) HasAndTouch(digest string) bool {
+	path := s.objectPath(digest)
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	if time.Since(info.ModTime()) >= touchInterval {
+		now := time.Now()
+		_ = os.Chtimes(path, now, now)
+	}
+	return true
+}
+
 // GCOptions configura una passata di garbage collection.
 type GCOptions struct {
 	Live     map[string]bool // digest di file interi presenti nel manifest vivo
@@ -311,7 +326,8 @@ type FsckReport struct {
 
 // Fsck rilegge ogni chunk e ne verifica lo SHA-256, poi controlla che meta e
 // snapshot puntino a chunk esistenti. Con repair rimuove solo ciò che è
-// ricostruibile (chunk corrotti, meta rotti): gli snapshot non si toccano.
+// ricostruibile: un chunk corrotto referenziato da uno snapshot NON va rimosso,
+// altrimenti si perde definitivamente una versione storica.
 func (s *ChunkStore) Fsck(repair bool) (FsckReport, error) {
 	var report FsckReport
 	problem := func(format string, args ...any) {
@@ -319,8 +335,33 @@ func (s *ChunkStore) Fsck(repair bool) (FsckReport, error) {
 			report.Problems = append(report.Problems, fmt.Sprintf(format, args...))
 		}
 	}
+	// Load snapshots first: their references decide whether a corrupt chunk
+	// may be deleted. If a snapshot is unreadable we are conservative and keep
+	// every corrupt object.
+	snapshots := map[string]*Snapshot{}
+	snapshotChunks := map[string]bool{}
+	snapshotsReadable := true
+	ids, err := s.ListSnapshots()
+	if err != nil {
+		return report, err
+	}
+	for _, id := range ids {
+		snap, loadErr := s.LoadSnapshot(id)
+		if loadErr != nil {
+			snapshotsReadable = false
+			report.SnapshotsBad++
+			problem("snapshot %s illeggibile", id)
+			continue
+		}
+		snapshots[id] = snap
+		for _, file := range snap.Files {
+			for _, chunk := range file.Chunks {
+				snapshotChunks[chunk] = true
+			}
+		}
+	}
 	present := map[string]bool{}
-	err := s.walkObjects(func(digest, path string, info os.FileInfo) error {
+	err = s.walkObjects(func(digest, path string, info os.FileInfo) error {
 		report.Objects++
 		file, err := os.Open(path)
 		if err != nil {
@@ -335,7 +376,7 @@ func (s *ChunkStore) Fsck(repair bool) (FsckReport, error) {
 		if hex.EncodeToString(hash.Sum(nil)) != digest {
 			report.Corrupt++
 			problem("chunk corrotto %s", digest)
-			if repair && os.Remove(path) == nil {
+			if repair && snapshotsReadable && !snapshotChunks[digest] && os.Remove(path) == nil {
 				report.Repaired++
 			}
 			return nil
@@ -371,15 +412,9 @@ func (s *ChunkStore) Fsck(repair bool) (FsckReport, error) {
 			report.Repaired++
 		}
 	}
-	ids, err := s.ListSnapshots()
-	if err != nil {
-		return report, err
-	}
 	for _, id := range ids {
-		snap, loadErr := s.LoadSnapshot(id)
-		if loadErr != nil {
-			report.SnapshotsBad++
-			problem("snapshot %s illeggibile", id)
+		snap, ok := snapshots[id]
+		if !ok {
 			continue
 		}
 		for _, file := range snap.Files {
@@ -397,7 +432,7 @@ func (s *ChunkStore) Fsck(repair bool) (FsckReport, error) {
 
 // liveDigests legge dal manifest vivo i digest dei file interi.
 func (c *Context) liveDigests() (map[string]bool, error) {
-	rows, err := c.renderManifest()
+	rows, err := c.cachedManifestRows()
 	if err != nil {
 		return nil, err
 	}

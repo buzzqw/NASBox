@@ -194,7 +194,9 @@ func ingestFileChunks(ctx *Context, full string, out io.Writer) error {
 			break
 		}
 		if readErr != nil {
-			return err
+			// err is the (nil) result of os.Open here: returning it would
+			// silently register a truncated file with valid-looking digests.
+			return readErr
 		}
 	}
 	digest := hex.EncodeToString(whole.Sum(nil))

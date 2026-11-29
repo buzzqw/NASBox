@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var version = "3.39.1"
+var version = "3.39.2"
 
 // LoadVersion allows a versioned binary to report its own version through a
 // small sidecar file next to the executable. This is how --server-update-install
@@ -75,6 +75,18 @@ type Context struct {
 	ScriptPath string
 	// Now makes maintenance scheduling testable; nil means time.Now.
 	Now func() time.Time
+	// passManifest is set for the duration of one maintenance pass so the
+	// ~11 MB manifest is rendered at most once per pass. Client verbs leave it
+	// nil and always read the current state.
+	passManifest func() ([]string, error)
+}
+
+// cachedManifestRows shares one manifest render across all checks of a pass.
+func (c *Context) cachedManifestRows() ([]string, error) {
+	if c.passManifest != nil {
+		return c.passManifest()
+	}
+	return c.renderManifest()
 }
 
 func (c *Context) now() time.Time {

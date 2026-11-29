@@ -10,8 +10,34 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+// The Stato tab polls /api/metrics every 5 s. A full probe reads several
+// /proc files, scans /proc/diskstats and forks df, so share one snapshot for a
+// few seconds across all open tabs.
+var webMetricsCache = struct {
+	sync.Mutex
+	at     map[string]time.Time
+	values map[string]map[string]string
+}{
+	at:     map[string]time.Time{},
+	values: map[string]map[string]string{},
+}
+
+func cachedWebMetrics(ctx *Context) map[string]string {
+	key := ctx.StateDir
+	webMetricsCache.Lock()
+	defer webMetricsCache.Unlock()
+	if value, ok := webMetricsCache.values[key]; ok && time.Since(webMetricsCache.at[key]) < 3*time.Second {
+		return value
+	}
+	value := keyValues(ctx.metricsLines())
+	webMetricsCache.values[key] = value
+	webMetricsCache.at[key] = time.Now()
+	return value
+}
 
 func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -106,7 +132,7 @@ func (ctx *Context) webHandler() http.Handler {
 		writeJSON(w, ctx.statusValues())
 	})
 	mux.HandleFunc("/api/metrics", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, keyValues(ctx.metricsLines()))
+		writeJSON(w, cachedWebMetrics(ctx))
 	})
 	mux.HandleFunc("/api/browse", func(w http.ResponseWriter, r *http.Request) {
 		relative := r.URL.Query().Get("path")

@@ -34,6 +34,17 @@ func (c *Context) maintainStateFiles() {
 			_ = os.Rename(item.path, item.path+".1")
 		}
 	}
+	// LOG_RETENTION_DAYS was documented but never applied: the size rotation
+	// above renames to ".1" and nothing ever removed that file.
+	logDays := parseConfigInt(c.Config["LOG_RETENTION_DAYS"], 30)
+	if logDays > 0 {
+		cutoff := c.now().Add(-time.Duration(logDays) * 24 * time.Hour)
+		for _, path := range []string{p.Events + ".1", p.ServerLog + ".1"} {
+			if info, err := os.Stat(path); err == nil && info.ModTime().Before(cutoff) {
+				_ = os.Remove(path)
+			}
+		}
+	}
 	hours := parseConfigInt(c.Config["STATE_TEMP_MAX_AGE_HOURS"], 24)
 	if hours <= 0 {
 		return
@@ -115,6 +126,21 @@ func parseConfigInt(raw string, fallback int64) int64 {
 
 func cmdRunOnce(ctx *Context) error {
 	p := ctx.paths()
+	// A pass may consult the manifest three times (chunk GC, orphan audit,
+	// phantom audit). Render it at most once: on a 98k-file share each render
+	// costs a full SQLite scan, an 11 MB string build and a journal lock.
+	var rows []string
+	var rowsErr error
+	rowsReady := false
+	ctx.passManifest = func() ([]string, error) {
+		if !rowsReady {
+			rows, rowsErr = ctx.renderManifest()
+			rowsReady = true
+		}
+		return rows, rowsErr
+	}
+	defer func() { ctx.passManifest = nil }()
+
 	trash := filepath.Join(ctx.ShareRoot, ".sync-trash")
 	versions := []trashVersion{}
 	_ = filepath.Walk(trash, func(path string, info os.FileInfo, err error) error {
@@ -163,7 +189,14 @@ func cmdRunOnce(ctx *Context) error {
 	ctx.maintainStateFiles()
 	ctx.maintainChunks()
 	ctx.backupState()
-	ctx.maintainAudit()
+	// The drift audit walks the whole share and Lstats ~98k manifest rows:
+	// once a day is enough, even though the daemon wakes every 12 hours.
+	auditHours := parseConfigInt(ctx.Config["AUDIT_INTERVAL_HOURS"], 24)
+	auditStamp := filepath.Join(p.Dir, "audit.stamp")
+	if auditHours <= 0 || stampOlderThan(auditStamp, time.Duration(auditHours)*time.Hour) {
+		ctx.maintainAudit()
+		touchStamp(auditStamp)
+	}
 	ctx.maintainNotifications()
 	now := strconv.FormatInt(time.Now().Unix(), 10)
 	if err := os.WriteFile(p.LastRun, []byte(now+"\n"), 0o600); err != nil {
