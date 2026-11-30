@@ -99,6 +99,38 @@ The desktop client keeps the everyday path short:
 
 Press **Ctrl+K** to find a file, folder or action from anywhere.
 
+## Ghost mode: browse without syncing
+
+Sometimes you want the NAS files without turning a PC into another synchronized
+copy. **Ghost mode** opens the client, lets you browse and move files manually, and
+keeps the sync engine completely idle: no filesystem watcher, no change feed, no
+automatic upload, download or delete.
+
+```bash
+# Per-session consultation mode
+nasbox-go -ghost gui
+
+# Or use the launcher installed by the .deb / install.sh
+nasbox-ghost
+```
+
+Typical uses:
+
+- a borrowed or shared PC where you do not want a full local mirror;
+- a support or consulting machine that only needs to fetch a few files;
+- a kiosk or secondary desktop that should not react to background changes;
+- troubleshooting the NAS without starting another sync client.
+
+Ghost mode is **not read-only**: browsing, downloading and explicit uploads still
+work. What it refuses are commands that start or alter the sync engine:
+
+```text
+sync · undo · confirm-delete · remote-restore · prune-trash
+```
+
+For a dedicated consultation installation, set `"mode": "ghost"` in `client.json`
+so the GUI starts in ghost mode at every login, including autostart.
+
 ## Quick start
 
 ### 1. On the NAS
