@@ -35,13 +35,29 @@ type Connection struct {
 // so the transport options can never drift apart.
 type Client struct {
 	cfg  *config.Config
-	Host string
 	User string
+
+	mu   sync.RWMutex
 	conn Connection
 }
 
+// New builds a client on the route that actually works. A plain LAN setup (the
+// test configs and most installs) keeps the cheap, network-free constructor;
+// as soon as a WAN address or a bastion is configured the routes are probed in
+// priority order, exactly like NewResolved. Without this the engine would pin
+// itself to the LAN address and never fall back to the bastion.
 func New(cfg *config.Config) *Client {
-	return NewWithConnection(cfg, Connection{Host: cfg.String("nas_lan")})
+	if strings.TrimSpace(cfg.String("nas_wan")) == "" && strings.TrimSpace(cfg.String("jump_host")) == "" {
+		return NewWithConnection(cfg, Connection{Host: cfg.String("nas_lan")})
+	}
+	conn, err := ResolveConnection(cfg)
+	if err != nil {
+		// Keep the old behaviour (try the LAN anyway) so a transient probe
+		// failure produces the same SSH error the user already recognizes
+		// instead of a constructor that cannot even build a client.
+		conn = Connection{Host: cfg.String("nas_lan")}
+	}
+	return NewWithConnection(cfg, conn)
 }
 
 // NewWithConnection constructs a client on an already resolved route. Tests use
@@ -49,7 +65,6 @@ func New(cfg *config.Config) *Client {
 func NewWithConnection(cfg *config.Config, conn Connection) *Client {
 	return &Client{
 		cfg:  cfg,
-		Host: conn.Host,
 		User: cfg.String("nas_user"),
 		conn: conn,
 	}
@@ -65,15 +80,39 @@ func NewResolved(cfg *config.Config) (*Client, error) {
 	return NewWithConnection(cfg, conn), nil
 }
 
+// SetConnection switches the client to another route. It is safe to call while
+// other goroutines are building SSH/rsync commands: the runner uses it when the
+// laptop moves between the home LAN and the bastion.
 func (c *Client) SetConnection(conn Connection) {
+	c.mu.Lock()
 	c.conn = conn
-	c.Host = conn.Host
+	c.mu.Unlock()
 }
 
-func (c *Client) Connection() Connection { return c.conn }
+func (c *Client) Connection() Connection {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.conn
+}
+
+// RefreshConnection re-probes the configured routes and switches to the first
+// working one. It reports whether the route changed and mirrors Python's
+// engine, which re-resolved the NAS connection every 30 seconds.
+func (c *Client) RefreshConnection() (Connection, bool, error) {
+	conn, err := ResolveConnection(c.cfg)
+	if err != nil {
+		return c.Connection(), false, err
+	}
+	current := c.Connection()
+	if conn == current {
+		return current, false, nil
+	}
+	c.SetConnection(conn)
+	return conn, true, nil
+}
 
 // Builder returns the shared SSH transport builder for this client's route.
-func (c *Client) Builder() *SSHBuilder { return NewSSHBuilder(c.cfg, c.conn) }
+func (c *Client) Builder() *SSHBuilder { return NewSSHBuilder(c.cfg, c.Connection()) }
 
 // shlexQuote is the Go counterpart of Python's shlex.quote: a value is left
 // bare only when it contains exclusively ASCII word characters or @%+=:,./-.
@@ -202,9 +241,17 @@ func (b *SSHBuilder) Options() []string {
 		"-o", "ServerAliveInterval=30",
 	}
 	if b.cfg.Bool("ssh_multiplexing") && b.socketDir != "" {
+		// %C hashes only local/remote host, port and user; it does not include
+		// ProxyJump. A separate name per route stops a still-open direct
+		// master from being reused after the client switched to the bastion
+		// (or the other way round).
+		controlPath := b.socketDir + "/cm-%C"
+		if b.conn.ViaJump {
+			controlPath = b.socketDir + "/cm-jump-%C"
+		}
 		opts = append(opts,
 			"-o", "ControlMaster=auto",
-			"-o", "ControlPath="+b.socketDir+"/cm-%C",
+			"-o", "ControlPath="+controlPath,
 			"-o", "ControlPersist="+strconv.Itoa(controlPersist(b.cfg)),
 		)
 	}

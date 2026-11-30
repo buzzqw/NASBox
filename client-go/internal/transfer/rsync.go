@@ -113,7 +113,7 @@ func (t *Transfer) shouldCompress() bool {
 	case "off":
 		return false
 	default:
-		ip := net.ParseIP(t.client.Host)
+		ip := net.ParseIP(t.client.Connection().Host)
 		return ip == nil || !ip.IsPrivate()
 	}
 }

@@ -345,6 +345,75 @@ func TestResolveConnectionPriority(t *testing.T) {
 	}
 }
 
+// A long-running GUI used to pin itself to nas_lan: New() ignored nas_wan and
+// jump_host, so a client opened behind the bastion timed out on the LAN address
+// even though plain ssh through the bastion worked. New() must now select the
+// same route ResolveConnection does.
+func TestNewUsesBastionWhenOnlyJumpReachable(t *testing.T) {
+	old := probePort
+	t.Cleanup(func() { probePort = old })
+	cfg := testConfig()
+	cfg.Set("jump_port", 2223, false)
+	probePort = func(host string, _ int, _ time.Duration) bool {
+		return host == "bastion.example"
+	}
+
+	client := New(cfg)
+	if got := client.Connection(); got != (Connection{Host: "192.168.1.119", ViaJump: true}) {
+		t.Fatalf("connection = %+v", got)
+	}
+	opts := strings.Join(client.Builder().Options(), " ")
+	if !strings.Contains(opts, "ProxyJump=jumpuser@bastion.example:2223") {
+		t.Fatalf("bastion route lost ProxyJump: %s", opts)
+	}
+	if got := client.Builder().Target(); got != "andres@192.168.1.119" {
+		t.Fatalf("target = %q", got)
+	}
+}
+
+func TestNewKeepsDirectLanWithoutWanOrJump(t *testing.T) {
+	old := probePort
+	t.Cleanup(func() { probePort = old })
+	probePort = func(string, int, time.Duration) bool {
+		t.Fatal("New must not probe when neither nas_wan nor jump_host is set")
+		return false
+	}
+	cfg := config.New("")
+	cfg.Set("nas_lan", "192.168.1.119", false)
+	cfg.Set("nas_user", "andres", false)
+	if got := New(cfg).Connection(); got != (Connection{Host: "192.168.1.119"}) {
+		t.Fatalf("connection = %+v", got)
+	}
+}
+
+func TestRefreshConnectionSwitchesRoute(t *testing.T) {
+	old := probePort
+	t.Cleanup(func() { probePort = old })
+	cfg := testConfig()
+	cfg.Set("jump_port", 2223, false)
+	reachable := map[string]bool{"192.168.1.119": true}
+	probePort = func(host string, _ int, _ time.Duration) bool { return reachable[host] }
+
+	client := NewWithConnection(cfg, Connection{Host: "192.168.1.119"})
+	conn, changed, err := client.RefreshConnection()
+	if err != nil || changed {
+		t.Fatalf("unchanged route reported change=%v err=%v conn=%+v", changed, err, conn)
+	}
+
+	// Laptop moved away from home: only the bastion answers now.
+	reachable = map[string]bool{"bastion.example": true}
+	conn, changed, err = client.RefreshConnection()
+	if err != nil || !changed {
+		t.Fatalf("route change not detected: changed=%v err=%v", changed, err)
+	}
+	if !conn.ViaJump || conn.Host != "192.168.1.119" {
+		t.Fatalf("unexpected route after refresh: %+v", conn)
+	}
+	if opts := strings.Join(client.Builder().Options(), " "); !strings.Contains(opts, "ProxyJump=") {
+		t.Fatalf("client did not adopt the bastion: %s", opts)
+	}
+}
+
 func TestHostKeyFingerprintsSynthetic(t *testing.T) {
 	var calls [][]string
 	fakeRunCommand(t, func(_ context.Context, stdin []byte, name string, args ...string) ([]byte, []byte, error) {

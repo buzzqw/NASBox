@@ -77,6 +77,17 @@ type Runner struct {
 	skippedReported  map[string]bool
 }
 
+// connectionRecheckInterval mirrors Python's HOST_RECHECK_SECONDS: the route is
+// re-probed often enough that closing the laptop on the home LAN and reopening
+// it behind the bastion recovers without restarting the client.
+const connectionRecheckInterval = 30 * time.Second
+
+// connectionRefresher is implemented by remote.Client; the test fakes are not,
+// so they keep running without any network probe.
+type connectionRefresher interface {
+	RefreshConnection() (remote.Connection, bool, error)
+}
+
 // persistedManifestRevision lets a restarted client ask for a delta instead of
 // downloading the whole 11 MB manifest again. The cursor is bound to the
 // repository id: a different NAS must never be merged with an old snapshot.
@@ -401,6 +412,8 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	connTicker := time.NewTicker(connectionRecheckInterval)
+	defer connTicker.Stop()
 	// Converge immediately after a login or restart instead of waiting for the
 	// first poll tick, which can be several minutes away.
 	r.SyncNow()
@@ -408,6 +421,8 @@ func (r *Runner) Run(ctx context.Context) error {
 		select {
 		case path := <-watcher.Events():
 			r.markDirty(path)
+		case <-connTicker.C:
+			r.refreshConnection()
 		case <-ticker.C:
 			r.mu.Lock()
 			fullDue := r.lastFullSync.IsZero() || time.Since(r.lastFullSync) >= fullPullInterval
@@ -573,6 +588,37 @@ func (r *Runner) Run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// refreshConnection re-probes the routes every connectionRecheckInterval. The
+// Python engine did the same; without it a long-running GUI keeps using the
+// route it picked at startup and never notices that the laptop moved from the
+// home LAN to the bastion (or back).
+func (r *Runner) refreshConnection() {
+	refresher, ok := r.client.(connectionRefresher)
+	if !ok {
+		return
+	}
+	conn, changed, err := refresher.RefreshConnection()
+	if err != nil || !changed {
+		return
+	}
+	detail := "rotta NAS: " + conn.Host
+	if conn.ViaJump {
+		detail += " via bastione"
+	}
+	r.emit("status", detail)
+	if r.logger != nil {
+		_ = r.logger.Event("INFO", "-", detail)
+	}
+	// The old route may have missed change-feed windows and a failed pass may
+	// have left a five-minute backoff: a working route deserves an immediate
+	// attempt, so clear the backoff and request a full pass.
+	r.mu.Lock()
+	r.backoff = 0
+	r.nextTry = time.Time{}
+	r.mu.Unlock()
+	r.markDirty("")
 }
 
 // loadManifest keeps a client-side snapshot and applies server deltas. A full
