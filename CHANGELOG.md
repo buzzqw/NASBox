@@ -4,6 +4,19 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.31.3 - 2026-11-30
+
+Client 1.31.3, daemon 3.39.5 (unchanged).
+
+- **The client artifact is streamed, not read into a 30 s timeout.** The
+  updater downloaded the new binary with the same helper used for the small
+  manifest, which kills the ssh process after 30 seconds: on the laptop behind
+  the bastion a 31 MB artifact takes ~47 s, so `update-install` failed with
+  `ssh: signal: killed` while the same release installed fine on the LAN.
+  `StreamRemoteFile` now copies the artifact straight to disk with a 30 minute
+  budget (verified end to end at 0.7 MB/s over the bastion); the memory buffer
+  is gone too.
+
 ## 1.31.2 - 2026-11-30
 
 Client 1.31.2, daemon 3.39.5 (unchanged).
