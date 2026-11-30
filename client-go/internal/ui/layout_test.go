@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"fmt"
 	"nasbox-go/internal/update"
 	"os"
 	"strings"
@@ -438,15 +439,23 @@ func TestHomeDashboardFitsWithoutScrolling(t *testing.T) {
 	c.showSection(sectionStatus)
 	c.setAdvanced(true, false)
 	now := time.Now()
-	for index := 0; index < 6; index++ {
+	// Distinct paths: five visible rows after grouping, the worst case.
+	for index := 0; index < 7; index++ {
 		c.recent = append(c.recent, recentItem{
-			Path: "Documenti/Progetti/preventivo.txt", Kind: "down", At: now.Add(-time.Duration(index) * time.Minute),
+			Path: fmt.Sprintf("Documenti/Progetti/preventivo-%d.txt", index), Kind: "down",
+			At: now.Add(-time.Duration(index+1) * time.Minute),
 		})
 	}
 	c.renderRecent()
 	c.refreshHomeSummary()
 	c.applyStatusUI(statusOK, "Sincronizzato: 1 caricamento, 2 download, 0 eliminazioni, 0 conflitti.")
-	if height := c.homeBox.MinSize().Height; height > 620 {
+	c.updateMetricsUI(map[string]string{
+		"VERSION": "3.39.6", "DISK_USAGE_PERCENT": "76", "DISK_AVAILABLE_BYTES": "14672235158",
+		"LOAD_1": "0.24", "MEM_AVAILABLE_BYTES": "3221225472", "UPTIME_SECONDS": "90061",
+		"NASBOX_LOCK_HELD": "false", "NASBOX_LOCK_PHASE": "idle", "NASBOX_QUEUE_COUNT": "0",
+	})
+	// A 1000x730 window leaves about 600 px for the page: stay well below it.
+	if height := c.homeBox.MinSize().Height; height > 580 {
 		t.Fatalf("la home e' alta %.0f px: non entra in una finestra normale senza scorrere", height)
 	}
 }

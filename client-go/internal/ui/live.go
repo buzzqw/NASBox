@@ -194,7 +194,9 @@ func (c *clientApp) renderRecent() {
 		return
 	}
 	now := time.Now()
-	for _, group := range groupRecent(c.recent, 7) {
+	// Five rows: enough to see what just happened, and the card stays shorter
+	// than the NAS panel beside it, so the home fits without scrolling.
+	for _, group := range groupRecent(c.recent, 5) {
 		title := widget.NewLabel(recentGroupText(group))
 		title.Truncation = fyne.TextTruncateEllipsis
 		when := widget.NewLabel(relativeTime(group.At, now))

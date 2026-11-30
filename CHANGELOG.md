@@ -4,6 +4,20 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.31.6 - 2026-11-30
+
+Client 1.31.6, daemon 3.39.6 (unchanged).
+
+- **The home really fits now, with a margin.** 1.31.5 was still about ten
+  pixels too tall on a 1000x730 window, so the scrollbar stayed. Three more
+  rows of slack were found without removing anything useful: the recent list
+  shows five grouped rows (the "see all" link opens the full timeline), the
+  NAS health line no longer repeats the uptime (it is on the NAS page, where
+  the whole sample lives), and the tools caption shares its line with the
+  three buttons instead of taking a row of its own. The worst case with
+  counters and seven recent events is now ~554 px; the regression test pins it
+  under 580.
+
 ## 1.31.5 - 2026-11-30
 
 Client 1.31.5, daemon 3.39.6 (unchanged).

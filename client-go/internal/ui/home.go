@@ -75,10 +75,12 @@ func (c *clientApp) statusView() fyne.CanvasObject {
 	)
 
 	columns := container.NewGridWithColumns(2, c.buildRecentCard(), c.buildNASCard())
-	toolsTitle := c.cardTitle(tr("ui.home.more_actions", nil))
 	// Counters and technical tools are for people who want them: the simple
-	// home is the state, what changed and the NAS space.
-	c.advancedHome = []fyne.CanvasObject{stats, toolsTitle, more}
+	// home is the state, what changed and the NAS space. The tools share the
+	// line with their caption: as two separate rows they cost an extra 33 px,
+	// which was exactly what pushed the page past the window.
+	tools := container.NewHBox(c.cardTitle(tr("ui.home.more_actions", nil)), more)
+	c.advancedHome = []fyne.CanvasObject{stats, tools}
 	c.homeBox = container.NewVBox(
 		c.buildBanner(),
 		c.buildNeedsCard(),
@@ -89,8 +91,7 @@ func (c *clientApp) statusView() fyne.CanvasObject {
 		columns,
 		c.bandwidthRow(),
 		c.buildHomeSummary(),
-		toolsTitle,
-		more,
+		tools,
 	)
 	c.refreshNeeds()
 	return container.NewPadded(c.homeBox)

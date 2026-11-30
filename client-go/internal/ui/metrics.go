@@ -339,11 +339,10 @@ func homeHealthText(sample metrics.Sample) string {
 		ram = fmt.Sprintf("%s / %s (%.0f%%)", humanBytes(used), humanBytes(sample.MemTotalBytes),
 			float64(used)*100/float64(sample.MemTotalBytes))
 	}
+	// CPU, memory and health only: the uptime used to wrap this line onto a
+	// second row in the home card without adding anything to act on. It stays
+	// on the NAS page, where the full sample is shown.
 	parts := []string{fmt.Sprintf("CPU %s", cpu), fmt.Sprintf("RAM %s", ram)}
-	if sample.UptimeSeconds > 0 {
-		parts = append(parts, fmt.Sprintf("up %dd %02dh", sample.UptimeSeconds/86400,
-			(sample.UptimeSeconds%86400)/3600))
-	}
 	if warnings := metrics.HealthWarnings(sample); len(warnings) > 0 {
 		parts = append(parts, tr("metrics.health_warning", map[string]any{"areas": strings.Join(warnings, ", ")}))
 	} else {
