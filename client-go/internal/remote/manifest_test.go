@@ -38,14 +38,27 @@ func TestParseManifestHandlesFileAndTombstone(t *testing.T) {
 func TestParseManifestAllowsBlankEventTimestamp(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	data := []byte("NASBOX_MANIFEST_V1\n" +
-		"legacy.txt\t" + digest + "\t5\t1000\t\t\t\n")
+		"legacy.txt\t" + digest + "\t5\t1700000000000000000\t\t\t\n")
 	entries, err := ParseManifest(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := classify.RemoteState{Kind: "FILE", Digest: digest, Size: 5, MTimeNS: 1000}
+	want := classify.RemoteState{Kind: "FILE", Digest: digest, Size: 5, MTimeNS: 1700000000000000000}
 	if got := entries["legacy.txt"]; got != want {
 		t.Fatalf("legacy row = %+v, want %+v", got, want)
+	}
+}
+
+func TestParseManifestNormalizesLegacySecondMTime(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	data := []byte("NASBOX_MANIFEST_V1\n" +
+		"legacy-seconds.txt\t" + digest + "\t5\t1700000000\t7701c755\t1700000000\t\n")
+	entries, err := ParseManifest(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entries["legacy-seconds.txt"].MTimeNS; got != 1700000000*1_000_000_000 {
+		t.Fatalf("mtime secondi non normalizzato: %d", got)
 	}
 }
 

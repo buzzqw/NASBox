@@ -74,6 +74,12 @@ func parseManifestRow(line []byte, requireEventTimestamp bool) (string, classify
 	if err != nil {
 		return "", classify.RemoteState{}, fmt.Errorf("manifest: mtime non valido per %q: %w", path, err)
 	}
+	// Legacy audit/adopt rows stored seconds instead of nanoseconds. Treat a
+	// plausible Unix-seconds value as such: otherwise the delete precondition
+	// sends mtime=1 and the server correctly answers STALE forever.
+	if mtimeNS >= 1_000_000_000 && mtimeNS < 1_000_000_000_000 {
+		mtimeNS *= 1_000_000_000
+	}
 	eventSeconds := int64(0)
 	if len(fields[5]) != 0 || requireEventTimestamp {
 		eventSeconds, err = strconv.ParseInt(string(fields[5]), 10, 64)

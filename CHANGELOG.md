@@ -4,6 +4,16 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.33.4 - 2026-11-30
+
+Client 1.33.4, daemon 3.40.0 (unchanged).
+
+- **Deletes no longer stay STALE forever on legacy manifest rows.** Some old
+  audit/adopt rows stored mtime in Unix seconds instead of nanoseconds. The
+  client interpreted `1700000000` as nanoseconds, sent `mtime=1` as the delete
+  precondition and the server correctly answered STALE on every pass. The
+  manifest parser now normalizes plausible second values to nanoseconds.
+
 ## 1.33.3 - 2026-11-30
 
 Client 1.33.3, daemon 3.40.0 (unchanged).
