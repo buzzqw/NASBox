@@ -4,6 +4,21 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.32.0 - 2026-11-30
+
+Client 1.32.0, daemon 3.40.0. No manifest, journal o intent format change.
+
+- **Sync safety:** pull-only clients no longer delete or rename files on the NAS; adopted files and tombstones now update the local baseline, preventing a later recreation from being deleted by mistake.
+- **Path safety:** chunk download temporaries and resume sidecars refuse symlinks; pull renames validate both source and destination inside the local root.
+- **Ghost and uploads:** `-ghost` rejects sync-engine commands, same-path uploads keep the original file, rsync publishes new staged files instead of reporting a false success, and explicit uploads use monotonic causal versions.
+- **Manual downloads and restore:** single-file downloads keep the previous local copy, NAS version restore uses the negotiated backend, and failed restores attempt rollback.
+- **Server reliability:** concurrent metrics counters are synchronized, retention uses the history suffix timestamp, and a missing share root fails closed before file-state or publish operations.
+- **Recovery and updates:** the Go daemon updater verifies the running version and rolls back on failure; CLI and GUI now discover native Go daemon updates as well as legacy bash updates.
+- **Retry and guards:** failed passes requeue consumed work, waiting files wake at their retry deadline, unexamined isolation batches stay visible, and incoming remote deletions honor the cumulative guard.
+- **Web UI:** long upload names return an error instead of holding the global lease forever, partial TLS configuration is rejected, and share-link creation/revocation is fsynced.
+- **Desktop usability:** Browse is asynchronous and ignores stale responses, settings save valid values immediately, ignored differences reset after a new audit, search retries use backoff, and Activity/Problems/delete confirmation behave consistently.
+- **Compatibility and packaging:** newline filenames work in history/conflicts, cross-device restore has a copy fallback, leading/trailing spaces in filenames are preserved, README versions are current, and the `.deb` no longer requires rsync for the default chunks backend.
+
 ## 1.31.6 - 2026-11-30
 
 Client 1.31.6, daemon 3.39.6 (unchanged).

@@ -3,8 +3,8 @@
 NASBox keeps a folder in sync across your computers through **your own NAS**.
 Your files stay on your hardware: no account, no subscription, no third-party
 cloud. Think of it as a self-hosted Dropbox. Both the desktop client and the NAS
-daemon are written in **Go**; the current release is client **1.31.6** and daemon
-**3.39.6**.
+daemon are written in **Go**; the current release is client **1.32.0** and daemon
+**3.40.0**.
 
 - **Sync that just works** — edit a file on one PC and it appears on the others
   within seconds, at home or over the Internet through SSH.
