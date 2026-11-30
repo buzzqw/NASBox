@@ -4,6 +4,31 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.31.0 - 2026-11-30
+
+Client 1.31.0, daemon 3.39.5 (unchanged).
+
+- **Quick exclusion profiles are back.** The Python client let you add a bundle
+  of typical exclusions (LaTeX, development, Office, system) with one click; the
+  Go client had dropped the buttons and kept the patterns hardcoded. Settings
+  now offers the four profiles again, with the exact patterns shown before you
+  add them and written into the editable list, so you can remove them one by
+  one before saving. Patterns the client already applies on every PC are
+  reported as "already active" instead of being duplicated: the list only ever
+  shows what you actually control, and the "always excluded" rules are listed in
+  full on the same page. The bundles gained what was still missing: Office
+  `*.tmp`, `~WRL*`, `~WRD*`; development `.npm`, `.yarn`, `.pnpm-store`,
+  `.cargo`, `obj`, `coverage`, `*.tsbuildinfo`; system `.directory`,
+  `.Spotlight-V100`, `.Trashes`, `lost+found`; LaTeX `*.synctex`.
+- **`*.log` and `*.out` are no longer excluded everywhere.** Treating every log
+  as LaTeX output meant real application logs stopped syncing with no visible
+  reason. A `.log`/`.out` is now skipped only when its own document sits beside
+  it (`report.log` next to `report.tex` or `report.ltx`); everywhere else those
+  files sync normally. The check guards the scan, the plan and the remote
+  manifest alike, so a skipped file can never be mistaken for a local deletion.
+  The LaTeX profile is still available for those who want the blunt rule
+  everywhere.
+
 ## 1.30.2 - 2026-11-30
 
 Client 1.30.2, daemon 3.39.5 (unchanged).

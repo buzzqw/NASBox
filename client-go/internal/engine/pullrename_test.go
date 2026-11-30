@@ -176,6 +176,8 @@ func TestSyncOnceAppliesRemoteRenameWithoutDownloading(t *testing.T) {
 func TestExcludedRowsArePrunedOncePerRuleSet(t *testing.T) {
 	cfg, store, _ := setupTest(t)
 	repo := cfg.LocalRepositoryID()
+	// A .log is pruned only when its LaTeX document is in the same folder.
+	writeFile(t, cfg.LocalRoot(), "progetto/server.tex", "x")
 	for _, path := range []string{"progetto/build/out.bin", "progetto/nota.txt", "progetto/server.log"} {
 		if err := store.RecordEntry(repo, path, state.EntryState{Digest: digest(path), Size: 3, MTimeNS: 1}); err != nil {
 			t.Fatal(err)

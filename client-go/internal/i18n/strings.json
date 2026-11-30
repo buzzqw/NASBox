@@ -5967,8 +5967,36 @@
     "en": "Sync exclusions"
   },
   "ui.settings.exclude_note": {
-    "it": "Un pattern per riga (es. node_modules/, *.tmp). Vale in entrambe le direzioni.",
-    "en": "One pattern per line (e.g. node_modules/, *.tmp). Applies in both directions."
+    "it": "Un pattern per riga (es. node_modules/, *.tmp). Vale in entrambe le direzioni. Le regole di sistema qui sotto restano sempre attive: togliere una riga dall'elenco non le riattiva.",
+    "en": "One pattern per line (e.g. node_modules/, *.tmp). Applies in both directions. The system rules below always stay active: removing a line from the list does not re-enable them."
+  },
+  "ui.settings.exclude_profiles_title": {
+    "it": "Profili rapidi",
+    "en": "Quick profiles"
+  },
+  "ui.settings.exclude_profile_note": {
+    "it": "Un profilo scrive i suoi pattern nell'elenco qui sopra: puoi toglierli uno per uno prima di salvare. I pattern già attivi per tutti i PC non vengono duplicati.",
+    "en": "A profile writes its patterns into the list above: you can remove them one by one before saving. Patterns already active on every PC are not duplicated."
+  },
+  "ui.settings.exclude_profile_preview": {
+    "it": "Il profilo aggiunge: {patterns}",
+    "en": "The profile adds: {patterns}"
+  },
+  "ui.settings.exclude_profile_hint": {
+    "it": "Aggiunge le righe all'elenco senza salvare: rileggile e togli quello che non vuoi.",
+    "en": "Adds the lines to the list without saving: review them and remove what you do not want."
+  },
+  "ui.settings.exclude_defaults": {
+    "it": "Sempre escluse, su ogni PC ({count} pattern)",
+    "en": "Always excluded, on every PC ({count} patterns)"
+  },
+  "settings.profile_added_mixed": {
+    "it": "{added} esclusioni aggiunte, {covered} già attive su ogni PC. Salva per applicarle.",
+    "en": "{added} exclusions added, {covered} already active on every PC. Save to apply them."
+  },
+  "settings.profile_nothing_added": {
+    "it": "Nessuna nuova esclusione: il profilo è già nell'elenco o attivo su ogni PC.",
+    "en": "Nothing new to add: the profile is already in the list or active on every PC."
   },
   "ui.settings.exclude_placeholder": {
     "it": "node_modules/\n*.tmp",

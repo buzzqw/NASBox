@@ -163,6 +163,24 @@ In *Settings → Folders & mirrors* you can:
 - add **exclusion patterns** (for example `*.tmp`); the most common development
   folders (build output, caches, `.git`…) are already excluded the same way on every PC.
 
+The page shows the **rules that are always active on every PC** (the exact count
+is listed there: VCS metadata, build/cache folders, tool caches, editor backups,
+Office lock files, system junk) and makes clear that deleting a line from your
+own list does not re-enable them. Your list only adds patterns, in both directions.
+
+**Quick profiles** write a prepared bundle of patterns into your list: LaTeX
+build files, development/build output, Office temporary files, system junk. The
+window shows exactly which patterns the profile contains before you add it, the
+lines appear in the editable list, and nothing is saved until you press *Save
+exclusions* — so you can drop what you do not want. Patterns that are already
+always active are reported as such and not duplicated.
+
+One rule is automatic and needs no profile: a `.log` or `.out` file is skipped
+when its LaTeX document is in the same folder (`report.log` beside
+`report.tex`/`report.ltx`). Every other `.log`/`.out` — application logs,
+compiler output — syncs normally. The LaTeX profile can still exclude them
+everywhere if you prefer the blunt rule.
+
 Excluding a folder **never deletes** what is already there.
 
 ## 9. Consultation mode (ghost)

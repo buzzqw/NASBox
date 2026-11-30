@@ -66,7 +66,7 @@ func excludedReference(cfg *config.Config, path string) bool {
 			}
 		}
 	}
-	return false
+	return latexBuildLog(cfg.LocalRoot(), normalized)
 }
 
 func TestCompiledExcludeMatchesReference(t *testing.T) {

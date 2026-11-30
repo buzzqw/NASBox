@@ -22,14 +22,15 @@ func TestSharedExclusionsCoverBuildOutputOnEveryClient(t *testing.T) {
 		"progetto/.cache/y",
 		"progetto/modulo.o",
 		"progetto/modulo.obj",
-		"progetto/server.log",
-		"progetto/build.out",
+		"progetto/documento.aux",
 	} {
 		if !excluded(cfg, path) {
 			t.Fatalf("percorso non escluso: %s", path)
 		}
 	}
-	// User content with similar names must still be synced.
+	// User content with similar names must still be synced. A *.log or *.out is
+	// no longer excluded by name: application logs sync everywhere, and only a
+	// LaTeX build log beside its own .tex is skipped (see exclude_latex_test.go).
 	for _, path := range []string{
 		"progetto/build-guide.md",
 		"progetto/distribuzione/nota.txt",
@@ -37,6 +38,8 @@ func TestSharedExclusionsCoverBuildOutputOnEveryClient(t *testing.T) {
 		"progetto/loghi/logo.png",
 		"progetto/cache-privata.txt",
 		"progetto/outline.tex",
+		"progetto/server.log",
+		"progetto/build.out",
 	} {
 		if excluded(cfg, path) {
 			t.Fatalf("contenuto utente escluso per errore: %s", path)

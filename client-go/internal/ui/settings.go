@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nasbox-go/internal/engine"
 	"nasbox-go/internal/i18n"
 )
 
@@ -338,6 +339,12 @@ func scheduleTimes(current string) []string {
 // excludePatternsSetting edits the rsync-style patterns ignored in both
 // directions. One pattern per line keeps the same format as the Python
 // settings tab and the client.json array.
+//
+// The page deliberately shows three things a user needs before touching the
+// list: the always-on rules (which cannot be removed), the exact patterns a
+// quick profile would write, and the resulting lines in the editor. Adding a
+// profile never saves by itself: the patterns appear in the box, where they
+// can be trimmed one by one before pressing Save.
 func (c *clientApp) excludePatternsSetting() fyne.CanvasObject {
 	entry := widget.NewMultiLineEntry()
 	entry.SetMinRowsVisible(10)
@@ -347,14 +354,66 @@ func (c *clientApp) excludePatternsSetting() fyne.CanvasObject {
 	entry.CursorRow, entry.CursorColumn = 0, 0
 	entry.Refresh()
 	entry.SetPlaceHolder(tr("ui.settings.exclude_placeholder", nil))
+
+	always := alwaysActiveSet()
+	names := make([]string, 0, len(excludeProfiles))
+	profiles := make(map[string]excludeProfile, len(excludeProfiles))
+	for _, profile := range excludeProfiles {
+		name := tr(profile.key, nil)
+		names = append(names, name)
+		profiles[name] = profile
+	}
+	preview := c.note("")
+	profileSelect := widget.NewSelect(names, func(name string) {
+		profile, ok := profiles[name]
+		if !ok {
+			preview.SetText("")
+			return
+		}
+		preview.SetText(tr("ui.settings.exclude_profile_preview", map[string]any{
+			"patterns": strings.Join(profile.patterns, "  "),
+		}))
+	})
+	profileSelect.PlaceHolder = tr("settings.exclude_profile_label", nil)
+	if len(names) > 0 {
+		profileSelect.SetSelectedIndex(0)
+	}
+	add := newHintButton(tr("settings.exclude_profile_add", nil), theme.ContentAddIcon(),
+		tr("ui.settings.exclude_profile_hint", nil), widget.MediumImportance, func() {
+			profile, ok := profiles[profileSelect.Selected]
+			if !ok {
+				return
+			}
+			merged, added, covered := mergeExcludePatterns(entryLines(entry.Text), profile.patterns, always)
+			if len(added) == 0 {
+				c.setHint(tr("settings.profile_nothing_added", nil))
+				c.settingSaved(tr("ui.settings.exclude_title", nil), tr("settings.profile_nothing_added", nil))
+				return
+			}
+			entry.SetText(strings.Join(merged, "\n"))
+			entry.CursorRow, entry.CursorColumn = 0, 0
+			entry.Refresh()
+			message := tr("settings.profile_added", map[string]any{"count": len(added)})
+			if covered > 0 {
+				message = tr("settings.profile_added_mixed", map[string]any{
+					"added": len(added), "covered": covered,
+				})
+			}
+			c.setHint(message)
+			c.settingSaved(tr("ui.settings.exclude_title", nil), message)
+		}, c.setHint)
+
+	builtin := engine.DefaultExcludePatterns()
+	accordion := widget.NewAccordion(widget.NewAccordionItem(
+		tr("ui.settings.exclude_defaults", map[string]any{"count": len(builtin)}),
+		container.NewVBox(c.note(strings.Join(builtin, "  "))),
+	))
+
 	save := newHintButton(tr("ui.settings.exclude_save", nil), theme.ConfirmIcon(),
 		tr("ui.settings.exclude_save_hint", nil), widget.HighImportance, func() {
 			patterns := make([]any, 0)
-			for _, line := range strings.Split(entry.Text, "\n") {
-				line = strings.TrimSpace(line)
-				if line != "" {
-					patterns = append(patterns, line)
-				}
+			for _, line := range entryLines(entry.Text) {
+				patterns = append(patterns, line)
 			}
 			if c.persistSetting("exclude_patterns", patterns) {
 				c.settingSaved(tr("ui.settings.exclude_title", nil), len(patterns))
@@ -365,6 +424,12 @@ func (c *clientApp) excludePatternsSetting() fyne.CanvasObject {
 		c.note(tr("ui.settings.exclude_note", nil)),
 		entry,
 		container.NewHBox(save),
+		widget.NewSeparator(),
+		widget.NewLabelWithStyle(tr("ui.settings.exclude_profiles_title", nil), fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		c.note(tr("ui.settings.exclude_profile_note", nil)),
+		container.NewBorder(nil, nil, nil, add, profileSelect),
+		preview,
+		accordion,
 	)
 }
 

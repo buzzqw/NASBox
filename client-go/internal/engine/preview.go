@@ -7,6 +7,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -63,9 +64,12 @@ var internalDirNames = map[string]bool{
 	"node_modules": true,
 }
 
-// systemExcludes mirrors the Python client's DEFAULT_SYSTEM_EXCLUDES, so both
-// implementations ignore the same generated files (tool caches, LaTeX
-// intermediates, editor backups).
+// systemExcludes are the patterns every client always skips (tool caches,
+// LaTeX intermediates, editor backups). They start from the Python client's
+// DEFAULT_SYSTEM_EXCLUDES and no longer include a bare "*.log"/"*.out": those
+// names belong to application logs and compiler output too, so they are only
+// skipped when the LaTeX document that generated them sits next to them (see
+// latexBuildLog). A profile in Settings can still exclude them everywhere.
 var systemExcludes = []string{
 	".DS_Store", "Thumbs.db", "desktop.ini", ".~lock.*", "~$*", "*.tmp.*",
 	"*.part", "*.crdownload", "__pycache__", "*.pyc", "*.pyo", ".venv",
@@ -80,11 +84,69 @@ var systemExcludes = []string{
 	// machine. A per-PC config can still ADD exclusions, but these can no longer
 	// be dropped by one side only.
 	"build", "dist", "target", ".gradle", ".idea", ".vscode", ".next", ".cache",
-	"*.class", "*.o", "*.obj", "*.log", "*.out",
+	"*.class", "*.o", "*.obj",
+}
+
+// latexSourceExtensions are the source files a LaTeX run compiles.
+var latexSourceExtensions = []string{".tex", ".ltx"}
+
+// latexBuildLogSuffixes are the two LaTeX intermediates whose names other
+// programs use as well: "report.log" may be a LaTeX build log or an
+// application log, and "build.out" may be a compiler output. Excluding them
+// globally (as every version up to 1.30 did) silently stopped real logs from
+// syncing.
+var latexBuildLogSuffixes = []string{".log", ".out"}
+
+// latexBuildLog reports whether path is a LaTeX by-product because its
+// document is right there: beside "foo.log" the directory holds "foo.tex" (or
+// "foo.ltx"). The check needs the local tree, so it only applies where a path
+// can be looked at; the pure pattern rules stay filesystem-free.
+func latexBuildLog(root, normalized string) bool {
+	if root == "" || !hasLatexBuildLogSuffix(normalized) {
+		return false
+	}
+	stem := normalized[:len(normalized)-4]
+	if stem == "" {
+		return false
+	}
+	for _, extension := range latexSourceExtensions {
+		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(stem+extension))); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
+// hasLatexBuildLogSuffix is the cheap gate in front of the stat calls: only
+// names ending in .log or .out can be LaTeX by-products.
+func hasLatexBuildLogSuffix(normalized string) bool {
+	if len(normalized) < 5 {
+		return false
+	}
+	tail := normalized[len(normalized)-4:]
+	for _, suffix := range latexBuildLogSuffixes {
+		if strings.EqualFold(tail, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func excluded(cfg *config.Config, path string) bool {
 	return matcherFor(cfg).match(filepath.ToSlash(path))
+}
+
+// DefaultExcludePatterns returns the patterns every client applies and that
+// the UI cannot remove, so the Settings page can show what is already covered
+// before the user adds anything.
+func DefaultExcludePatterns() []string {
+	out := make([]string, 0, len(systemExcludes)+len(internalDirNames))
+	for name := range internalDirNames {
+		out = append(out, name)
+	}
+	out = append(out, systemExcludes...)
+	sort.Strings(out)
+	return out
 }
 
 // excludeMatcher is the compiled form of the exclusion rules. The previous
@@ -177,6 +239,21 @@ func matcherFor(cfg *config.Config) *excludeMatcher {
 }
 
 func (m *excludeMatcher) match(normalized string) bool {
+	if m.staticMatch(normalized) {
+		return true
+	}
+	// A stat per candidate is cheap and only .log/.out files can get here.
+	return latexBuildLog(m.localRoot(), normalized)
+}
+
+func (m *excludeMatcher) localRoot() string {
+	if m.owner == nil {
+		return ""
+	}
+	return m.owner.LocalRoot()
+}
+
+func (m *excludeMatcher) staticMatch(normalized string) bool {
 	for _, folder := range m.selective {
 		if normalized == folder || strings.HasPrefix(normalized, folder+"/") {
 			return true
