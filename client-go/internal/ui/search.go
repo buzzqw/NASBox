@@ -100,19 +100,22 @@ func searchEntries(entries map[string]state.EntryState, query string, limit int)
 // searchIndex caches the tracked-file list; it is reloaded when older than
 // searchIndexTTL so a search sees files synced a minute ago.
 type searchIndex struct {
-	mu      sync.Mutex
-	entries map[string]state.EntryState
-	at      time.Time
-	loading bool
+	mu        sync.Mutex
+	entries   map[string]state.EntryState
+	at        time.Time
+	loading   bool
+	err       error
+	failures  int
+	nextRetry time.Time
 }
 
 const searchIndexTTL = 45 * time.Second
 
-func (c *clientApp) currentSearchIndex() (map[string]state.EntryState, int) {
+func (c *clientApp) currentSearchIndex() (map[string]state.EntryState, int, error) {
 	c.searchIdx.mu.Lock()
 	defer c.searchIdx.mu.Unlock()
 	stale := c.searchIdx.entries == nil || time.Since(c.searchIdx.at) > searchIndexTTL
-	if stale && !c.searchIdx.loading && c.store != nil {
+	if stale && !c.searchIdx.loading && c.store != nil && !time.Now().Before(c.searchIdx.nextRetry) {
 		c.searchIdx.loading = true
 		go func() {
 			entries, err := c.store.EntrySnapshot(c.cfg.LocalRepositoryID())
@@ -121,12 +124,36 @@ func (c *clientApp) currentSearchIndex() (map[string]state.EntryState, int) {
 			if err == nil {
 				c.searchIdx.entries = entries
 				c.searchIdx.at = time.Now()
+				c.searchIdx.err = nil
+				c.searchIdx.failures = 0
+				c.searchIdx.nextRetry = time.Time{}
+				c.searchIdx.mu.Unlock()
+				fyne.Do(c.runSearch)
+				return
 			}
+			c.searchIdx.err = err
+			c.searchIdx.failures++
+			delay := searchRetryDelay(c.searchIdx.failures)
+			c.searchIdx.nextRetry = time.Now().Add(delay)
 			c.searchIdx.mu.Unlock()
 			fyne.Do(c.runSearch)
+			time.AfterFunc(delay, func() { fyne.Do(c.runSearch) })
 		}()
 	}
-	return c.searchIdx.entries, len(c.searchIdx.entries)
+	return c.searchIdx.entries, len(c.searchIdx.entries), c.searchIdx.err
+}
+
+func searchRetryDelay(failures int) time.Duration {
+	switch {
+	case failures <= 1:
+		return time.Second
+	case failures == 2:
+		return 5 * time.Second
+	case failures == 3:
+		return 15 * time.Second
+	default:
+		return time.Minute
+	}
 }
 
 // localFilePath resolves a relative synced path inside the local folder,
@@ -263,11 +290,14 @@ func (c *clientApp) runSearch() {
 	if c.searchEntry == nil {
 		return
 	}
-	entries, total := c.currentSearchIndex()
+	entries, total, indexErr := c.currentSearchIndex()
 	query := strings.TrimSpace(c.searchEntry.Text)
 	c.searchSelected = ""
 	c.updateSearchButtons()
 	switch {
+	case indexErr != nil:
+		c.searchHits = nil
+		c.searchInfo.SetText(lt("Non riesco ad aggiornare l'elenco dei file. Riprovo tra poco.", "Could not refresh the file list. Retrying shortly."))
 	case entries == nil:
 		c.searchHits = nil
 		c.searchInfo.SetText(lt("Preparo l'elenco dei file…", "Preparing the file list…"))

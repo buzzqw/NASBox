@@ -49,6 +49,8 @@ func TestLooksOfflineOnlyForConnectionProblems(t *testing.T) {
 		"ssh: Connection timed out":                   true,
 		"il NAS ha rifiutato lo spostamento a → b: x": false,
 		"mirror: rsync error":                         false,
+		"ssh: permission denied (publickey)":          false,
+		"ssh: host key verification failed":           false,
 	} {
 		if got := looksOffline(message); got != want {
 			t.Errorf("looksOffline(%q) = %v, want %v", message, got, want)

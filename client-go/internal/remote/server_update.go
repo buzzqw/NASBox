@@ -13,12 +13,16 @@ import (
 // client copies it over the active one, restarts the daemon and verifies the
 // running version.
 
-var serverUpdateName = regexp.MustCompile(`^sync-daemon-server-(\d+\.\d+\.\d+)\.sh$`)
+var (
+	serverUpdateName = regexp.MustCompile(`^sync-daemon-server-(\d+\.\d+\.\d+)\.sh$`)
+	goUpdateLine     = regexp.MustCompile(`Aggiornamento server disponibile: (\d+\.\d+\.\d+)`)
+)
 
 // ServerUpdate is a versioned server script found beside the active one.
 type ServerUpdate struct {
 	Path    string
 	Version string
+	Native  bool // demone Go: usa --server-update-check/install
 }
 
 // FindServerUpdate returns the newest versioned script strictly newer than
@@ -36,6 +40,35 @@ func (c *Client) FindServerUpdate(current string) (*ServerUpdate, error) {
 		return nil, err
 	}
 	return newestServerUpdate(string(output), dir, current), nil
+}
+
+// FindAnyServerUpdate supports both the legacy bash daemon and the current Go
+// daemon. The Go binary exposes native update verbs and publishes versioned
+// nasbox-server-X.Y.Z artifacts next to itself.
+func (c *Client) FindAnyServerUpdate(current string) (*ServerUpdate, error) {
+	if update, err := c.FindServerUpdate(current); err != nil {
+		return nil, err
+	} else if update != nil {
+		return update, nil
+	}
+	output, err := c.Run([]string{c.script(), "--server-update-check"}, nil, 30*time.Second)
+	if err != nil {
+		// The legacy bash daemon has no native update verbs. Keep its existing
+		// behavior instead of turning a supported "no update" into an SSH error.
+		if strings.Contains(path.Base(c.script()), "sync-daemon-server") {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return parseGoServerUpdate(string(output), current), nil
+}
+
+func parseGoServerUpdate(output, current string) *ServerUpdate {
+	match := goUpdateLine.FindStringSubmatch(output)
+	if match == nil || !versionLess(current, match[1]) {
+		return nil
+	}
+	return &ServerUpdate{Version: match[1], Native: true}
 }
 
 func newestServerUpdate(listing, dir, current string) *ServerUpdate {
@@ -60,6 +93,9 @@ func newestServerUpdate(listing, dir, current string) *ServerUpdate {
 // daemon and checks that the expected version is running. The previous
 // script is kept as <script>.prev for a manual rollback.
 func (c *Client) InstallServerUpdate(update ServerUpdate) error {
+	if update.Native {
+		return c.installGoServerUpdate(update.Version)
+	}
 	active := c.script()
 	match := serverUpdateName.FindStringSubmatch(path.Base(update.Path))
 	if active == "" || path.Dir(update.Path) != path.Dir(active) || match == nil || match[1] != update.Version {
@@ -76,6 +112,20 @@ func (c *Client) InstallServerUpdate(update ServerUpdate) error {
 	}
 	values := parseKeyValues(string(output))
 	if values["VERSION"] != update.Version || strings.ToLower(values["RUNNING"]) != "true" {
+		return fmt.Errorf("verifica server fallita: VERSION=%s RUNNING=%s", values["VERSION"], values["RUNNING"])
+	}
+	return nil
+}
+
+func (c *Client) installGoServerUpdate(version string) error {
+	if _, err := c.Run([]string{c.script(), "--server-update-install", version}, nil, 2*time.Minute); err != nil {
+		return err
+	}
+	values, err := c.PrintConfig()
+	if err != nil {
+		return err
+	}
+	if values["VERSION"] != version || strings.ToLower(values["RUNNING"]) != "true" {
 		return fmt.Errorf("verifica server fallita: VERSION=%s RUNNING=%s", values["VERSION"], values["RUNNING"])
 	}
 	return nil

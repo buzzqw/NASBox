@@ -47,6 +47,25 @@ func TestStoragePaneRendersInsights(t *testing.T) {
 	}
 }
 
+func TestProblemsFilterIncludesProblemEvents(t *testing.T) {
+	c := &clientApp{
+		activityFilter: activityFilterProblems,
+		activityEvents: []activityEvent{
+			{Text: "errore di rete", Kind: activityProblemKind, At: time.Now()},
+			{Text: "azione utente", Kind: activityActionKind, At: time.Now()},
+		},
+	}
+	rows := c.buildActivityRows()
+	foundProblem, foundAction := false, false
+	for _, row := range rows {
+		foundProblem = foundProblem || row.Text == "errore di rete"
+		foundAction = foundAction || row.Text == "azione utente"
+	}
+	if !foundProblem || foundAction {
+		t.Fatalf("filtro Problemi errato: %+v", rows)
+	}
+}
+
 func TestTechnicalFilterAndSearch(t *testing.T) {
 	c := newTestClient(t)
 	c.appendLog("prima riga")

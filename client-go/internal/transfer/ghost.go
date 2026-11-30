@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"nasbox-go/internal/config"
@@ -20,16 +21,23 @@ import (
 // chunk backend has a file-level protocol, while rsync can already recurse.
 // Walking in the client makes both backends behave the same way.
 func DownloadRemotePath(client *remote.Client, backend Backend, relative string) error {
-	relative = strings.Trim(strings.TrimSpace(relative), "/")
+	relative = strings.Trim(relative, "/")
 	if relative == "" {
 		return fmt.Errorf("percorso remoto vuoto")
 	}
 	entries, err := client.BrowseList(relative)
 	if err != nil {
 		// Not a directory (or not browsable): let the backend fetch the file.
-		return backend.DownloadPath(relative)
+		return downloadPathWithBackup(backend, relative)
 	}
 	return downloadBrowseDir(client, backend, relative, entries)
+}
+
+func downloadPathWithBackup(backend Backend, relative string) error {
+	if downloader, ok := backend.(BackupDownloader); ok {
+		return downloader.DownloadPathWithBackup(relative)
+	}
+	return backend.DownloadPath(relative)
 }
 
 func downloadBrowseDir(client *remote.Client, backend Backend, dir string, entries []remote.BrowseEntry) error {
@@ -48,7 +56,7 @@ func downloadBrowseDir(client *remote.Client, backend Backend, dir string, entri
 				return err
 			}
 		case "FILE":
-			if err := backend.DownloadPath(rel); err != nil {
+			if err := downloadPathWithBackup(backend, rel); err != nil {
 				return err
 			}
 		}
@@ -65,6 +73,25 @@ type stagedUpload struct {
 	local     string
 	backup    string
 	createdAt string
+}
+
+var ghostCausalCounter atomic.Uint64
+
+// nextGhostCausal allocates a process-wide monotonic counter for explicit
+// uploads. Reusing device:1 made later browser uploads causally older than the
+// preceding sync and could hide a real conflict.
+func nextGhostCausal(device string) string {
+	now := uint64(time.Now().UnixNano())
+	for {
+		previous := ghostCausalCounter.Load()
+		next := now
+		if previous >= next {
+			next = previous + 1
+		}
+		if ghostCausalCounter.CompareAndSwap(previous, next) {
+			return device + ":" + strconv.FormatUint(next, 10)
+		}
+	}
 }
 
 // UploadLocalFiles publishes arbitrary local files to the NAS without a sync
@@ -91,7 +118,7 @@ func UploadLocalFiles(cfg *config.Config, client *remote.Client, backend Backend
 
 	remotePaths := make([]string, 0, len(items))
 	for _, item := range items {
-		rel := strings.Trim(strings.TrimSpace(item.Remote), "/")
+		rel := strings.Trim(item.Remote, "/")
 		if err := paths.ValidateRelative(rel); err != nil {
 			return fmt.Errorf("percorso NAS non valido %q: %w", rel, err)
 		}
@@ -136,29 +163,36 @@ func UploadLocalFiles(cfg *config.Config, client *remote.Client, backend Backend
 		if err != nil {
 			return err
 		}
-		record := stagedUpload{local: localDest}
-		if _, err := os.Lstat(localDest); err == nil {
-			record.backup = localDest + ".nasbox-ghost-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-			if err := os.Rename(localDest, record.backup); err != nil {
-				return fmt.Errorf("non posso spostare la copia locale di %s: %w", rel, err)
+		record := stagedUpload{local: localDest, createdAt: filepath.Dir(localDest)}
+		localAbs, absErr := filepath.Abs(item.Local)
+		samePath := absErr == nil && localAbs == localDest
+		if !samePath {
+			if _, err := os.Lstat(localDest); err == nil {
+				record.backup = filepath.Join(filepath.Dir(localDest), "."+filepath.Base(localDest)+".nasbox-ghost-"+strconv.FormatInt(time.Now().UnixNano(), 10))
+				if err := os.Rename(localDest, record.backup); err != nil {
+					return fmt.Errorf("non posso spostare la copia locale di %s: %w", rel, err)
+				}
+				// Register rollback immediately after the first mutation. A copy
+				// error must restore the original instead of leaving it missing.
+				staged = append(staged, record)
+			} else if !os.IsNotExist(err) {
+				return err
+			} else {
+				staged = append(staged, record)
 			}
-		} else if !os.IsNotExist(err) {
-			return err
+			if err := os.MkdirAll(filepath.Dir(localDest), 0o755); err != nil {
+				return err
+			}
+			if err := copyFile(item.Local, localDest); err != nil {
+				return err
+			}
+			info, err := os.Stat(item.Local)
+			if err == nil {
+				_ = os.Chtimes(localDest, time.Now(), info.ModTime())
+			}
 		}
-		if err := os.MkdirAll(filepath.Dir(localDest), 0o755); err != nil {
-			return err
-		}
-		record.createdAt = filepath.Dir(localDest)
-		if err := copyFile(item.Local, localDest); err != nil {
-			return err
-		}
-		info, err := os.Stat(item.Local)
-		if err == nil {
-			_ = os.Chtimes(localDest, time.Now(), info.ModTime())
-		}
-		staged = append(staged, record)
 
-		file := remote.StagedFile{Path: rel, Digest: digest, Causal: device + ":1", Size: size, MTimeNS: mtime}
+		file := remote.StagedFile{Path: rel, Digest: digest, Causal: nextGhostCausal(device), Size: size, MTimeNS: mtime}
 		if state, ok := before[rel]; ok && state.Kind == "FILE" {
 			replaces = append(replaces, remote.ReplaceFile{
 				StagedFile: file, ExpectedDigest: state.Digest, ExpectedSize: state.Size,
@@ -169,7 +203,11 @@ func UploadLocalFiles(cfg *config.Config, client *remote.Client, backend Backend
 	}
 
 	if len(creates) > 0 {
-		if err := backend.UploadStaged(nil, device, creates); err != nil {
+		createPaths := make([]string, 0, len(creates))
+		for _, file := range creates {
+			createPaths = append(createPaths, file.Path)
+		}
+		if err := backend.UploadStaged(createPaths, device, creates); err != nil {
 			return fmt.Errorf("caricamento nuovi file non riuscito: %w", err)
 		}
 	}
@@ -191,7 +229,7 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	out, err := openFileNoFollow(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

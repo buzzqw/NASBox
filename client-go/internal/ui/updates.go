@@ -163,7 +163,7 @@ func (c *clientApp) checkServerUpdate(interactive bool) {
 		return
 	}
 	current := values["VERSION"]
-	found, err := c.client.FindServerUpdate(current)
+	found, err := c.client.FindAnyServerUpdate(current)
 	if err != nil || found == nil {
 		if interactive {
 			c.appendAction(tr("ui.server_update.none", map[string]any{"version": current}))
@@ -195,7 +195,7 @@ func (c *clientApp) installServerUpdate(found remote.ServerUpdate) {
 	}
 	c.appendAction(tr("ui.server_update.done", map[string]any{"version": found.Version}))
 	c.cfg.Set("min_server_version", c.cfg.String("min_server_version"), false)
-	go c.refreshMonitor()
+	go c.pollMetrics()
 }
 
 func (c *clientApp) onCheckServerUpdate() { go c.checkServerUpdate(true) }

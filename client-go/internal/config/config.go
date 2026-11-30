@@ -22,10 +22,11 @@ var rawDefaults []byte
 
 // Config is a thread-safe view of client.json.
 type Config struct {
-	mu    sync.RWMutex
-	Data  map[string]any
-	Path  string
-	dirty map[string]bool // keys changed since the last successful Save
+	mu        sync.RWMutex
+	Data      map[string]any
+	Path      string
+	dirty     map[string]bool // keys changed since the last successful Save
+	ephemeral map[string]bool // in-memory overrides that must not be persisted
 	// revision increases on every change, so derived data (e.g. the compiled
 	// exclusion rules) can be cached cheaply.
 	revision atomic.Uint64
@@ -36,7 +37,7 @@ func (c *Config) Revision() uint64 { return c.revision.Load() }
 
 // New returns a config with defaults, optionally backed by path.
 func New(path string) *Config {
-	return &Config{Data: defaultData(), Path: path, dirty: map[string]bool{}}
+	return &Config{Data: defaultData(), Path: path, dirty: map[string]bool{}, ephemeral: map[string]bool{}}
 }
 
 func defaultData() map[string]any {
@@ -169,12 +170,14 @@ func (c *Config) Set(key string, value any, persist bool) error {
 		c.mu.Lock()
 		c.Data[key] = value
 		c.dirty[key] = true
+		delete(c.ephemeral, key)
 		c.mu.Unlock()
 		c.revision.Add(1)
 		return c.saveLocked()
 	}
 	c.mu.Lock()
 	c.Data[key] = value
+	c.ephemeral[key] = true
 	c.mu.Unlock()
 	c.revision.Add(1)
 	return nil
@@ -216,6 +219,10 @@ func (c *Config) saveLocked() error {
 			merged[key] = value
 		}
 	}
+	ephemeral := make(map[string]any, len(c.ephemeral))
+	for key := range c.ephemeral {
+		ephemeral[key] = c.Data[key]
+	}
 	c.mu.RUnlock()
 
 	content, err := json.MarshalIndent(merged, "", "  ")
@@ -255,6 +262,9 @@ func (c *Config) saveLocked() error {
 
 	c.mu.Lock()
 	c.Data = merged
+	for key, value := range ephemeral {
+		c.Data[key] = value
+	}
 	c.dirty = map[string]bool{}
 	c.mu.Unlock()
 	c.revision.Add(1) // values written by other processes were merged in

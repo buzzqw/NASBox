@@ -3,6 +3,7 @@ package serverd
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,6 +12,26 @@ import (
 	"strings"
 	"time"
 )
+
+// validateShareRoot refuses mutations when the configured share is not a real
+// directory with a valid repository marker. This prevents a detached mount from
+// being mistaken for an empty repository or recreated on the mount-point parent.
+func (c *Context) validateShareRoot() error {
+	if strings.TrimSpace(c.ShareRoot) == "" {
+		return fmt.Errorf("SHARE_ROOT non configurata")
+	}
+	info, err := os.Stat(c.ShareRoot)
+	if err != nil {
+		return fmt.Errorf("SHARE_ROOT non disponibile: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("SHARE_ROOT non e' una directory: %s", c.ShareRoot)
+	}
+	if repositoryID(c.ShareRoot) == "" {
+		return fmt.Errorf("marker repository NASBox non valido in %s", c.ShareRoot)
+	}
+	return nil
+}
 
 // State paths resolved from the server directory.
 type StatePaths struct {

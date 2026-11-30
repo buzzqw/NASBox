@@ -10,9 +10,30 @@ import (
 )
 
 type trashVersion struct {
-	path    string
-	size    int64
-	modTime time.Time
+	path      string
+	size      int64
+	createdAt time.Time
+}
+
+// trashVersionTime prefers the timestamp encoded in the history suffix. Rename
+// preserves the original file mtime, so using modTime would delete a backup
+// immediately when the source file itself was old.
+func trashVersionTime(path string, modTime time.Time) time.Time {
+	match := historySuffix.FindStringSubmatch(filepath.Base(path))
+	if match == nil {
+		return modTime
+	}
+	stamp, err := time.ParseInLocation("2006-01-02--15-04-05", match[1], time.UTC)
+	if err != nil {
+		return modTime
+	}
+	if match[3] != "" {
+		micros, err := strconv.Atoi(match[3])
+		if err == nil {
+			stamp = stamp.Add(time.Duration(micros) * time.Microsecond)
+		}
+	}
+	return stamp
 }
 
 // cmdRunOnce esegue il passo di manutenzione essenziale: quota dello storico,
@@ -145,7 +166,7 @@ func cmdRunOnce(ctx *Context) error {
 	versions := []trashVersion{}
 	_ = filepath.Walk(trash, func(path string, info os.FileInfo, err error) error {
 		if err == nil && info.Mode().IsRegular() {
-			versions = append(versions, trashVersion{path: path, size: info.Size(), modTime: info.ModTime()})
+			versions = append(versions, trashVersion{path: path, size: info.Size(), createdAt: trashVersionTime(path, info.ModTime())})
 		}
 		return nil
 	})
@@ -160,7 +181,7 @@ func cmdRunOnce(ctx *Context) error {
 		cutoff := time.Now().Add(-time.Duration(retentionDays) * 24 * time.Hour)
 		kept := versions[:0]
 		for _, version := range versions {
-			if version.modTime.Before(cutoff) {
+			if version.createdAt.Before(cutoff) {
 				_ = os.Remove(version.path)
 				used -= version.size
 				continue
@@ -170,14 +191,14 @@ func cmdRunOnce(ctx *Context) error {
 		versions = kept
 	}
 	if limitMB > 0 {
-		sort.Slice(versions, func(i, j int) bool { return versions[i].modTime.Before(versions[j].modTime) })
+		sort.Slice(versions, func(i, j int) bool { return versions[i].createdAt.Before(versions[j].createdAt) })
 		limit := limitMB * 1024 * 1024
 		now := time.Now()
 		for _, version := range versions {
 			if used <= limit {
 				break
 			}
-			if now.Sub(version.modTime) < time.Duration(keepDays)*24*time.Hour {
+			if now.Sub(version.createdAt) < time.Duration(keepDays)*24*time.Hour {
 				continue
 			}
 			if err := os.Remove(version.path); err != nil {

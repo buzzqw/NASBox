@@ -54,6 +54,39 @@ func TestModeDefaultsToNormalAndGhostIsOptIn(t *testing.T) {
 	}
 }
 
+func TestEphemeralOverrideSurvivesUnrelatedSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "client.json")
+	if err := os.WriteFile(path, []byte(`{"mode":"normal","nas_lan":"old"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Set("mode", "ghost", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Set("ssh_port", 2223, true); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Mode() != "ghost" {
+		t.Fatalf("ephemeral mode lost after unrelated save: %q", cfg.Mode())
+	}
+	reloaded, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Mode() != "normal" {
+		t.Fatalf("ephemeral mode was persisted: %q", reloaded.Mode())
+	}
+	if err := cfg.Set("mode", "normal", true); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Ghost() {
+		t.Fatal("persisting mode did not clear the ephemeral override")
+	}
+}
+
 func TestTransferBackendNegotiationDefaults(t *testing.T) {
 	cfg := New("")
 	available, ok := cfg.Get("remote_chunk_transfer_available").(bool)

@@ -31,6 +31,7 @@ func TestConflictNameMatchesPython(t *testing.T) {
 		{"foo.", "foo (conflitto da pc2 TOKEN)."},
 		{"..foo", "..foo (conflitto da pc2 TOKEN)"},
 		{"folder/a.b.c", "a.b (conflitto da pc2 TOKEN).c"},
+		{"a\nb.txt", "a\nb (conflitto da pc2 TOKEN).txt"},
 	}
 	for _, test := range cases {
 		t.Run(test.original, func(t *testing.T) {

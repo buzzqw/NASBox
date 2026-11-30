@@ -945,11 +945,12 @@ func (c *Client) WaitForRevision(previous, timeout int) (RevisionWait, error) {
 	return wait, nil
 }
 
-// DiscoverServerScripts finds running sync-daemon-server.sh instances on the
-// NAS. BusyBox grep variants differ, so the scrape uses ps+awk like Python.
+// DiscoverServerScripts finds running legacy or Go daemon instances on the NAS.
+// BusyBox grep variants differ, so the scrape uses ps+awk. Candidates are
+// accepted only when --print-config returns a real version and share root.
 func (c *Client) DiscoverServerScripts() ([]string, error) {
-	command := `ps aux 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /sync-daemon-server[.]sh$/) print $i }' | sort -u`
-	output, err := c.Run([]string{command}, nil, 20*time.Second)
+	command := `ps aux 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /(sync-daemon-server[.]sh|nasbox-server([.]sh)?)$/) print $i }' | sort -u`
+	output, err := c.Run([]string{"sh", "-c", command}, nil, 20*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -961,6 +962,14 @@ func (c *Client) DiscoverServerScripts() ([]string, error) {
 			continue
 		}
 		seen[path] = true
+		configOut, err := c.Run([]string{path, "--print-config"}, nil, 20*time.Second)
+		if err != nil {
+			continue
+		}
+		values := ParseConfig(configOut)
+		if strings.TrimSpace(values["VERSION"]) == "" || strings.TrimSpace(values["SHARE_ROOT"]) == "" {
+			continue
+		}
 		result = append(result, path)
 	}
 	return result, nil

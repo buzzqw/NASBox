@@ -70,7 +70,10 @@ type serverCounters struct {
 	Fsck     fsckLast              `json:"fsck"`
 }
 
-var counterStores sync.Map // StateDir -> *serverCounters
+var (
+	counterStores   sync.Map // StateDir -> *serverCounters
+	counterMemoryMu sync.RWMutex
+)
 
 // serverCounters returns the per-state-directory counter cache. Each process
 // reloads the file on every mutation: verbs are short-lived SSH processes and
@@ -106,6 +109,8 @@ func (s *serverCounters) ensure() {
 }
 
 func (c *Context) updateCounters(fn func(*serverCounters)) {
+	counterMemoryMu.Lock()
+	defer counterMemoryMu.Unlock()
 	store := c.serverCounters()
 	if err := c.withCounterLock(func() error {
 		// Reload to include writes made by another short-lived verb.
@@ -250,6 +255,8 @@ func (c *Context) recordFsck(report FsckReport) {
 
 // countersLines renders the diagnostic keys appended to --metrics.
 func (c *Context) countersLines() []string {
+	counterMemoryMu.RLock()
+	defer counterMemoryMu.RUnlock()
 	store := c.serverCounters()
 	store.ensure()
 	lines := []string{

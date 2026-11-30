@@ -434,6 +434,27 @@ func TestE2EServerSelfUpdate(t *testing.T) {
 	}
 }
 
+func TestE2EGoServerUpdateDiscovery(t *testing.T) {
+	if os.Getenv("NASBOX_E2E_SERVER") == "" {
+		t.Skip("richiede il demone Go")
+	}
+	nas := newE2ENAS(t)
+	a := nas.client("pc-a")
+	dir := filepath.Dir(nas.script)
+	active := filepath.Join(dir, "nasbox-server-bin")
+	data, err := os.ReadFile(active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "nasbox-server-9.9.9"), data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := a.run("server-update-check")
+	if !strings.Contains(out, "disponibile 9.9.9") {
+		t.Fatalf("aggiornamento Go non rilevato:\n%s", out)
+	}
+}
+
 // The NAS history lists previous versions and an old version can be brought
 // back onto the local file (used by "Versioni del file" when the file exists).
 func TestE2ERestoreVersionFromNASHistory(t *testing.T) {
@@ -638,6 +659,45 @@ func TestE2EFolderRenameIsOneRequestAndKeepsBytes(t *testing.T) {
 	}
 	if !nas.lockFree() {
 		t.Fatal("il lock NAS deve essere libero")
+	}
+}
+
+// Uploading a file that already lives at its NASBox destination must not move
+// the original aside and then fail to copy it back.
+func TestE2EUploadSameLocalRemoteKeepsOriginal(t *testing.T) {
+	nas := newE2ENAS(t)
+	stateDir := filepath.Join(filepath.Dir(nas.script), "state")
+	a := nas.client("pc-a", map[string]any{
+		"server_lock_file_remote":       filepath.Join(stateDir, "sync-transfer.lock"),
+		"server_lock_owner_file_remote": filepath.Join(stateDir, "sync-transfer.lock.owner"),
+	})
+	local := filepath.Join(a.local, "same.txt")
+	if err := os.WriteFile(local, []byte("originale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.run("upload " + local + " same.txt")
+	if got := readOrEmpty(local); got != "originale" {
+		t.Fatalf("file originale perso durante l'upload: %q", got)
+	}
+	if got := readOrEmpty(filepath.Join(nas.share, "same.txt")); got != "originale" {
+		t.Fatalf("file non pubblicato sul NAS: %q", got)
+	}
+}
+
+func TestE2EUploadCreateWithRsyncPublishesFile(t *testing.T) {
+	nas := newE2ENAS(t)
+	stateDir := filepath.Join(filepath.Dir(nas.script), "state")
+	a := nas.client("pc-a", map[string]any{
+		"server_lock_file_remote":       filepath.Join(stateDir, "sync-transfer.lock"),
+		"server_lock_owner_file_remote": filepath.Join(stateDir, "sync-transfer.lock.owner"),
+	})
+	source := filepath.Join(t.TempDir(), "nuovo.txt")
+	if err := os.WriteFile(source, []byte("contenuto"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.run("upload " + source + " nuovo.txt")
+	if got := readOrEmpty(filepath.Join(nas.share, "nuovo.txt")); got != "contenuto" {
+		t.Fatalf("upload rsync non ha pubblicato il file: %q", got)
 	}
 }
 

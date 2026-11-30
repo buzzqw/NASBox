@@ -9,6 +9,7 @@ import (
 	"nasbox-go/internal/causal"
 	"nasbox-go/internal/classify"
 	"nasbox-go/internal/config"
+	"nasbox-go/internal/paths"
 	"nasbox-go/internal/state"
 )
 
@@ -97,8 +98,16 @@ func applyPullRenames(
 	root := cfg.LocalRoot()
 	for _, move := range renames {
 		planned := local[move.Src]
-		srcPath := filepath.Join(root, filepath.FromSlash(move.Src))
-		dstPath := filepath.Join(root, filepath.FromSlash(move.Dst))
+		srcPath, srcErr := paths.SafeDestination(root, move.Src)
+		if srcErr != nil {
+			failed = append(failed, move)
+			continue
+		}
+		dstPath, dstErr := paths.SafeDestination(root, move.Dst)
+		if dstErr != nil {
+			failed = append(failed, move)
+			continue
+		}
 		info, statErr := os.Lstat(srcPath)
 		if statErr != nil || !info.Mode().IsRegular() || info.Size() != planned.Size ||
 			info.ModTime().UnixNano() != planned.MTimeNS {

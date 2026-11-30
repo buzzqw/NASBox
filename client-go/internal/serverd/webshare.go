@@ -63,7 +63,15 @@ func (s *shareStore) saveLocked() error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
+	if err := syncFile(tmp); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return syncDir(filepath.Dir(s.path))
 }
 
 func (s *shareStore) pruneLocked(now time.Time) {
@@ -126,15 +134,19 @@ func (s *shareStore) lookup(token string, now time.Time) (shareLink, bool) {
 	return link, true
 }
 
-func (s *shareStore) revoke(token string) bool {
+func (s *shareStore) revoke(token string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.links[token]; !ok {
-		return false
+	link, ok := s.links[token]
+	if !ok {
+		return false, nil
 	}
 	delete(s.links, token)
-	_ = s.saveLocked()
-	return true
+	if err := s.saveLocked(); err != nil {
+		s.links[token] = link
+		return false, err
+	}
+	return true, nil
 }
 
 type shareView struct {
@@ -187,7 +199,12 @@ func (c *Context) handleWebShare(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, store.list(time.Now(), c.publicBase(r)))
 	case http.MethodDelete:
-		if !store.revoke(r.URL.Query().Get("token")) {
+		ok, err := store.revoke(r.URL.Query().Get("token"))
+		if err != nil {
+			http.Error(w, "revoca non salvata: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !ok {
 			http.Error(w, "link non trovato", http.StatusNotFound)
 			return
 		}

@@ -358,6 +358,16 @@ func (t *Chunks) Download(paths []string) (err error) {
 // DownloadPath fetches one remote path without making a local backup: it is
 // used by "nasbox show"/preview, where the caller only wants a local copy.
 func (t *Chunks) DownloadPath(relative string) error {
+	return t.downloadPath(relative, false)
+}
+
+// DownloadPathWithBackup preserves the current local file in local history
+// before replacing it with the NAS copy.
+func (t *Chunks) DownloadPathWithBackup(relative string) error {
+	return t.downloadPath(relative, true)
+}
+
+func (t *Chunks) downloadPath(relative string, backup bool) error {
 	if relative == "" {
 		return fmt.Errorf("percorso remoto vuoto")
 	}
@@ -374,7 +384,7 @@ func (t *Chunks) DownloadPath(relative string) error {
 			return err
 		}
 	}
-	return t.assembleLocal(t.context(), relative, info, false, nil)
+	return t.assembleLocal(t.context(), relative, info, backup, nil)
 }
 
 // DownloadHistoryVersion restores a .sync-trash version. The caller has
@@ -440,7 +450,7 @@ func (t *Chunks) assembleLocal(ctx context.Context, relative string, info remote
 	resumePath := temporary + ".resume"
 	resume, resuming := loadDownloadResume(resumePath, info)
 	if resuming {
-		if stat, err := os.Stat(temporary); err != nil || stat.Size() != resume.Bytes {
+		if stat, err := os.Lstat(temporary); err != nil || !stat.Mode().IsRegular() || stat.Size() != resume.Bytes {
 			resuming = false
 		}
 	}
@@ -449,7 +459,7 @@ func (t *Chunks) assembleLocal(ctx context.Context, relative string, info remote
 		flags |= os.O_TRUNC
 		resume = downloadResume{Digest: info.Digest, Size: info.Size, MTimeNS: info.MTimeNS}
 	}
-	file, err := os.OpenFile(temporary, flags, 0o600)
+	file, err := openFileNoFollow(temporary, flags, 0o600)
 	if err != nil {
 		return err
 	}
@@ -461,7 +471,7 @@ func (t *Chunks) assembleLocal(ctx context.Context, relative string, info remote
 	}
 	whole := sha256.New()
 	if resuming && resume.Bytes > 0 {
-		prefix, err := os.Open(temporary)
+		prefix, err := openFileNoFollow(temporary, os.O_RDONLY, 0)
 		if err != nil {
 			file.Close()
 			return err
@@ -541,7 +551,7 @@ func copyLocalFile(target, source string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	out, err := openFileNoFollow(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -550,6 +560,12 @@ func copyLocalFile(target, source string) error {
 		return err
 	}
 	return out.Close()
+}
+
+// BackupDownloader is implemented by backends that can preserve an existing
+// local file before a manual single-path download.
+type BackupDownloader interface {
+	DownloadPathWithBackup(relative string) error
 }
 
 // Backend is the subset of the sync engine used for file transfers.
@@ -620,6 +636,13 @@ func (a *autoBackend) Download(paths []string) error {
 }
 
 func (a *autoBackend) DownloadPath(relative string) error {
+	return a.selected().DownloadPath(relative)
+}
+
+func (a *autoBackend) DownloadPathWithBackup(relative string) error {
+	if downloader, ok := a.selected().(BackupDownloader); ok {
+		return downloader.DownloadPathWithBackup(relative)
+	}
 	return a.selected().DownloadPath(relative)
 }
 

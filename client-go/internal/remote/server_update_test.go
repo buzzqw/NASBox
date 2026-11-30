@@ -14,6 +14,19 @@ func TestNewestServerUpdateOnlyNewerInSameDir(t *testing.T) {
 	}
 }
 
+func TestParseGoServerUpdateAvailability(t *testing.T) {
+	update := parseGoServerUpdate("Aggiornamento server disponibile: 3.40.0\n", "3.39.6")
+	if update == nil || !update.Native || update.Version != "3.40.0" {
+		t.Fatalf("update Go non rilevato: %+v", update)
+	}
+	if update := parseGoServerUpdate("Nessun aggiornamento server disponibile.\n", "3.39.6"); update != nil {
+		t.Fatalf("nessun aggiornamento interpretrato come disponibile: %+v", update)
+	}
+	if update := parseGoServerUpdate("Aggiornamento server disponibile: 3.39.6\n", "3.39.6"); update != nil {
+		t.Fatalf("versione corrente proposta come aggiornamento: %+v", update)
+	}
+}
+
 func TestParseKeyValues(t *testing.T) {
 	values := parseKeyValues("VERSION=3.27.0\nRUNNING=true\nnoise\n")
 	if values["VERSION"] != "3.27.0" || values["RUNNING"] != "true" {

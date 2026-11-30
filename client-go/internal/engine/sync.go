@@ -339,15 +339,33 @@ func syncPass(
 		return reconcile.Plan(baseline, localFP, remoteState, localCausals[path], allowDelete, policy), nil
 	}
 
+	// Adopt is a real baseline transition, not a no-op. Persisting it prevents
+	// a stale live baseline from turning a later recreation into a remote delete,
+	// and prevents a stale tombstone from resurrecting a file deleted on the NAS.
+	adoptRemote := func(path string, remoteState classify.RemoteState) error {
+		remoteCausal := remoteState.Causal
+		if _, ok := causal.Parse(remoteCausal); !ok {
+			remoteCausal = ""
+		}
+		entry := state.EntryState{Causal: remoteCausal}
+		if remoteState.Kind == "FILE" {
+			entry.Digest = remoteState.Digest
+			entry.Size = remoteState.Size
+			entry.MTimeNS = remoteState.MTimeNS
+		}
+		if err := store.RecordEntry(cfg.LocalRepositoryID(), path, entry); err != nil {
+			return fmt.Errorf("adozione baseline non salvata per %s: %w", path, err)
+		}
+		entries[path] = entry
+		return nil
+	}
+
 	// Deletions made on other PCs arrive as manifest tombstones. Before
 	// 0.20.0 they were filtered out here and never reached the planner, so a
 	// file deleted on one PC stayed on every other PC forever.
 	localDeletes := make([]string, 0)
 	for path, remoteState := range manifest {
 		if remoteState.Kind != "TOMBSTONE" || excluded(cfg, path) {
-			continue
-		}
-		if _, present := local[path]; !present {
 			continue
 		}
 		decision, err := plan(path, reconcile.RemoteState{
@@ -357,6 +375,10 @@ func syncPass(
 			return result, err
 		}
 		switch decision.Action {
+		case reconcile.Adopt:
+			if err := adoptRemote(path, remoteState); err != nil {
+				return result, err
+			}
 		case reconcile.RemoteWins, reconcile.ConflictRemoteWins:
 			if allowDownload && allowDelete {
 				localDeletes = append(localDeletes, path)
@@ -381,14 +403,20 @@ func syncPass(
 			return result, err
 		}
 		switch decision.Action {
-		case reconcile.Nothing, reconcile.Adopt:
+		case reconcile.Nothing:
 			continue
+		case reconcile.Adopt:
+			if err := adoptRemote(path, remoteState); err != nil {
+				return result, err
+			}
 		case reconcile.Block:
 			// One file the planner will not touch must not stop the others.
 			Issues.Report(path, PhasePlan, decision.Detail)
 			continue
 		case reconcile.DeleteRemote:
-			if allowDelete {
+			// A pull-only client may accept remote deletions, but it must never
+			// turn a local absence into a mutation on the NAS.
+			if allowUpload && allowDelete {
 				missing = append(missing, path)
 				deleteApproved[path] = true
 			}
@@ -483,6 +511,18 @@ func syncPass(
 		result.Blocked = message
 		localDeletes = nil
 	}
+	if len(localDeletes) > 0 {
+		if err := deletesafety.Shared().Check(cfg, len(localDeletes), "pull"); err != nil {
+			if blocked, ok := err.(*deletesafety.BlockedError); ok {
+				result.Blocked = i18n.T("safety.blocked_cumulative", map[string]any{
+					"count": blocked.Total, "limit": blocked.Limit,
+				})
+			} else {
+				result.Blocked = err.Error()
+			}
+			localDeletes = nil
+		}
+	}
 
 	// A rename already moved the very file that was queued for upload.
 	// Re-uploading it would write a second version of the same bytes and bump
@@ -512,7 +552,12 @@ func syncPass(
 	// (older server, folder changed meanwhile, destination taken) the files go
 	// through the per-file renames below, so nothing is lost by trying.
 	singles := report.Renames
-	if mover, ok := client.(nasDirRenamer); ok {
+	if !allowUpload {
+		// Renames are remote mutations too: pull-only must only download the
+		// destination and keep the source decision local.
+		singles = nil
+	}
+	if mover, ok := client.(nasDirRenamer); ok && allowUpload {
 		moves, rest := groupDirRenames(report.Renames, manifest)
 		singles = rest
 		for _, move := range moves {
@@ -678,7 +723,7 @@ func syncPass(
 			for _, file := range files {
 				stagedByPath[file.Path] = file
 			}
-			err := isolateBatch(created, PhaseUpload, 60, func(batch []string) error {
+			leftover, err := isolateBatchWithRemaining(created, PhaseUpload, 60, func(batch []string) error {
 				batchFiles := make([]remote.StagedFile, 0, len(batch))
 				for _, path := range batch {
 					batchFiles = append(batchFiles, stagedByPath[path])
@@ -704,6 +749,9 @@ func syncPass(
 			if err != nil {
 				return result, unwrapFatal(err)
 			}
+			for _, path := range leftover {
+				Issues.Report(path, PhaseUpload, "batch non esaminato: limite di isolamento raggiunto")
+			}
 		}
 		if len(replacements) > 0 {
 			replacementByPath := make(map[string]remote.ReplaceFile, len(replacements))
@@ -712,7 +760,7 @@ func syncPass(
 				replacementByPath[file.Path] = file
 				replacementPaths = append(replacementPaths, file.Path)
 			}
-			err := isolateBatch(replacementPaths, PhaseUpload, 60, func(batch []string) error {
+			leftover, err := isolateBatchWithRemaining(replacementPaths, PhaseUpload, 60, func(batch []string) error {
 				subset := make([]remote.ReplaceFile, 0, len(batch))
 				for _, path := range batch {
 					subset = append(subset, replacementByPath[path])
@@ -738,6 +786,9 @@ func syncPass(
 			})
 			if err != nil {
 				return result, unwrapFatal(err)
+			}
+			for _, path := range leftover {
+				Issues.Report(path, PhaseUpload, "batch non esaminato: limite di isolamento raggiunto")
 			}
 		}
 	}
@@ -765,7 +816,7 @@ func syncPass(
 		}
 	}
 	if len(downloads) > 0 {
-		err := isolateBatch(downloads, PhaseDownload, 60, func(batch []string) error {
+		leftover, err := isolateBatchWithRemaining(downloads, PhaseDownload, 60, func(batch []string) error {
 			hintSizes(transfers, batch, func(path string) int64 { return manifest[path].Size })
 			if err := transfers.Download(batch); err != nil {
 				return err
@@ -789,12 +840,20 @@ func syncPass(
 		if err != nil {
 			return result, unwrapFatal(err)
 		}
+		for _, path := range leftover {
+			Issues.Report(path, PhaseDownload, "batch non esaminato: limite di isolamento raggiunto")
+		}
 	}
 	if len(localDeletes) > 0 {
 		deleted, err := applyRemoteDeletions(cfg, store, local, manifest, localDeletes)
 		result.LocalDeleted = deleted
 		if err != nil {
 			return result, err
+		}
+		if deleted > 0 {
+			if err := deletesafety.Shared().Record(cfg, deleted, "pull"); err != nil {
+				return result, err
+			}
 		}
 	}
 	deletions := make([]string, 0, len(report.Unexplained))

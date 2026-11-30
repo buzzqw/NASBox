@@ -149,7 +149,7 @@ var transferTemporaryNames = map[string]bool{".nasbox-write-probe": true}
 // isTransferTemporary reports whether a single path component is a staging
 // file of this client rather than user content.
 func isTransferTemporary(name string) bool {
-	if transferTemporaryNames[name] {
+	if transferTemporaryNames[name] || strings.Contains(name, ".nasbox-ghost-") {
 		return true
 	}
 	if !strings.HasPrefix(name, ".") {
@@ -232,8 +232,13 @@ func matcherFor(cfg *config.Config) *excludeMatcher {
 	matcherMu.Lock()
 	defer matcherMu.Unlock()
 	if matcherCache != nil && matcherCache.key == key {
-		matcherCache.owner, matcherCache.revision = cfg, revision
-		return matcherCache
+		// Never mutate a matcher that may already be used by the watcher or a
+		// concurrent scan. The compiled maps/slices are immutable, so a shallow
+		// copy with the new owner/revision is sufficient.
+		clone := *matcherCache
+		clone.owner, clone.revision = cfg, revision
+		matcherCache = &clone
+		return &clone
 	}
 	m := &excludeMatcher{owner: cfg, revision: revision, key: key, names: map[string]bool{}, fullExact: map[string]bool{}}
 	for name := range internalDirNames {

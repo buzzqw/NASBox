@@ -55,6 +55,7 @@ type Runner struct {
 	mirrorTick    bool // the mirror timer fired; cleared once the mirrors ran
 	backoff       time.Duration
 	nextTry       time.Time
+	retryTimer    *time.Timer
 
 	events         chan Event
 	wake           chan struct{}
@@ -295,6 +296,44 @@ func (r *Runner) markRemoteDirty() {
 	r.notify()
 }
 
+// requeueWork restores paths consumed by takeDirty when a pass fails before it
+// can finish. Without this, a transient manifest/network error loses the only
+// wake-up until the next filesystem event or full pull.
+func (r *Runner) requeueWork(paths []string, remoteOnly bool) {
+	if len(paths) > 0 {
+		r.markDirtyAll(paths)
+	}
+	if remoteOnly {
+		r.markRemoteDirty()
+	}
+}
+
+// scheduleIssueRetry wakes the loop when the earliest waiting file becomes
+// eligible again. The timer is replaced after each pass, so repeated failures
+// do not accumulate wake-ups.
+func (r *Runner) scheduleIssueRetry() {
+	next, ok := Issues.NextRetry()
+	if !ok {
+		return
+	}
+	delay := time.Until(next)
+	if delay < 0 {
+		delay = 0
+	}
+	r.mu.Lock()
+	if r.retryTimer != nil {
+		r.retryTimer.Stop()
+	}
+	r.retryTimer = time.AfterFunc(delay, func() {
+		r.mu.Lock()
+		r.dirty[""] = true
+		r.retryTimer = nil
+		r.mu.Unlock()
+		r.notify()
+	})
+	r.mu.Unlock()
+}
+
 func (r *Runner) takeDirty() ([]string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -414,6 +453,14 @@ func (r *Runner) Run(ctx context.Context) error {
 	defer ticker.Stop()
 	connTicker := time.NewTicker(connectionRecheckInterval)
 	defer connTicker.Stop()
+	defer func() {
+		r.mu.Lock()
+		if r.retryTimer != nil {
+			r.retryTimer.Stop()
+			r.retryTimer = nil
+		}
+		r.mu.Unlock()
+	}()
 	// Converge immediately after a login or restart instead of waiting for the
 	// first poll tick, which can be several minutes away.
 	r.SyncNow()
@@ -516,6 +563,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			_ = r.logger.Event("PERF", "-", fmt.Sprintf("manifest: %.2fs (completo=%v)", time.Since(manifestStart).Seconds(), fullPass))
 		}
 		if err != nil {
+			r.requeueWork(paths, remoteOnly)
 			r.handleFailure(err)
 			continue
 		}
@@ -528,6 +576,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 		r.mu.Unlock()
 		if err != nil {
+			r.requeueWork(paths, remoteOnly)
 			r.handleFailure(err)
 			continue
 		}
@@ -566,6 +615,14 @@ func (r *Runner) Run(ctx context.Context) error {
 		}) + ", " + i18n.T("overview.reason_conflicts", map[string]any{"count": result.Conflicts})
 		if result.Problems > 0 {
 			summary += ", " + i18n.T("overview.reason_waiting", map[string]any{"count": result.Problems})
+			r.scheduleIssueRetry()
+		} else {
+			r.mu.Lock()
+			if r.retryTimer != nil {
+				r.retryTimer.Stop()
+				r.retryTimer = nil
+			}
+			r.mu.Unlock()
 		}
 		r.emitCounts("sync", summary, counts)
 		if result.DeletesLeft > 0 && result.Deleted > 0 {

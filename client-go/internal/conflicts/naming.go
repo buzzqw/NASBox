@@ -14,7 +14,7 @@ import (
 // value and truncation rules match the Python client's conflict naming.
 const MaxConflictNameBytes = 240
 
-var conflictRE = regexp.MustCompile(`^(.*) \(conflitto da ([^ )]+) ([^)]+)\)(\.[^/]*)?$`)
+var conflictRE = regexp.MustCompile(`(?s)^(.*) \(conflitto da ([^ )]+) ([^)]+)\)(\.[^/]*)?$`)
 
 type conflictNameParts struct {
 	stem   string

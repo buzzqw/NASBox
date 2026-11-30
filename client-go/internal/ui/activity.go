@@ -238,7 +238,7 @@ func (c *clientApp) buildActivityRows() []logRow {
 
 	filter := c.activityFilter
 	showTransfers := filter == activityFilterAll || filter == activityFilterTransfers
-	showEvents := filter == activityFilterAll
+	showEvents := filter == activityFilterAll || filter == activityFilterProblems
 	showProblems := filter == activityFilterAll || filter == activityFilterProblems
 	showWaiting := filter == activityFilterAll || filter == activityFilterWaiting ||
 		filter == activityFilterProblems
@@ -259,6 +259,9 @@ func (c *clientApp) buildActivityRows() []logRow {
 	}
 	if showEvents {
 		for _, event := range c.activityEvents {
+			if filter == activityFilterProblems && event.Kind != activityProblemKind {
+				continue
+			}
 			if !match(event.Text) {
 				continue
 			}

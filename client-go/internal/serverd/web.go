@@ -299,6 +299,9 @@ func cmdWeb(ctx *Context, args []string) error {
 		MaxHeaderBytes: 16 << 10,
 	}
 	cert, key := ctx.Config["WEB_TLS_CERT"], ctx.Config["WEB_TLS_KEY"]
+	if (cert == "") != (key == "") {
+		return fmt.Errorf("WEB_TLS_CERT e WEB_TLS_KEY devono essere configurate insieme")
+	}
 	if cert != "" && key != "" {
 		fmt.Printf("NASBox web UI in ascolto su https://%s\n", address)
 		return server.ListenAndServeTLS(cert, key)

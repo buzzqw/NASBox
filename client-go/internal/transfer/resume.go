@@ -24,7 +24,12 @@ type downloadResume struct {
 }
 
 func loadDownloadResume(path string, info remote.FileChunks) (downloadResume, bool) {
-	data, err := os.ReadFile(path)
+	file, err := openFileNoFollow(path, os.O_RDONLY, 0)
+	if err != nil {
+		return downloadResume{}, false
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
 	if err != nil {
 		return downloadResume{}, false
 	}
@@ -44,28 +49,31 @@ func saveDownloadResume(path string, state downloadResume) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	if err := syncFile(tmp); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return syncDir(filepath.Dir(path))
-}
-
-func syncFile(path string) error {
-	file, err := os.Open(path)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".nasbox-resume-*")
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	return file.Sync()
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
 }
 
 func syncDir(path string) error {

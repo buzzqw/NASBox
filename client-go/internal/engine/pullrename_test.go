@@ -98,6 +98,37 @@ func TestPlanPullRenamesChecksSizeToo(t *testing.T) {
 	}
 }
 
+func TestApplyPullRenamesRefusesSymlinkDestination(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	external := t.TempDir()
+	if err := os.Symlink(external, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "old.txt")
+	if err := os.WriteFile(source, []byte("payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := map[string]localFile{"old.txt": {Digest: digest("payload"), Size: info.Size(), MTimeNS: info.ModTime().UnixNano()}}
+	manifest := map[string]classify.RemoteState{"link/new.txt": {Kind: "FILE", Digest: digest("payload"), Size: info.Size(), MTimeNS: info.ModTime().UnixNano()}}
+	applied, failed, err := applyPullRenames(cfg, store, local, manifest, []pullRename{{Src: "old.txt", Dst: "link/new.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied != 0 || len(failed) != 1 {
+		t.Fatalf("rename non rifiutato: applied=%d failed=%v", applied, failed)
+	}
+	if _, err := os.Stat(filepath.Join(external, "new.txt")); !os.IsNotExist(err) {
+		t.Fatalf("file creato fuori dalla root: %v", err)
+	}
+	if _, err := os.Stat(source); err != nil {
+		t.Fatalf("sorgente rimossa nonostante il rifiuto: %v", err)
+	}
+}
+
 // End to end through one pass: the folder renamed on the NAS is moved here, no
 // byte is downloaded, and the shell of the old folder does not stay behind.
 func TestSyncOnceAppliesRemoteRenameWithoutDownloading(t *testing.T) {

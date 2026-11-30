@@ -168,6 +168,13 @@ func TestThemeSwitchRebuildsShell(t *testing.T) {
 	}
 }
 
+func TestJoinBrowsePathPreservesLeadingAndTrailingSpaces(t *testing.T) {
+	c := &clientApp{browsePath: "Documenti"}
+	if got := c.joinBrowsePath(" report.txt "); got != "Documenti/ report.txt " {
+		t.Fatalf("nome con spazi alterato: %q", got)
+	}
+}
+
 func TestThemeAndMinSize(t *testing.T) {
 	c := newTestClient(t)
 	if variantFrom("dark") != theme.VariantDark || variantFrom("light") != theme.VariantLight {

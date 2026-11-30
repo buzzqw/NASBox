@@ -176,6 +176,9 @@ func (c *Context) webMaxUploadBytes() int64 {
 // withWebLease takes the global transfer lock for the web "device", the same
 // way a client's lease does, so uploads never interleave with a sync.
 func (c *Context) withWebLease(timeout time.Duration, fn func() error) error {
+	if err := c.validateShareRoot(); err != nil {
+		return err
+	}
 	p := c.paths()
 	lock, err := os.OpenFile(p.Lock, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
@@ -247,14 +250,23 @@ func cleanUploadName(raw string) string {
 }
 
 // uniqueName avoids overwriting: "foto.jpg" becomes "foto (1).jpg" when taken.
-func uniqueName(dir, name string, taken map[string]bool) string {
+func uniqueName(dir, name string, taken map[string]bool) (string, error) {
 	candidate := name
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
 	for n := 1; ; n++ {
-		_, err := os.Lstat(filepath.Join(dir, candidate))
-		if os.IsNotExist(err) && !taken[candidate] {
-			return candidate
+		if len(candidate) > 255 {
+			return "", fmt.Errorf("nome file troppo lungo: %s", name)
+		}
+		if !taken[candidate] {
+			_, err := os.Lstat(filepath.Join(dir, candidate))
+			if err == nil {
+				// exists: try the next numbered name
+			} else if os.IsNotExist(err) {
+				return candidate, nil
+			} else {
+				return "", err
+			}
 		}
 		candidate = fmt.Sprintf("%s (%d)%s", base, n, ext)
 	}
@@ -385,7 +397,10 @@ func (c *Context) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 		saved = saved[:0]
 		now := time.Now().UnixNano()
 		for _, item := range items {
-			name := uniqueName(dirAbs, item.name, taken)
+			name, err := uniqueName(dirAbs, item.name, taken)
+			if err != nil {
+				return err
+			}
 			taken[name] = true
 			rel := name
 			if dirRel != "" {

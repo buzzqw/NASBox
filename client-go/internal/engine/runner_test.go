@@ -91,6 +91,22 @@ func TestRunnerReloadsWhenDeltaBaseDoesNotMatch(t *testing.T) {
 	}
 }
 
+func TestRunnerRequeuesWorkAfterFailedPass(t *testing.T) {
+	cfg, store, _ := setupTest(t)
+	runner := NewRunner(cfg, store, &fakeNAS{}, &fakeTransfer{})
+	runner.markDirty("a.txt")
+	runner.markRemoteDirty()
+	paths, remoteOnly := runner.takeDirty()
+	if len(paths) != 1 || !remoteOnly {
+		t.Fatalf("precondition: paths=%v remote=%v", paths, remoteOnly)
+	}
+	runner.requeueWork(paths, remoteOnly)
+	paths, remoteOnly = runner.takeDirty()
+	if len(paths) != 1 || paths[0] != "a.txt" || !remoteOnly {
+		t.Fatalf("lavoro non rimesso in coda: paths=%v remote=%v", paths, remoteOnly)
+	}
+}
+
 func TestRunnerUsesExistingTranslationKeys(t *testing.T) {
 	// The runner emits localized messages using the shared table; no new key
 	// may be required for the statuses it produces.

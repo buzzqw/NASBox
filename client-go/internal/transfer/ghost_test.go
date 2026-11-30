@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"nasbox-go/internal/causal"
 )
 
 func TestPruneEmptyParentsStopsAtRootAndKeepsNonEmptyDirs(t *testing.T) {
@@ -25,6 +27,20 @@ func TestPruneEmptyParentsStopsAtRootAndKeepsNonEmptyDirs(t *testing.T) {
 	}
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatalf("unrelated file must survive: %v", err)
+	}
+}
+
+func TestGhostCausalIsMonotonic(t *testing.T) {
+	first, ok := causal.Parse(nextGhostCausal("device"))
+	if !ok {
+		t.Fatal("prima causal non valida")
+	}
+	second, ok := causal.Parse(nextGhostCausal("device"))
+	if !ok {
+		t.Fatal("seconda causal non valida")
+	}
+	if !second.Dominates(first) {
+		t.Fatalf("causal non monotona: %v -> %v", first, second)
 	}
 }
 

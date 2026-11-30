@@ -139,6 +139,22 @@ func (b *issueBook) Snapshot() []Issue {
 	return out
 }
 
+// NextRetry returns the earliest scheduled retry among waiting files.
+func (b *issueBook) NextRetry() (time.Time, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var next time.Time
+	for _, issue := range b.issues {
+		if issue.Phase == PhaseRead {
+			continue
+		}
+		if next.IsZero() || issue.NextTry.Before(next) {
+			next = issue.NextTry
+		}
+	}
+	return next, !next.IsZero()
+}
+
 // Count is the number of waiting files.
 func (b *issueBook) Count() int {
 	b.mu.Lock()
@@ -192,14 +208,22 @@ func globalFailure(err error) bool {
 // are reported as waiting files and everything else goes through. At most
 // `budget` runs are made per call so a pass cannot spend its time bisecting.
 func isolateBatch(paths []string, phase string, budget int, run func([]string) error) error {
+	_, err := isolateBatchWithRemaining(paths, phase, budget, run)
+	return err
+}
+
+// isolateBatchWithRemaining also reports batches that could not be examined
+// because the isolation budget ran out. They must enter the retry queue instead
+// of disappearing until the next unrelated event.
+func isolateBatchWithRemaining(paths []string, phase string, budget int, run func([]string) error) ([]string, error) {
 	remaining := budget
-	var recurse func(batch []string) error
-	recurse = func(batch []string) error {
+	var recurse func(batch []string) ([]string, error)
+	recurse = func(batch []string) ([]string, error) {
 		if len(batch) == 0 {
-			return nil
+			return nil, nil
 		}
 		if remaining <= 0 {
-			return nil // the rest is simply replanned by the next pass
+			return append([]string(nil), batch...), nil
 		}
 		remaining--
 		err := run(batch)
@@ -207,20 +231,25 @@ func isolateBatch(paths []string, phase string, budget int, run func([]string) e
 			for _, path := range batch {
 				Issues.Clear(path)
 			}
-			return nil
+			return nil, nil
 		}
 		if globalFailure(err) {
-			return err
+			return nil, err
 		}
 		if len(batch) == 1 {
 			Issues.Report(batch[0], phase, err.Error())
-			return nil
+			return nil, nil
 		}
 		middle := len(batch) / 2
-		if err := recurse(batch[:middle]); err != nil {
-			return err
+		left, err := recurse(batch[:middle])
+		if err != nil {
+			return nil, err
 		}
-		return recurse(batch[middle:])
+		right, err := recurse(batch[middle:])
+		if err != nil {
+			return nil, err
+		}
+		return append(left, right...), nil
 	}
 	return recurse(paths)
 }

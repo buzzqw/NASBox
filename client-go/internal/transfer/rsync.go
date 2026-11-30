@@ -120,6 +120,16 @@ func (t *Transfer) shouldCompress() bool {
 
 // DownloadPath fetches one remote relative path into the same local path.
 func (t *Transfer) DownloadPath(relative string) error {
+	return t.downloadPath(relative, false)
+}
+
+// DownloadPathWithBackup keeps the current local file in the local trash before
+// rsync replaces it.
+func (t *Transfer) DownloadPathWithBackup(relative string) error {
+	return t.downloadPath(relative, true)
+}
+
+func (t *Transfer) downloadPath(relative string, backup bool) error {
 	if relative == "" {
 		return fmt.Errorf("percorso remoto vuoto")
 	}
@@ -148,6 +158,13 @@ func (t *Transfer) DownloadPath(relative string) error {
 	}
 	if t.shouldCompress() {
 		args = append(args, "--compress")
+	}
+	if backup {
+		backupArgs, err := localBackupArgs()
+		if err != nil {
+			return err
+		}
+		args = append(args[:len(args)-2:len(args)-2], append(backupArgs, args[len(args)-2:]...)...)
 	}
 	_, err = t.runObserved(t.ctx, nil, false, 1, args)
 	return err

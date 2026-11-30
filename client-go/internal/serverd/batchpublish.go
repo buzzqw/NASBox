@@ -64,10 +64,12 @@ func (c *Context) transactionCommitted(txid string) (bool, error) {
 func verifyPublishPath(root, relative string) error {
 	current := root
 	if info, err := os.Lstat(current); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 {
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 			return exitCode(1)
 		}
-	} else if !os.IsNotExist(err) {
+	} else {
+		// The repository root must already exist. Only descendants may be
+		// missing and created by the publish transaction.
 		return err
 	}
 	for _, component := range strings.Split(relative, "/") {
@@ -234,6 +236,9 @@ func (c *Context) buildPublishIntentPayloadLocked(device, txid, runTS, mode stri
 // caller's global lease and the journal lock before any publish precondition or
 // filesystem mutation.
 func (c *Context) publishChunkRecords(device, txid, runTS, mode string, records []publishRecord) error {
+	if err := c.validateShareRoot(); err != nil {
+		return err
+	}
 	start := time.Now()
 	defer func() { c.recordPhase("file_publish_batch", time.Since(start)) }()
 	if !tokenPattern.MatchString(device) || !tokenPattern.MatchString(txid) || !runTSPattern.MatchString(runTS) {

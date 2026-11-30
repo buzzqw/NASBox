@@ -65,6 +65,9 @@ func Shared() *Guard {
 func (g *Guard) load() {
 	content, err := os.ReadFile(g.path)
 	if err != nil {
+		if os.IsNotExist(err) {
+			g.state = state{}
+		}
 		return
 	}
 	var value state

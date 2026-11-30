@@ -51,15 +51,14 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: NASBox contributors
 Installed-Size: $SIZE_KB
-Depends: openssh-client, rsync (>= 3.1)
-Recommends: inotify-tools
+Depends: openssh-client
 Conflicts: nasbox-client
 Section: net
 Priority: optional
 Homepage: https://github.com/buzzqw/NASBox
 Description: NASBox, il tuo cloud sul tuo NAS (client Go)
- Sincronizza una cartella locale con un NAS via SSH e rsync, con storico
- delle versioni, gestione dei conflitti e interfaccia per X11 e Wayland.
+ Sincronizza una cartella locale con un NAS via SSH con backend chunk o rsync,
+ con storico delle versioni, gestione dei conflitti e interfaccia X11/Wayland.
 CONTROL
 (cd "$PKG" && find . -type f ! -path ./DEBIAN -printf '%P\n' | sort | xargs md5sum) > "$WORK/control/md5sums"
 EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}"

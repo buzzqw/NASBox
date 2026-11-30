@@ -270,10 +270,13 @@ func (c *clientApp) verifyDifference(relative string) string {
 	case !known:
 		return tr("ui.differences.verify_not_on_nas", nil)
 	case nasDigest == localDigest:
-		if c.ignoredDiffs == nil {
-			c.ignoredDiffs = map[string]bool{}
-		}
-		c.ignoredDiffs[relative] = true
+		fyne.Do(func() {
+			if c.ignoredDiffs == nil {
+				c.ignoredDiffs = map[string]bool{}
+			}
+			c.ignoredDiffs[relative] = true
+			c.refreshDifferences()
+		})
 		return tr("ui.differences.verify_same", nil)
 	default:
 		return tr("ui.differences.verify_diff", nil)

@@ -57,6 +57,18 @@ func extractGhostFlag(args []string) []string {
 	return filtered
 }
 
+// ghostCommandAllowed keeps consultation mode safe: explicit browse/download/
+// upload operations are allowed, but commands that run or alter the sync engine
+// are not. A launcher must never turn "-ghost sync" into a full bidirectional pass.
+func ghostCommandAllowed(command string) bool {
+	switch command {
+	case "sync", "undo", "confirm-delete", "remote-restore", "prune-trash":
+		return false
+	default:
+		return true
+	}
+}
+
 func main() {
 	os.Args = extractGhostFlag(os.Args)
 	if len(os.Args) < 2 {
@@ -65,6 +77,10 @@ func main() {
 	}
 	command := os.Args[1]
 	args := os.Args[2:]
+	if ghostFlag && !ghostCommandAllowed(command) {
+		fmt.Fprintf(os.Stderr, "comando %s non consentito in modalita' -ghost\n", command)
+		os.Exit(2)
+	}
 	switch command {
 	case "version":
 		fmt.Printf("%s %s\n", version.AppName, version.AppVersion)
@@ -1206,7 +1222,7 @@ func serverUpdate(args []string, install bool) {
 		os.Exit(1)
 	}
 	current := values["VERSION"]
-	update, err := client.FindServerUpdate(current)
+	update, err := client.FindAnyServerUpdate(current)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -1215,7 +1231,11 @@ func serverUpdate(args []string, install bool) {
 		fmt.Printf("server %s: nessun aggiornamento\n", current)
 		return
 	}
-	fmt.Printf("server %s: disponibile %s (%s)\n", current, update.Version, update.Path)
+	if update.Native {
+		fmt.Printf("server %s: disponibile %s (demone Go)\n", current, update.Version)
+	} else {
+		fmt.Printf("server %s: disponibile %s (%s)\n", current, update.Version, update.Path)
+	}
 	if !install {
 		return
 	}
@@ -1284,7 +1304,11 @@ func sendOrStart(command, argument string) {
 		fmt.Fprintln(os.Stderr, exeErr)
 		os.Exit(1)
 	}
-	start := exec.Command(binary, "gui")
+	startArgs := []string{"gui"}
+	if ghostFlag {
+		startArgs = []string{"-ghost", "gui"}
+	}
+	start := exec.Command(binary, startArgs...)
 	start.Env = os.Environ()
 	if command == "versions" {
 		start.Env = append(start.Env, "NASBOX_OPEN_VERSIONS="+argument)

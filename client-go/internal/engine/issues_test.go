@@ -47,6 +47,19 @@ func TestIsolateBatchAbortsOnGlobalFailures(t *testing.T) {
 	}
 }
 
+func TestIsolateBatchReturnsUnexaminedLeftover(t *testing.T) {
+	Issues = &issueBook{issues: map[string]*Issue{}, now: time.Now}
+	leftover, err := isolateBatchWithRemaining([]string{"a", "b", "c", "d"}, PhaseUpload, 1, func([]string) error {
+		return errors.New("permission denied")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(leftover) == 0 {
+		t.Fatal("il budget esaurito ha perso i batch non esaminati")
+	}
+}
+
 func TestIssueBackoffAndHeld(t *testing.T) {
 	clock := time.Unix(1000, 0)
 	book := &issueBook{issues: map[string]*Issue{}, now: func() time.Time { return clock }}

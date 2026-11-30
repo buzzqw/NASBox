@@ -30,6 +30,19 @@ func TestExtractGhostFlag(t *testing.T) {
 	ghostFlag = false
 }
 
+func TestGhostRejectsSyncEngineCommands(t *testing.T) {
+	for _, command := range []string{"sync", "undo", "confirm-delete", "remote-restore", "prune-trash"} {
+		if ghostCommandAllowed(command) {
+			t.Errorf("%s non deve essere consentito in modalita' ghost", command)
+		}
+	}
+	for _, command := range []string{"gui", "browse", "download", "upload", "versions", "audit"} {
+		if !ghostCommandAllowed(command) {
+			t.Errorf("%s deve restare consentito in modalita' ghost", command)
+		}
+	}
+}
+
 func TestSplitConfigFlagAnywhere(t *testing.T) {
 	path, rest := splitConfigFlag([]string{"upload", "file.txt", "dest.txt", "--config", "/tmp/ghost.json"})
 	if path != "/tmp/ghost.json" {

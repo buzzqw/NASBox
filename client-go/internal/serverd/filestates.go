@@ -149,6 +149,9 @@ func hashFileForStates(path string, buffer []byte) (string, error) {
 }
 
 func (c *Context) fileStates(protocol string, want []string, out io.Writer) error {
+	if err := c.validateShareRoot(); err != nil {
+		return err
+	}
 	count := len(want)
 	manifest, err := c.lookupManifestMany(want)
 	if err != nil {
@@ -169,6 +172,9 @@ func (c *Context) fileStates(protocol string, want []string, out io.Writer) erro
 		entry, known := manifest[path]
 		info, statErr := os.Lstat(full) // final component is stat'd exactly once
 		if statErr != nil {
+			if !os.IsNotExist(statErr) {
+				return statErr
+			}
 			if !known {
 				results[index] = fileStateResult{path: path, kind: "ABSENT", size: "0", mtime: "0"}
 				continue

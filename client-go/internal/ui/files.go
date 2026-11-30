@@ -454,7 +454,7 @@ func (c *clientApp) buildHistoryPane() fyne.CanvasObject {
 }
 
 func (c *clientApp) joinBrowsePath(name string) string {
-	name = strings.Trim(strings.TrimSpace(name), "/")
+	name = strings.Trim(name, "/")
 	if c.browsePath == "" {
 		return name
 	}
@@ -536,25 +536,25 @@ func (c *clientApp) updateBrowseSelection() {
 	}
 	if c.browseDeleteBtn != nil {
 		c.browseDeleteBtn.Disable()
-		if c.selectedBrowse != "" {
+		if c.selectedBrowse != "" && !c.browseLoading {
 			c.browseDeleteBtn.Enable()
 		}
 	}
 	if c.browseRenameBtn != nil {
 		c.browseRenameBtn.Disable()
-		if c.selectedBrowse != "" {
+		if c.selectedBrowse != "" && !c.browseLoading {
 			c.browseRenameBtn.Enable()
 		}
 	}
 	if c.browseVersionsBtn != nil {
 		c.browseVersionsBtn.Disable()
-		if c.selectedBrowse != "" && !strings.HasSuffix(c.selectedBrowse, "/") {
+		if c.selectedBrowse != "" && !c.browseLoading && !strings.HasSuffix(c.selectedBrowse, "/") {
 			c.browseVersionsBtn.Enable()
 		}
 	}
 	if c.browseDownloadBtn != nil {
 		c.browseDownloadBtn.Disable()
-		if c.selectedBrowse != "" {
+		if c.selectedBrowse != "" && !c.browseLoading {
 			c.browseDownloadBtn.Enable()
 		}
 	}

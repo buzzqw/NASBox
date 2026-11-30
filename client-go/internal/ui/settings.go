@@ -205,11 +205,11 @@ func (c *clientApp) settingSaved(label string, value any) {
 func (c *clientApp) stringSetting(label, key string) fyne.CanvasObject {
 	entry := widget.NewEntry()
 	entry.SetText(c.cfg.String(key))
-	entry.OnChanged = func(value string) { _ = c.cfg.Set(key, value, false) }
+	entry.OnChanged = func(value string) {
+		_ = c.persistSetting(key, strings.TrimSpace(value))
+	}
 	entry.OnSubmitted = func(value string) {
-		if c.persistSetting(key, strings.TrimSpace(value)) {
-			c.settingSaved(label, strings.TrimSpace(value))
-		}
+		c.settingSaved(label, strings.TrimSpace(value))
 	}
 	return c.settingCell(label, entry, key)
 }
@@ -219,7 +219,7 @@ func (c *clientApp) intSetting(label, key string) fyne.CanvasObject {
 	entry.SetText(fmt.Sprint(c.cfg.Int(key)))
 	entry.OnChanged = func(value string) {
 		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
-			_ = c.cfg.Set(key, parsed, false)
+			_ = c.persistSetting(key, parsed)
 		}
 	}
 	entry.OnSubmitted = func(value string) {
@@ -228,9 +228,7 @@ func (c *clientApp) intSetting(label, key string) fyne.CanvasObject {
 			c.appendLog(tr("ui.settings.invalid_number", nil))
 			return
 		}
-		if c.persistSetting(key, parsed) {
-			c.settingSaved(label, parsed)
-		}
+		c.settingSaved(label, parsed)
 	}
 	return c.settingCell(label, compactField(entry, 150), key)
 }
@@ -244,7 +242,7 @@ func (c *clientApp) floatSetting(label, key string, fallback float64) fyne.Canva
 	entry.SetText(fmt.Sprint(value))
 	entry.OnChanged = func(text string) {
 		if parsed, err := strconv.ParseFloat(strings.TrimSpace(text), 64); err == nil {
-			_ = c.cfg.Set(key, parsed, false)
+			_ = c.persistSetting(key, parsed)
 		}
 	}
 	entry.OnSubmitted = func(text string) {
@@ -253,9 +251,7 @@ func (c *clientApp) floatSetting(label, key string, fallback float64) fyne.Canva
 			c.appendLog(tr("ui.settings.invalid_number", nil))
 			return
 		}
-		if c.persistSetting(key, parsed) {
-			c.settingSaved(label, parsed)
-		}
+		c.settingSaved(label, parsed)
 	}
 	return c.settingCell(label, compactField(entry, 150), key)
 }

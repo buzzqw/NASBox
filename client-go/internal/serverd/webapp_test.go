@@ -55,6 +55,17 @@ func uploadRequest(t *testing.T, dir string, files map[string]string) *http.Requ
 	return req
 }
 
+func TestUniqueNameStopsAtNameMax(t *testing.T) {
+	dir := t.TempDir()
+	name := strings.Repeat("a", 255)
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uniqueName(dir, name, map[string]bool{}); err == nil {
+		t.Fatal("atteso errore invece di loop infinito")
+	}
+}
+
 func TestWebUploadPublishesThroughJournalAndNeverOverwrites(t *testing.T) {
 	ctx, share := newWebTestContext(t, "segreta")
 	if err := os.MkdirAll(filepath.Join(share, "Documenti"), 0o700); err != nil {
@@ -222,6 +233,13 @@ func TestWebSearchAndVersions(t *testing.T) {
 	}
 	if rec := doWeb(ctx, httptest.NewRequest(http.MethodGet, "/api/versions?path=../x", nil)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("path traversal nelle versioni: %d", rec.Code)
+	}
+}
+
+func TestWebRefusesPartialTLSConfiguration(t *testing.T) {
+	ctx := &Context{Config: map[string]string{"WEB_TLS_CERT": "cert.pem"}}
+	if err := cmdWeb(ctx, []string{"127.0.0.1:0"}); err == nil || !strings.Contains(err.Error(), "insieme") {
+		t.Fatalf("configurazione TLS parziale accettata: %v", err)
 	}
 }
 

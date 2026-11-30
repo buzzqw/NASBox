@@ -106,6 +106,7 @@ func (c *clientApp) refreshHeld() {
 	// Waiting files are rows of the Problems filter now, not a separate tab:
 	// refresh the timeline so they appear (and disappear) as they change.
 	c.refreshActivity()
+	c.updateActivityTools()
 	if c.heldBox == nil {
 		return
 	}

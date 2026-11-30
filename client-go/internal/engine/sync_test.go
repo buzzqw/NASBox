@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 )
 
 type fakeNAS struct {
+	mu             sync.Mutex
 	config         map[string]string
 	manifest       string
 	delta          string
@@ -34,8 +36,14 @@ type fakeNAS struct {
 	callOrder      []string
 }
 
-func (f *fakeNAS) PrintConfig() (map[string]string, error) { return f.config, nil }
+func (f *fakeNAS) PrintConfig() (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.config, nil
+}
 func (f *fakeNAS) ManifestExport(since string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.manifestCalls++
 	f.callOrder = append(f.callOrder, "manifest:"+since)
 	if since != "" && f.delta != "" {
@@ -44,6 +52,8 @@ func (f *fakeNAS) ManifestExport(since string) ([]byte, error) {
 	return []byte(f.manifest), nil
 }
 func (f *fakeNAS) JournalStatus() (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.journalCalls++
 	f.callOrder = append(f.callOrder, "journal")
 	revision := f.revision
@@ -53,6 +63,8 @@ func (f *fakeNAS) JournalStatus() (map[string]string, error) {
 	return map[string]string{"MANIFEST_REVISION": fmt.Sprint(revision)}, nil
 }
 func (f *fakeNAS) CheckedDelete(reqs []remote.CheckedRequest, _ string, _ string) (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.deleted = reqs
 	out := map[string]string{}
 	for _, req := range reqs {
@@ -63,10 +75,14 @@ func (f *fakeNAS) CheckedDelete(reqs []remote.CheckedRequest, _ string, _ string
 
 func (f *fakeNAS) RetryPendingJournal(string) (bool, string, error) { return true, "", nil }
 func (f *fakeNAS) JournalAppend(string, string, string, []remote.JournalPut) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.journalAppends++
 	return true, nil
 }
 func (f *fakeNAS) RenameV2(src, dst, _ string, _ string, _ int64, _ int64, _ string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.renames = append(f.renames, [2]string{src, dst})
 	return true, nil
 }
@@ -372,6 +388,120 @@ func TestPullOnlyNeverUploads(t *testing.T) {
 	}
 	if result.Uploaded != 0 || len(transfers.stagedPaths) != 0 {
 		t.Fatalf("pull_only uploaded: %+v %v", result, transfers.stagedPaths)
+	}
+}
+
+func TestPullOnlyNeverDeletesOrRenamesRemote(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("sync_mode", "pull_only", false)
+	cfg.Set("delete_enabled", true, false)
+	recordBaseline(t, cfg, store, "gone.txt", digest("abc"), 1700000000000000000, "dev-a:1")
+	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.BackfillIdentities(cfg.LocalRepositoryID(), root, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	nas := &fakeNAS{config: nasConfig(), manifest: "NASBOX_MANIFEST_V1\n" +
+		manifestLine("gone.txt", digest("abc"), 3, 1700000000000000000, "dev-a:1")}
+	transfers := &fakeTransfer{}
+	result, err := SyncOnce(cfg, store, nas, transfers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Uploaded != 0 || result.Deleted != 0 || len(nas.deleted) != 0 || len(nas.renames) != 0 ||
+		len(transfers.stagedPaths) != 0 || len(transfers.stagedFiles) != 0 {
+		t.Fatalf("pull_only mutated the NAS: result=%+v deletes=%v renames=%v staged=%v",
+			result, nas.deleted, nas.renames, transfers.stagedPaths)
+	}
+}
+
+func TestAdoptTombstoneUpdatesBaselineAndDoesNotDeleteRecreation(t *testing.T) {
+	cfg, store, _ := setupTest(t)
+	cfg.Set("delete_enabled", true, false)
+	recordBaseline(t, cfg, store, "file.txt", digest("same"), 1700000000000000000, "dev-a:1")
+	nas := &fakeNAS{config: nasConfig(), manifest: "NASBOX_MANIFEST_V1\n" +
+		"file.txt\t\t0\t0\tdev-a\t1700000000\t\n"}
+	if _, err := SyncOnce(cfg, store, nas, &fakeTransfer{}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := store.EntrySnapshot(cfg.LocalRepositoryID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries["file.txt"].Digest != "" {
+		t.Fatalf("tombstone non adottato: %+v", entries["file.txt"])
+	}
+
+	nas.manifest = "NASBOX_MANIFEST_V1\n" +
+		manifestLine("file.txt", digest("same"), 4, 1700000001000000000, "dev-a:2")
+	result, err := SyncOnce(cfg, store, nas, &fakeTransfer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Deleted != 0 || len(nas.deleted) != 0 {
+		t.Fatalf("la ricreazione NAS e' stata cancellata: %+v %v", result, nas.deleted)
+	}
+}
+
+func TestAdoptFileUpdatesTombstoneBaseline(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	recordBaseline(t, cfg, store, "file.txt", "", 0, "dev-a:1")
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("same"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nas := &fakeNAS{config: nasConfig(), manifest: "NASBOX_MANIFEST_V1\n" +
+		manifestLine("file.txt", digest("same"), 4, 1700000000000000000, "dev-a:2")}
+	if _, err := SyncOnce(cfg, store, nas, &fakeTransfer{}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := store.EntrySnapshot(cfg.LocalRepositoryID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries["file.txt"].Digest != digest("same") || entries["file.txt"].Causal != "dev-a:2" {
+		t.Fatalf("file non adottato: %+v", entries["file.txt"])
+	}
+}
+
+func TestRemoteDeletionsHonorCumulativeGuardAcrossPasses(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("delete_enabled", true, false)
+	cfg.Set("max_delete_files", float64(100), false)
+	cfg.Set("max_delete_files_per_window", float64(3), false)
+	safetyPath := filepath.Join(os.Getenv("XDG_STATE_HOME"), "sync-daemon", "delete-safety.json")
+	_ = os.Remove(safetyPath)
+	for _, name := range []string{"a.txt", "b.txt", "c.txt", "d.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		recordBaseline(t, cfg, store, name, digest(name), 1700000000000000000, "dev-a:1")
+	}
+	nas := &fakeNAS{config: nasConfig(), manifest: "NASBOX_MANIFEST_V1\n" +
+		manifestLine("a.txt", "", 0, 1700000001000000000, "dev-a:2") +
+		manifestLine("b.txt", "", 0, 1700000001000000000, "dev-a:2")}
+	first, err := SyncOnce(cfg, store, nas, &fakeTransfer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.LocalDeleted != 2 {
+		t.Fatalf("prima passata non ha cancellato 2 file: %+v", first)
+	}
+
+	nas.manifest = "NASBOX_MANIFEST_V1\n" +
+		manifestLine("c.txt", "", 0, 1700000002000000000, "dev-a:3") +
+		manifestLine("d.txt", "", 0, 1700000002000000000, "dev-a:3")
+	second, err := SyncOnce(cfg, store, nas, &fakeTransfer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Blocked == "" || second.LocalDeleted != 0 {
+		t.Fatalf("guardia cumulativa non applicata: %+v", second)
+	}
+	for _, name := range []string{"c.txt", "d.txt"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Fatalf("%s cancellato nonostante la guardia: %v", name, err)
+		}
 	}
 }
 

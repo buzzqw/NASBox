@@ -50,6 +50,9 @@ func newTestContext(t *testing.T) (*Context, string) {
 	if err := os.MkdirAll(share, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(share, ".nasbox-root"), []byte("NASBOX_REPOSITORY_V1\nID="+strings.Repeat("a", 64)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	conf := filepath.Join(dir, "server.conf")
 	if err := os.WriteFile(conf, []byte("SHARE_ROOT="+share+"\n"), 0o600); err != nil {
 		t.Fatal(err)

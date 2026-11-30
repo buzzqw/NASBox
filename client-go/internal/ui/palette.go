@@ -160,7 +160,7 @@ func (c *clientApp) paletteActions(query string) []paletteRow {
 
 // paletteFiles searches the same local index as Browse NAS.
 func (c *clientApp) paletteFiles(query string) []paletteRow {
-	entries, _ := c.currentSearchIndex()
+	entries, _, _ := c.currentSearchIndex()
 	hits := searchEntries(entries, query, 6)
 	rows := make([]paletteRow, 0, len(hits))
 	for _, hit := range hits {

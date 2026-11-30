@@ -218,7 +218,7 @@ func (c *clientApp) restoreFileVersion(original string, item fileVersion) error 
 			}
 		}
 		if err := history.Restore(item.Local, root); err != nil {
-			return err
+			return rollbackLatestTrash(original, root, err)
 		}
 	case "nas":
 		target := filepath.Join(root, filepath.FromSlash(original))
@@ -230,8 +230,8 @@ func (c *clientApp) restoreFileVersion(original string, item fileVersion) error 
 			if err := history.MoveToTrash(root, original); err != nil {
 				return err
 			}
-			if err := c.transfers.DownloadHistoryVersion(item.Trash, original); err != nil {
-				return err
+			if err := c.syncTransfers().DownloadHistoryVersion(item.Trash, original); err != nil {
+				return rollbackLatestTrash(original, root, err)
 			}
 			break
 		}
@@ -247,6 +247,23 @@ func (c *clientApp) restoreFileVersion(original string, item fileVersion) error 
 	go c.refreshHistory()
 	c.runner.SyncNow()
 	return nil
+}
+
+func rollbackLatestTrash(original, root string, cause error) error {
+	versions, err := history.List()
+	if err != nil {
+		return fmt.Errorf("%v (rollback non riuscito: %w)", cause, err)
+	}
+	for _, version := range versions {
+		if version.Original != original {
+			continue
+		}
+		if err := history.Restore(version, root); err != nil {
+			return fmt.Errorf("%v (rollback non riuscito: %w)", cause, err)
+		}
+		return cause
+	}
+	return fmt.Errorf("%w (nessuna copia locale disponibile per il rollback)", cause)
 }
 
 // promptFileVersions asks for a path (pre-filled) and opens its history.

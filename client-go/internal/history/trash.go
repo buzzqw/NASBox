@@ -17,7 +17,7 @@ import (
 
 // The suffix may carry microseconds and the UTC marker (current clients) or
 // only a local timestamp (versions written before 2025); both are restorable.
-var versionRE = regexp.MustCompile(`^(.*)-(\d{4}-\d{2}-\d{2}--\d{2}-\d{2}-\d{2}(?:-\d{6}Z)?)$`)
+var versionRE = regexp.MustCompile(`(?s)^(.*)-(\d{4}-\d{2}-\d{2}--\d{2}-\d{2}-\d{2}(?:-\d{6}Z)?)$`)
 
 // TrashStats is a cheap read-only summary used by storage insights.
 type TrashStats struct {
@@ -220,7 +220,20 @@ func Restore(version Version, root string) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return err
 	}
-	return os.Rename(version.TrashPath, target)
+	if err := os.Rename(version.TrashPath, target); err == nil {
+		return nil
+	} else if !errors.Is(err, syscall.EXDEV) {
+		return err
+	}
+	info, err := os.Stat(version.TrashPath)
+	if err != nil {
+		return err
+	}
+	if err := copyFile(version.TrashPath, target, info.Mode().Perm()); err != nil {
+		_ = os.Remove(target)
+		return err
+	}
+	return os.Remove(version.TrashPath)
 }
 
 // Prune removes versions older than retentionDays. Returns the removed count.

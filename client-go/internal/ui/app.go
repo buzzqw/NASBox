@@ -196,6 +196,9 @@ type clientApp struct {
 	historyFilter        *widget.Entry
 
 	browsePath          string
+	browseGeneration    uint64
+	browseLoading       bool
+	browseLoader        func(string) ([]remote.BrowseEntry, error)
 	browsePathLabel     *widget.Label
 	breadcrumbs         *container.Scroll
 	browseSelectedLabel *widget.Label
@@ -1309,7 +1312,7 @@ func looksOffline(message string) bool {
 		"offline", "unreachable", "irraggiungibile", "non raggiungibile", "connection refused",
 		"connection timed out", "connection closed", "connection reset", "no route to host",
 		"no such host", "could not resolve", "network is", "broken pipe", "timeout",
-		"exit status 255", "host key", "permission denied",
+		"exit status 255",
 	} {
 		if strings.Contains(lower, token) {
 			return true
@@ -1565,31 +1568,42 @@ func (c *clientApp) refreshHistory() {
 }
 
 func (c *clientApp) refreshBrowse() {
-	entries, err := c.client.BrowseList(c.browsePath)
-	if err != nil {
-		c.appendLog(fmt.Sprintf("%s: %s", tr("browse.nas_unreachable_title", nil), err))
-		return
+	c.browseGeneration++
+	generation := c.browseGeneration
+	path := c.browsePath
+	loader := c.browseLoader
+	if loader == nil {
+		loader = c.client.BrowseList
 	}
-	fyne.Do(func() {
-		c.browseEntries = sortBrowse(entries, c.cfg.String("browse_sort"))
-		if c.selectedBrowse != "" {
-			found := false
-			for _, entry := range entries {
-				if entry.Name == c.selectedBrowse && entry.Kind != "DIR" {
-					found = true
-					break
-				}
+	c.browseLoading = true
+	c.browseEntries = nil
+	c.selectedBrowse = ""
+	c.updateBreadcrumbs()
+	c.updateBrowseSelection()
+	if c.browseList != nil {
+		c.browseList.UnselectAll()
+		c.browseList.Refresh()
+	}
+	go func() {
+		entries, err := loader(path)
+		fyne.Do(func() {
+			if generation != c.browseGeneration {
+				return // risposta di una cartella che l'utente ha gia' lasciato
 			}
-			if !found {
-				c.selectedBrowse = ""
+			c.browseLoading = false
+			if err != nil {
+				c.appendLog(fmt.Sprintf("%s: %s", tr("browse.nas_unreachable_title", nil), err))
+				c.updateBrowseSelection()
+				return
 			}
-		}
-		c.updateBreadcrumbs()
-		c.updateBrowseSelection()
-		if c.browseList != nil {
-			c.browseList.Refresh()
-		}
-	})
+			c.browseEntries = sortBrowse(entries, c.cfg.String("browse_sort"))
+			c.updateBreadcrumbs()
+			c.updateBrowseSelection()
+			if c.browseList != nil {
+				c.browseList.Refresh()
+			}
+		})
+	}()
 }
 
 func (c *clientApp) refreshSelective() {
@@ -1784,6 +1798,9 @@ func (c *clientApp) onAudit() {
 		})
 		c.appendLog(fmt.Sprintf("%s — %d, %d", report.Status, report.FilesChecked, len(report.Differences)))
 		fyne.Do(func() {
+			// Ignore/verify decisions belong to one report only. A new audit
+			// must show every difference again, even if the path is unchanged.
+			c.ignoredDiffs = map[string]bool{}
 			c.finishAudit()
 			c.refreshStats()
 		})
@@ -2196,6 +2213,7 @@ func (c *clientApp) onConfirmDelete() {
 			return
 		}
 		c.appendAction(tr("ui.confirm.mass_delete_done", map[string]any{"time": time.Unix(int64(until), 0).Format("15:04:05")}))
+		c.runner.SyncNowForce()
 	}, c.window)
 }
 
@@ -2230,10 +2248,6 @@ func (c *clientApp) onBrowseGo(text string) {
 	path := strings.Trim(strings.TrimSpace(text), "/")
 	if path == "" {
 		c.browseTo("")
-		return
-	}
-	if _, err := c.client.BrowseList(path); err != nil {
-		dialog.ShowError(fmt.Errorf("cartella NAS %s: %w", path, err), c.window)
 		return
 	}
 	c.browseTo(path)

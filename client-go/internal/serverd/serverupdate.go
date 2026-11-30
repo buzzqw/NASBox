@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -90,7 +91,8 @@ func cmdServerUpdateInstall(ctx *Context, args []string) error {
 			return fmt.Errorf("sha256 del binario server non corrisponde")
 		}
 	}
-	if err := copyFile(binary+".prev", binary, 0o600); err != nil {
+	previousVersion := version
+	if err := copyFile(binary+".prev", binary, 0o755); err != nil {
 		return err
 	}
 	if err := copyFile(binary+".new", source, 0o755); err != nil {
@@ -100,13 +102,56 @@ func cmdServerUpdateInstall(ctx *Context, args []string) error {
 		return err
 	}
 	if err := os.WriteFile(binary+".version", []byte(wanted+"\n"), 0o644); err != nil {
+		_ = rollbackServerUpdate(ctx, binary, previousVersion)
 		return err
 	}
 	if err := cmdRestart(ctx); err != nil {
-		return err
+		if rollbackErr := rollbackServerUpdate(ctx, binary, previousVersion); rollbackErr != nil {
+			return fmt.Errorf("aggiornamento fallito (%v) e rollback fallito: %w", err, rollbackErr)
+		}
+		return fmt.Errorf("aggiornamento fallito, versione precedente ripristinata: %w", err)
+	}
+	if err := verifyRunningServerVersion(ctx, binary, wanted); err != nil {
+		if rollbackErr := rollbackServerUpdate(ctx, binary, previousVersion); rollbackErr != nil {
+			return fmt.Errorf("verifica aggiornamento fallita (%v) e rollback fallito: %w", err, rollbackErr)
+		}
+		return fmt.Errorf("verifica aggiornamento fallita, versione precedente ripristinata: %w", err)
 	}
 	fmt.Printf("server aggiornato a %s\n", wanted)
 	return nil
+}
+
+func verifyRunningServerVersion(ctx *Context, binary, wanted string) error {
+	command := exec.Command(binary, "-c", ctx.Options.ConfigPath, "--print-config")
+	output, err := command.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("print-config dopo aggiornamento: %w", err)
+	}
+	values := map[string]string{}
+	for _, line := range strings.Split(string(output), "\n") {
+		if key, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+			values[key] = value
+		}
+	}
+	if values["VERSION"] != wanted || !strings.EqualFold(values["RUNNING"], "true") {
+		return fmt.Errorf("versione eseguita inattesa: VERSION=%s RUNNING=%s", values["VERSION"], values["RUNNING"])
+	}
+	return nil
+}
+
+func rollbackServerUpdate(ctx *Context, binary, previousVersion string) error {
+	if err := copyFile(binary+".rollback", binary+".prev", 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(binary+".rollback", binary); err != nil {
+		return err
+	}
+	if previousVersion != "" {
+		if err := os.WriteFile(binary+".version", []byte(previousVersion+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return cmdRestart(ctx)
 }
 
 func copyFile(target, source string, mode os.FileMode) error {
@@ -117,6 +162,10 @@ func copyFile(target, source string, mode os.FileMode) error {
 	defer in.Close()
 	out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 	if err != nil {
+		return err
+	}
+	if err := out.Chmod(mode); err != nil {
+		_ = out.Close()
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {

@@ -32,6 +32,23 @@ func TestListAndRestoreVersion(t *testing.T) {
 	}
 }
 
+func TestListRecognizesOriginalNameWithNewline(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", base)
+	trash := filepath.Join(base, "sync-daemon", "trash")
+	if err := os.MkdirAll(trash, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name := "a\nb.txt-2026-11-24--07-00-00-000001Z"
+	if err := os.WriteFile(filepath.Join(trash, name), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	versions, err := List()
+	if err != nil || len(versions) != 1 || versions[0].Original != "a\nb.txt" {
+		t.Fatalf("nome con newline non riconosciuto: %+v %v", versions, err)
+	}
+}
+
 // MoveToTrash and rsync --backup-dir must share one layout, so List reports
 // the right original path for files in subfolders.
 func TestMoveToTrashKeepsOriginalPathForSubfolders(t *testing.T) {
