@@ -107,7 +107,21 @@ func (s *symlinkChecker) hasAncestor(relative string) bool {
 			continue
 		}
 		info, err := os.Lstat(current)
-		safe := err == nil && info.Mode()&os.ModeSymlink == 0
+		if err != nil {
+			if os.IsNotExist(err) {
+				// Nothing below this point exists yet: the client is asking
+				// about a file inside a folder it is about to create (a plain
+				// upload into a new directory did this). A missing ancestor is
+				// not a symlink risk, and the final Lstat already reports the
+				// path as ABSENT. Treating it as unsafe aborted the whole batch
+				// with exit 1 and the client said "stato NAS non leggibile".
+				s.checked[current] = true
+				continue
+			}
+			s.checked[current] = false
+			return true
+		}
+		safe := info.Mode()&os.ModeSymlink == 0
 		s.checked[current] = safe
 		if !safe {
 			return true

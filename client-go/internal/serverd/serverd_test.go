@@ -144,3 +144,39 @@ func TestFileStatesCurrent(t *testing.T) {
 		}
 	}
 }
+
+// Uploading into a folder that does not exist yet asked --file-states-current
+// about "nuova/file.txt": the missing ancestor used to abort the whole batch
+// with exit 1 ("stato NAS non leggibile" on the client). It must answer ABSENT.
+func TestFileStatesCurrentMissingParentIsAbsent(t *testing.T) {
+	ctx, _ := newTestContext(t)
+	var out bytes.Buffer
+	err := ctx.fileStates("FILE_STATES_V1", []string{"nuova/file.txt", "nuova/sotto/altro.txt"}, &out)
+	if err != nil {
+		t.Fatalf("cartella nuova rifiutata: %v", err)
+	}
+	fields := strings.Split(out.String(), "\x00")
+	want := []string{
+		"nuova/file.txt", "ABSENT", "", "0", "0",
+		"nuova/sotto/altro.txt", "ABSENT", "", "0", "0",
+	}
+	for i, expected := range want {
+		if fields[i+2] != expected {
+			t.Errorf("field %d: want %q, got %q", i, expected, fields[i+2])
+		}
+	}
+}
+
+// A symlinked ancestor is still refused: the new "missing = nothing to check"
+// path must not open the door to escaping the share.
+func TestFileStatesCurrentStillRefusesSymlinkAncestor(t *testing.T) {
+	ctx, share := newTestContext(t)
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(share, "fuori")); err != nil {
+		t.Skipf("symlink non disponibile: %v", err)
+	}
+	var out bytes.Buffer
+	if err := ctx.fileStates("FILE_STATES_V1", []string{"fuori/file.txt"}, &out); err == nil {
+		t.Fatal("un antenato symlink deve essere rifiutato")
+	}
+}

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var version = "3.39.5"
+var version = "3.39.6"
 
 // LoadVersion allows a versioned binary to report its own version through a
 // small sidecar file next to the executable. This is how --server-update-install

@@ -4,6 +4,21 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.31.4 - 2026-11-30
+
+Client 1.31.4 (unchanged binary, version bumped to ship with the daemon), daemon 3.39.6.
+
+- **Daemon: uploading into a folder that does not exist yet works.** Before
+  accepting a file the client asks the NAS for the current state of the paths
+  (`--file-states-current`), which also verifies no ancestor directory is a
+  symlink. A *missing* ancestor was treated like a symlink ("unsafe"), so the
+  whole request failed with exit 1 and the client reported "stato NAS non
+  leggibile": `nasbox-go upload file nuova-cartella/file` never worked, and the
+  new folder had to be created by hand first. A missing ancestor is now just
+  "nothing below exists yet" and the path comes back ABSENT; a symlinked
+  ancestor is still refused. Seen while staging the manual client update for
+  122.
+
 ## 1.31.3 - 2026-11-30
 
 Client 1.31.3, daemon 3.39.5 (unchanged).
