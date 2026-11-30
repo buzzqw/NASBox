@@ -353,6 +353,11 @@ func syncPass(
 			entry.Size = remoteState.Size
 			entry.MTimeNS = remoteState.MTimeNS
 		}
+		if current, ok := entries[path]; ok &&
+			current.Digest == entry.Digest && current.Size == entry.Size &&
+			current.MTimeNS == entry.MTimeNS && current.Causal == entry.Causal {
+			return nil
+		}
 		if err := store.RecordEntry(cfg.LocalRepositoryID(), path, entry); err != nil {
 			return fmt.Errorf("adozione baseline non salvata per %s: %w", path, err)
 		}
@@ -367,6 +372,14 @@ func syncPass(
 	for path, remoteState := range manifest {
 		if remoteState.Kind != "TOMBSTONE" || excluded(cfg, path) {
 			continue
+		}
+		if _, present := local[path]; !present {
+			if entry, ok := entries[path]; ok &&
+				entry.Digest == "" && entry.Causal == remoteState.Causal {
+				// Already adopted. Re-recording tens of thousands of unchanged
+				// tombstones made observe+plan take minutes on every pass.
+				continue
+			}
 		}
 		decision, err := plan(path, reconcile.RemoteState{
 			Kind: reconcile.Tombstone, MTimeNS: remoteState.MTimeNS, Causal: remoteState.Causal,

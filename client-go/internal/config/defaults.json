@@ -70,6 +70,7 @@
   "repository_id": "",
   "retention_days_local": 30,
   "retention_days_remote": 30,
+  "tombstone_ttl_days": 180,
   "selective_sync_excludes": [],
   "server_lock_age_seconds": 0,
   "server_lock_file_remote": "/volume1/Varie/sync-daemon/server/state/sync-transfer.lock",

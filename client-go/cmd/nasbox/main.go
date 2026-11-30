@@ -108,6 +108,8 @@ func main() {
 		remoteRestore(args)
 	case "prune-trash":
 		pruneTrash(args)
+	case "prune-tombstones":
+		pruneTombstones(args)
 	case "audit":
 		runAudit(args)
 	case "find-nas":
@@ -144,7 +146,7 @@ func usage() {
 	fmt.Println("uso: nasbox [-ghost] <comando> [opzioni]")
 	fmt.Println("comandi: version, doctor, diagnostics-bundle, preview, sync, undo, confirm-delete,")
 	fmt.Println("  browse-download|download, browse, upload, remote-history, remote-restore,")
-	fmt.Println("  prune-trash, audit, server-check, bootstrap-check, gui, update-check,")
+	fmt.Println("  prune-trash, prune-tombstones, audit, server-check, bootstrap-check, gui, update-check,")
 	fmt.Println("  update-install, server-update-check, server-update-install, versions, show,")
 	fmt.Println("  status, integrate")
 	fmt.Println("-ghost avvia solo la consultazione del NAS: nessun sync, download o upload automatico.")
@@ -973,6 +975,41 @@ func pruneTrash(args []string) {
 		os.Exit(1)
 	}
 	fmt.Printf("rimossi %d file dallo storico locale\n", removed)
+}
+
+func pruneTombstones(args []string) {
+	cfgPath, rest := splitConfigFlag(args)
+	flags := flag.NewFlagSet("prune-tombstones", flag.ContinueOnError)
+	all := flags.Bool("all", false, "rimuovi tutte le tombstone eleggibili, non solo quelle scadute")
+	if err := flags.Parse(rest); err != nil {
+		return
+	}
+	cfg, err := loadConfigFrom(cfgPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	store, err := state.Open(cfg)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer store.Close()
+	cutoff := time.Time{}
+	if !*all {
+		days := cfg.Int("tombstone_ttl_days")
+		if days <= 0 {
+			fmt.Println("tombstone TTL disattivato: usa --all per pulire esplicitamente")
+			return
+		}
+		cutoff = time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+	}
+	removed, err := store.PruneTombstones(cfg.LocalRepositoryID(), cfg.LocalRoot(), cutoff)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Printf("rimosse %d tombstone\n", removed)
 }
 
 func confirmDelete(args []string) {

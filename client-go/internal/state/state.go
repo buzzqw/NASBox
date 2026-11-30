@@ -942,6 +942,79 @@ func (s *Store) SetString(key, value string) error {
 	return err
 }
 
+// PruneTombstones removes old deletion baselines when the path is absent
+// locally and has no pending work. A zero cutoff means "all eligible
+// tombstones"; the CLI uses it only for an explicit one-time cleanup.
+func (s *Store) PruneTombstones(repository, root string, cutoff time.Time) (int, error) {
+	rows, err := s.db.Query(`
+		SELECT e.path, e.mtime_ns, e.synced_at
+		FROM entry e
+		LEFT JOIN pending p ON p.repository = e.repository AND p.path = e.path
+		WHERE e.repository = ? AND (e.digest IS NULL OR e.digest = '') AND p.path IS NULL`,
+		repository)
+	if err != nil {
+		return 0, err
+	}
+	victims := make([]string, 0)
+	for rows.Next() {
+		var path string
+		var mtimeNS int64
+		var syncedAt float64
+		if scanErr := rows.Scan(&path, &mtimeNS, &syncedAt); scanErr != nil {
+			rows.Close()
+			return 0, scanErr
+		}
+		if !cutoff.IsZero() && mtimeNS == 0 && syncedAt >= float64(cutoff.Unix()) {
+			continue
+		}
+		if !cutoff.IsZero() && mtimeNS > 0 && mtimeNS >= cutoff.UnixNano() {
+			continue
+		}
+		if _, statErr := os.Lstat(filepath.Join(root, filepath.FromSlash(path))); statErr == nil || !os.IsNotExist(statErr) {
+			// Never forget a tombstone while a local path exists or cannot be read.
+			continue
+		}
+		victims = append(victims, path)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(victims) == 0 {
+		return 0, nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	const batch = 400
+	for start := 0; start < len(victims); start += batch {
+		end := start + batch
+		if end > len(victims) {
+			end = len(victims)
+		}
+		chunk := victims[start:end]
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, repository)
+		for _, path := range chunk {
+			args = append(args, path)
+		}
+		for _, table := range []string{"entry", "local_observation", "file_identity"} {
+			if _, execErr := tx.Exec(
+				`DELETE FROM `+table+` WHERE repository = ? AND path IN (`+placeholders+`)`, args...,
+			); execErr != nil {
+				return 0, execErr
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(victims), nil
+}
+
 // PruneExcluded drops every record for paths the current exclusion rules
 // ignore. Such rows can never be evaluated again -- the local scan and the
 // planner both skip them -- and leaving them behind makes two machines with

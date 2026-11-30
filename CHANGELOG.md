@@ -4,6 +4,21 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.33.1 - 2026-11-30
+
+Client 1.33.1, daemon 3.40.0 (unchanged).
+
+- **Fast sync again after the tombstone-adoption fix.** 1.33.0 correctly
+  persisted adopted tombstones, but did it on every pass: ~77k unchanged rows
+  were rewritten and `observe+plan` grew from 0.2 s to more than 7 minutes, so
+  new files appeared to be ignored. An already-adopted tombstone is now skipped
+  unless its causal version actually changed.
+- **Tombstone retention:** new `tombstone_ttl_days` setting (default 180).
+  Every daily maintenance removes tombstone rows whose path is absent locally,
+  has no pending work and is older than the TTL. `nasbox-go prune-tombstones`
+  applies the TTL on demand; `--all` performs an explicit one-time cleanup of
+  every eligible tombstone.
+
 ## 1.33.0 - 2026-11-30
 
 Client 1.33.0, daemon 3.40.0 (unchanged).

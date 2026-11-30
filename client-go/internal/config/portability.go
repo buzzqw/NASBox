@@ -144,7 +144,7 @@ func sanitizePortableConfig(values map[string]any) (map[string]any, error) {
 		"debounce_seconds", "full_pull_interval_seconds", "metrics_refresh_seconds",
 		"max_delete_files", "max_delete_files_per_window", "delete_safety_window_seconds",
 		"delete_confirmation_seconds", "delete_dir_guard_min_files", "retention_days_local",
-		"retention_days_remote", "integrity_check_interval_seconds", "integrity_check_sample_size",
+		"retention_days_remote", "tombstone_ttl_days", "integrity_check_interval_seconds", "integrity_check_sample_size",
 		"integrity_audit_interval_days", "integrity_audit_batch_size",
 	} {
 		if value, ok := clean[key]; ok {

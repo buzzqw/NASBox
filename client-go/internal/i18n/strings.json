@@ -1591,6 +1591,10 @@
     "en": "Removed {count} versions from local history.",
     "it": "Rimosse {count} versioni dallo storico locale."
   },
+  "history.prune_tombstones_body": {
+    "en": "Removed {count} expired tombstone records.",
+    "it": "Rimosse {count} righe tombstone scadute."
+  },
   "history.prune_local_btn": {
     "en": "Clean local history now",
     "it": "Pulisci storico locale ora"
@@ -5657,6 +5661,10 @@
   "ui.settings.config_previous_backup": {
     "en": "Previous backup: ",
     "it": "Backup precedente: "
+  },
+  "ui.settings.tombstone_ttl": {
+    "en": "Tombstone retention (days)",
+    "it": "Retention tombstone (giorni)"
   },
   "ui.settings.info_title": {
     "en": "Configuration paths",

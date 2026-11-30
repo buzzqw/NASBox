@@ -643,6 +643,12 @@ func (r *Runner) Run(ctx context.Context) error {
 			if err == nil && removed > 0 {
 				r.emit("status", i18n.T("history.prune_local_body", map[string]any{"count": removed}))
 			}
+			if ttl := r.cfg.Int("tombstone_ttl_days"); ttl > 0 {
+				cutoff := time.Now().Add(-time.Duration(ttl) * 24 * time.Hour)
+				if pruned, err := r.store.PruneTombstones(r.cfg.LocalRepositoryID(), r.cfg.LocalRoot(), cutoff); err == nil && pruned > 0 {
+					r.emit("status", i18n.T("history.prune_tombstones_body", map[string]any{"count": pruned}))
+				}
+			}
 		}
 	}
 }
