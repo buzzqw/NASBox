@@ -54,4 +54,7 @@ func TestPruneTombstonesOnlyRemovesOldAbsentPaths(t *testing.T) {
 			t.Fatalf("riga rimossa per errore: %s", path)
 		}
 	}
+	if store.TombstoneCleanupBefore() == 0 {
+		t.Fatal("cutoff di pulizia non registrato")
+	}
 }

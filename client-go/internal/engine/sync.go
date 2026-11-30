@@ -369,11 +369,18 @@ func syncPass(
 	// 0.20.0 they were filtered out here and never reached the planner, so a
 	// file deleted on one PC stayed on every other PC forever.
 	localDeletes := make([]string, 0)
+	tombstoneCleanupBefore := store.TombstoneCleanupBefore()
 	for path, remoteState := range manifest {
 		if remoteState.Kind != "TOMBSTONE" || excluded(cfg, path) {
 			continue
 		}
 		if _, present := local[path]; !present {
+			if _, known := entries[path]; !known && tombstoneCleanupBefore > 0 &&
+				remoteState.MTimeNS/1_000_000_000 <= tombstoneCleanupBefore {
+				// This tombstone was deliberately purged from the local DB. Do not
+				// recreate it just because the NAS still serves older history.
+				continue
+			}
 			if entry, ok := entries[path]; ok &&
 				entry.Digest == "" && entry.Causal == remoteState.Causal {
 				// Already adopted. Re-recording tens of thousands of unchanged

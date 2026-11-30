@@ -505,6 +505,25 @@ func TestRemoteDeletionsHonorCumulativeGuardAcrossPasses(t *testing.T) {
 	}
 }
 
+func TestPurgedTombstonesAreNotReAdoptedFromOlderManifestHistory(t *testing.T) {
+	cfg, store, _ := setupTest(t)
+	if err := store.SetString("tombstones:cleaned_before", "1800000000"); err != nil {
+		t.Fatal(err)
+	}
+	nas := &fakeNAS{config: nasConfig(), manifest: "NASBOX_MANIFEST_V1\n" +
+		manifestLine("old.txt", "", 0, 1700000000000000000, "dev-a:1")}
+	if _, err := SyncOnce(cfg, store, nas, &fakeTransfer{}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := store.EntrySnapshot(cfg.LocalRepositoryID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := entries["old.txt"]; ok {
+		t.Fatal("tombstone remoto precedente alla pulizia riadottato")
+	}
+}
+
 func TestPushOnlyNeverDownloads(t *testing.T) {
 	cfg, store, _ := setupTest(t)
 	cfg.Set("sync_mode", "push_only", false)

@@ -4,6 +4,15 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.33.3 - 2026-11-30
+
+Client 1.33.3, daemon 3.40.0 (unchanged).
+
+- **A one-time tombstone cleanup stays clean.** After `prune-tombstones --all`,
+  the client records the cutoff in SQLite and ignores older tombstones still
+  present in the server manifest. New deletions continue to propagate normally,
+  but the NAS history no longer repopulates the just-cleaned database.
+
 ## 1.33.2 - 2026-11-30
 
 Client 1.33.2, daemon 3.40.0 (unchanged).

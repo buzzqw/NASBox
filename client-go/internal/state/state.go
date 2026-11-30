@@ -1016,7 +1016,30 @@ func (s *Store) PruneTombstones(repository, root string, cutoff time.Time) (int,
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	cleanedBefore := time.Now().Unix()
+	if !cutoff.IsZero() {
+		cleanedBefore = cutoff.Unix()
+	}
+	if previous, err := s.String("tombstones:cleaned_before"); err == nil {
+		if old, parseErr := strconv.ParseInt(previous, 10, 64); parseErr == nil && old > cleanedBefore {
+			cleanedBefore = old
+		}
+	}
+	if err := s.SetString("tombstones:cleaned_before", strconv.FormatInt(cleanedBefore, 10)); err != nil {
+		return len(victims), err
+	}
 	return len(victims), nil
+}
+
+// TombstoneCleanupBefore returns the Unix timestamp before which remote
+// tombstones were explicitly cleaned and must not be re-adopted.
+func (s *Store) TombstoneCleanupBefore() int64 {
+	raw, err := s.String("tombstones:cleaned_before")
+	if err != nil {
+		return 0
+	}
+	value, _ := strconv.ParseInt(raw, 10, 64)
+	return value
 }
 
 // PruneExcluded drops every record for paths the current exclusion rules
