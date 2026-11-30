@@ -4,6 +4,21 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.31.2 - 2026-11-30
+
+Client 1.31.2, daemon 3.39.5 (unchanged).
+
+- **Files being downloaded no longer look like user files.** While a large
+  transfer runs, the client stages `.<name>.nasbox-chunks` (plus its `.resume`
+  sidecar) in the destination folder; the rsync backend does the same with
+  `.<name>.nasbox-restore`, and the health check writes `.nasbox-write-probe`.
+  A scan that happened in that window took them for new local files, tried to
+  upload them, was refused by the NAS (those names are never manifest content)
+  and kept the refusal in the retry queue: *Activity* showed "non sono
+  riuscito a caricare …nasbox-chunks — riprovo a breve" every few minutes
+  (seen on a 31 MB upload). They are now excluded as internal, so the queue
+  clears and the retries stop.
+
 ## 1.31.1 - 2026-11-30
 
 Client 1.31.1, daemon 3.39.5 (unchanged).

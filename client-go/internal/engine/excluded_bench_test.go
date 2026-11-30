@@ -43,6 +43,17 @@ func excludedReference(cfg *config.Config, path string) bool {
 		if internalDirNames[part] {
 			return true
 		}
+		// Same staging-file rule as isTransferTemporary, spelled out here so
+		// the oracle stays independent from the implementation.
+		if part == ".nasbox-write-probe" {
+			return true
+		}
+		if strings.HasPrefix(part, ".") &&
+			(strings.HasSuffix(part, ".nasbox-chunks") ||
+				strings.HasSuffix(part, ".nasbox-chunks.resume") ||
+				strings.HasSuffix(part, ".nasbox-restore")) {
+			return true
+		}
 	}
 	for _, folder := range stringValues(cfg, "selective_sync_excludes") {
 		folder = strings.Trim(strings.TrimSpace(folder), "/")

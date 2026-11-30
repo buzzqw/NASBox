@@ -132,6 +132,37 @@ func hasLatexBuildLogSuffix(normalized string) bool {
 	return false
 }
 
+// transferTemporarySuffixes name this client's own staging files. A big
+// download writes ".<name>.nasbox-chunks" (and its ".resume" sidecar) inside
+// the destination folder while the transfer is in flight; the rsync backend
+// uses ".<name>.nasbox-restore" the same way. A scan that runs in that window
+// used to see them as user files, try to upload them and be refused by the
+// NAS, leaving retries that never cleared.
+var transferTemporarySuffixes = []string{
+	".nasbox-chunks", ".nasbox-chunks.resume", ".nasbox-restore",
+}
+
+// transferTemporaryNames are fixed-name probes this client writes in the tree
+// and removes right away.
+var transferTemporaryNames = map[string]bool{".nasbox-write-probe": true}
+
+// isTransferTemporary reports whether a single path component is a staging
+// file of this client rather than user content.
+func isTransferTemporary(name string) bool {
+	if transferTemporaryNames[name] {
+		return true
+	}
+	if !strings.HasPrefix(name, ".") {
+		return false
+	}
+	for _, suffix := range transferTemporarySuffixes {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func excluded(cfg *config.Config, path string) bool {
 	return matcherFor(cfg).match(filepath.ToSlash(path))
 }
@@ -274,7 +305,7 @@ func (m *excludeMatcher) staticMatch(normalized string) bool {
 		if slash >= 0 {
 			part = rest[:slash]
 		}
-		if m.names[part] {
+		if m.names[part] || isTransferTemporary(part) {
 			return true
 		}
 		for _, suffix := range m.suffixes {
