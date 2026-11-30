@@ -427,3 +427,26 @@ func TestSettingsAlwaysShowEveryTab(t *testing.T) {
 		t.Fatal("il rimando deve selezionare la scheda Cartelle")
 	}
 }
+
+// The home page must show the whole dashboard without scrolling on a normal
+// window: it used to be ~710 px tall and the last cards were always cut. The
+// seven-day summary is a single line and the project links moved to the
+// sidebar and Settings, where they already existed.
+func TestHomeDashboardFitsWithoutScrolling(t *testing.T) {
+	c := newTestClient(t)
+	c.window.SetContent(c.buildRoot())
+	c.showSection(sectionStatus)
+	c.setAdvanced(true, false)
+	now := time.Now()
+	for index := 0; index < 6; index++ {
+		c.recent = append(c.recent, recentItem{
+			Path: "Documenti/Progetti/preventivo.txt", Kind: "down", At: now.Add(-time.Duration(index) * time.Minute),
+		})
+	}
+	c.renderRecent()
+	c.refreshHomeSummary()
+	c.applyStatusUI(statusOK, "Sincronizzato: 1 caricamento, 2 download, 0 eliminazioni, 0 conflitti.")
+	if height := c.homeBox.MinSize().Height; height > 620 {
+		t.Fatalf("la home e' alta %.0f px: non entra in una finestra normale senza scorrere", height)
+	}
+}

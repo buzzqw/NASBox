@@ -24,16 +24,20 @@ func TestExternalLinksUseHttpsAndHook(t *testing.T) {
 	}
 }
 
-func TestHomeLinksAndDonateButtonExist(t *testing.T) {
+// The GitHub/Donate/Manual buttons used to sit in a row at the bottom of Home,
+// duplicating the sidebar and Settings: they were removed to let the whole
+// dashboard fit without scrolling. They must stay reachable from Settings.
+func TestProjectLinksStayReachableFromSettings(t *testing.T) {
 	c := newTestClient(t)
 	labels := []string{}
-	for _, button := range findUI[*widget.Button](c.views[sectionStatus]) {
+	c.showSection(sectionSettings)
+	for _, button := range findUI[*widget.Button](c.views[sectionSettings]) {
 		labels = append(labels, button.Text)
 	}
 	joined := strings.Join(labels, "|")
 	for _, want := range []string{"Dona", "GitHub", "Manuale"} {
 		if !strings.Contains(joined, want) {
-			t.Fatalf("manca il pulsante %q nella home: %v", want, labels)
+			t.Fatalf("manca il pulsante %q nelle Impostazioni: %v", want, labels)
 		}
 	}
 }
@@ -50,10 +54,11 @@ func TestHomeSummaryCountsRecentSevenDays(t *testing.T) {
 		{Path: "old", Kind: "up", At: now.Add(-8 * 24 * time.Hour)},
 	}
 	c.refreshHomeSummary()
+	// The compact line carries icon and caption too; the count is what matters.
 	want := []string{"2", "1", "1", "1"}
 	for index, label := range c.homeSummary {
-		if label == nil || label.Text != want[index] {
-			t.Fatalf("riepilogo[%d] = %v, atteso %q", index, label, want[index])
+		if label == nil || !strings.HasPrefix(label.Text, homeSummaryIcons[index]+" "+want[index]+" ") {
+			t.Fatalf("riepilogo[%d] = %v, atteso inizio %q", index, label, homeSummaryIcons[index]+" "+want[index]+" ")
 		}
 	}
 }

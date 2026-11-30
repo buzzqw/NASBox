@@ -4,6 +4,20 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.31.5 - 2026-11-30
+
+Client 1.31.5, daemon 3.39.6 (unchanged).
+
+- **The whole Home fits without scrolling.** The page was ~710 px tall, so on
+  a normal window the last cards were always cut and the scrollbar never went
+  away. The seven-day balance, previously a card with a title, a note and four
+  tall tiles, is now a single compact line (`↑ 2 caricati · ↓ 1 scaricati · …`),
+  and the GitHub/Donate/Manual row left the Home: the sidebar and
+  *Settings → Informazioni* already carry the same three links, so nothing is
+  lost. Banner, counters, recent activity, NAS panel, bandwidth, seven-day line
+  and the technical tools now fit together (≈590 px with the counters shown);
+  a regression test pins the height, so the page cannot quietly grow again.
+
 ## 1.31.4 - 2026-11-30
 
 Client 1.31.4 (unchanged binary, version bumped to ship with the daemon), daemon 3.39.6.

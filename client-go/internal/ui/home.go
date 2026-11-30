@@ -89,7 +89,6 @@ func (c *clientApp) statusView() fyne.CanvasObject {
 		columns,
 		c.bandwidthRow(),
 		c.buildHomeSummary(),
-		c.buildHomeLinks(),
 		toolsTitle,
 		more,
 	)
@@ -255,27 +254,27 @@ func (c *clientApp) buildNASCard() fyne.CanvasObject {
 	), "")
 }
 
-// buildHomeSummary uses the empty space of the simple home to show a compact
-// seven-day balance, computed from the local events already in memory: no
-// extra request to the NAS and no extra worker.
+// homeSummaryIcons prefix the seven-day counts; the captions use the same i18n
+// keys as before, so the line reads naturally in both languages.
+var homeSummaryIcons = [4]string{"↑", "↓", "✕", "⚠"}
+
+// buildHomeSummary renders the seven-day balance as one compact line. It used
+// to be a card with a title, a note and four tall tiles (163 px): the same
+// numbers now take a tenth of the height, which is what lets the whole home
+// fit without scrolling on a normal window.
 func (c *clientApp) buildHomeSummary() fyne.CanvasObject {
-	titles := []string{
-		tr("ui.home.summary_up", nil), tr("ui.home.summary_down", nil),
-		tr("ui.home.summary_deleted", nil), tr("ui.home.summary_conflicts", nil),
-	}
-	tiles := make([]fyne.CanvasObject, 4)
-	for index := range tiles {
-		var label *widget.Label
-		label, tiles[index] = c.statTile("0", titles[index])
+	values := make([]fyne.CanvasObject, 0, 4)
+	for index := 0; index < 4; index++ {
+		label := widget.NewLabel("")
+		label.Importance = widget.LowImportance
+		label.SizeName = theme.SizeNameCaptionText
 		c.homeSummary[index] = label
+		values = append(values, label)
 	}
-	return c.surface(container.NewVBox(
-		container.NewVBox(
-			widget.NewLabelWithStyle(tr("ui.home.summary_title", nil), fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-			c.note(tr("ui.home.summary_note", nil)),
-		),
-		container.NewGridWithColumns(4, tiles...),
-	), "")
+	title := widget.NewLabelWithStyle(tr("ui.home.summary_title", nil), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	title.SizeName = theme.SizeNameCaptionText
+	row := container.NewHBox(values...)
+	return c.surface(container.NewBorder(nil, nil, title, nil, container.NewHBox(layout.NewSpacer(), row)), "")
 }
 
 func (c *clientApp) refreshHomeSummary() {
@@ -296,25 +295,17 @@ func (c *clientApp) refreshHomeSummary() {
 			counts[3]++
 		}
 	}
+	captions := [4]string{
+		tr("ui.home.summary_up", nil), tr("ui.home.summary_down", nil),
+		tr("ui.home.summary_deleted", nil), tr("ui.home.summary_conflicts", nil),
+	}
 	fyne.Do(func() {
 		for index, label := range c.homeSummary {
 			if label != nil {
-				label.SetText(formatCount(counts[index]))
+				label.SetText(fmt.Sprintf("%s %s %s", homeSummaryIcons[index], formatCount(counts[index]), captions[index]))
 			}
 		}
 	})
-}
-
-func (c *clientApp) buildHomeLinks() fyne.CanvasObject {
-	return container.NewHBox(
-		widget.NewLabelWithStyle(tr("ui.home.quick_links", nil), fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		newHintButton(tr("ui.link.github", nil), nil, tr("ui.link.github_hint", nil),
-			widget.LowImportance, func() { c.openExternal(githubProjectURL) }, c.setHint),
-		newHintButton("💛 "+tr("ui.action.donate", nil), nil, tr("ui.action.donate_hint", nil),
-			widget.LowImportance, func() { c.openExternal(paypalDonateURL) }, c.setHint),
-		newHintButton(tr("ui.link.manual", nil), nil, tr("ui.link.manual_hint", nil),
-			widget.LowImportance, func() { c.openExternal(githubManualURL) }, c.setHint),
-	)
 }
 
 // ---------------------------------------------------------------------------
