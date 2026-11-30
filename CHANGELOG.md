@@ -4,6 +4,18 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.33.5 - 2026-11-30
+
+Client 1.33.5, daemon 3.40.0 (unchanged).
+
+- **I file di lock di LibreOffice non compaiono più come differenze.** Il
+  controllo di integrità usava un elenco di esclusioni diverso da quello della
+  sincronizzazione: i `.~lock.<documento>#` e gli altri file generati (LaTeX,
+  build, cache) restavano "mancanti in locale" a ogni audit, anche se il client
+  non li scarica di proposito. Ora sync, browser e audit leggono lo stesso
+  elenco da `internal/excludes`; le voci già presenti nell'ultimo report
+  vengono nascoste senza dover rilanciare l'audit.
+
 ## 1.33.4 - 2026-11-30
 
 Client 1.33.4, daemon 3.40.0 (unchanged).

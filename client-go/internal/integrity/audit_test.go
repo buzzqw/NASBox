@@ -36,6 +36,33 @@ func TestRunDetectsChecksumDifference(t *testing.T) {
 	}
 }
 
+func TestRunSkipsLibreOfficeLockFiles(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.New("")
+	cfg.Set("local_root", root, false)
+	// The lock file lives on the NAS (it was indexed before the rule existed)
+	// but is never downloaded by design: the audit must not call it missing.
+	manifest := map[string]classify.RemoteState{
+		"a.txt":                            {Kind: "FILE", Digest: "wrong", Size: 5},
+		"basicF-ITA/.~lock.rules.odt#":     {Kind: "FILE", Digest: "1111", Size: 77},
+		"basicF-ITA/.~lock.old-rules.odt#": {Kind: "FILE", Digest: "2222", Size: 77},
+	}
+	report := Run(cfg, manifest, "1.33.5", nil)
+	if report.FilesChecked != 1 || len(report.Differences) != 1 {
+		t.Fatalf("lock files were audited: %+v", report)
+	}
+	if report.Differences[0].Path != "a.txt" {
+		t.Fatalf("unexpected difference: %+v", report.Differences[0])
+	}
+	if report.Checks["excluded_manifest_paths"] != 2 {
+		t.Fatalf("excluded count = %d, want 2", report.Checks["excluded_manifest_paths"])
+	}
+}
+
 func stateFile(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

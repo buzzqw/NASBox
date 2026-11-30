@@ -25,6 +25,7 @@ import (
 
 	"nasbox-go/internal/classify"
 	"nasbox-go/internal/config"
+	"nasbox-go/internal/excludes"
 )
 
 const (
@@ -357,6 +358,12 @@ func isExcluded(cfg *config.Config, relative string) bool {
 		if internalDirs[part] {
 			return true
 		}
+	}
+	// The always-on rules are the same ones the sync scan applies: a file that
+	// is never synced (LibreOffice lock files, LaTeX intermediates, build
+	// output) must not surface here as "missing locally" forever.
+	if excludes.Static(clean) {
+		return true
 	}
 	if strings.HasSuffix(clean, ".pyc") {
 		return true

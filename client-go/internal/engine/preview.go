@@ -13,6 +13,7 @@ import (
 
 	"nasbox-go/internal/classify"
 	"nasbox-go/internal/config"
+	"nasbox-go/internal/excludes"
 	"nasbox-go/internal/state"
 )
 
@@ -65,27 +66,10 @@ var internalDirNames = map[string]bool{
 }
 
 // systemExcludes are the patterns every client always skips (tool caches,
-// LaTeX intermediates, editor backups). They start from the Python client's
-// DEFAULT_SYSTEM_EXCLUDES and no longer include a bare "*.log"/"*.out": those
-// names belong to application logs and compiler output too, so they are only
-// skipped when the LaTeX document that generated them sits next to them (see
-// latexBuildLog). A profile in Settings can still exclude them everywhere.
-var systemExcludes = []string{
-	".DS_Store", "Thumbs.db", "desktop.ini", ".~lock.*", "~$*", "*.tmp.*",
-	"*.part", "*.crdownload", "__pycache__", "*.pyc", "*.pyo", ".venv",
-	"venv", "node_modules", "*.swp", "*.swo", "*~", ".pytest_cache",
-	".mypy_cache", ".ruff_cache", ".tox", ".coverage", "htmlcov", "*.egg-info",
-	"*.aux", "*.fls", "*.fdb_latexmk", "*.synctex.gz", "*.toc", "*.lof",
-	"*.lot", "*.bbl", "*.blg", "*.idx", "*.ind", "*.ilg", "*.xdv", "*.nav",
-	"*.snm", "*.vrb", "*.bcf", "*.run.xml",
-	// Build and tool output, kept here instead of in each client's config: the
-	// two PCs used to carry their own lists and drifted (one synced build/dist,
-	// the other did not), which made the same repository look different on each
-	// machine. A per-PC config can still ADD exclusions, but these can no longer
-	// be dropped by one side only.
-	"build", "dist", "target", ".gradle", ".idea", ".vscode", ".next", ".cache",
-	"*.class", "*.o", "*.obj",
-}
+// LaTeX intermediates, editor backups). The list lives in package excludes so
+// the integrity audit applies exactly the same rules; see that package for
+// the rationale behind individual entries.
+var systemExcludes = excludes.System
 
 // latexSourceExtensions are the source files a LaTeX run compiles.
 var latexSourceExtensions = []string{".tex", ".ltx"}
