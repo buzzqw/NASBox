@@ -4,6 +4,19 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.30.2 - 2026-11-30
+
+Client 1.30.2, daemon 3.39.5 (unchanged).
+
+- **Sync and the GUI use the bastion.** `New()` always built the client on the
+  LAN address and ignored `nas_wan`/`jump_host`, so the sync engine, the desktop
+  app and almost every CLI command never passed through `ProxyJump` even though
+  plain ssh worked. The route is now resolved exactly like `doctor` does, and
+  the engine re-probes it every 30 seconds: moving the laptop from the home LAN
+  to the bastion (or back) recovers without restarting the client. Multiplexing
+  also keeps a distinct `ControlMaster` path per route so a stale direct master
+  is never reused behind the bastion.
+
 ## 1.30.1 - 2026-11-29
 
 Client 1.30.1, daemon 3.39.5 (unchanged).

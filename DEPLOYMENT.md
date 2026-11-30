@@ -184,16 +184,29 @@ What touches the disk and when (measured 2026-11-27 on a DS420j):
 - Clients 122 and 134 → 1.26.0, GUI restarted.
 - Go channel: `manifest-go.json` 1.26.0 + `manifest-go.json.sig`; the client
   rejects a missing, corrupt or unsigned manifest.
-- Private key **outside the NAS**: `~/.config/nasbox-signing/ed25519-private.pem`
-  on 122; public key embedded in the client.
-- Manifest signing after publication:
+- Private key `ed25519-private.pem` (mode `0600`) in **two** places, both
+  outside the synced share and the git repo:
+  - `~/.config/nasbox-signing/ed25519-private.pem` on 122;
+  - `/volume1/Varie/nasbox-signing/ed25519-private.pem` on the NAS, so a
+    release can be signed there without depending on 122 being online.
+  Never put it under `/volume1/NASBox` (it would sync to every client) or in
+  `server/state/`. The public key stays embedded in the client.
+- Manifest signing after publication (either host):
 
   ```bash
+  # on 122
   rsync -a andres@192.168.1.119:/volume1/NASBox/.nasbox-client-update-go/manifest-go.json /tmp/manifest.json
   python3 tools/sign_update_manifest.py --manifest /tmp/manifest.json \
     --key ~/.config/nasbox-signing/ed25519-private.pem
   rsync -a /tmp/manifest.json.sig \
     andres@192.168.1.119:/volume1/NASBox/.nasbox-client-update-go/manifest-go.json.sig
+  ```
+
+  ```bash
+  # on the NAS, with the local copy of the key
+  python3 tools/sign_update_manifest.py \
+    --manifest /volume1/NASBox/.nasbox-client-update-go/manifest-go.json \
+    --key /volume1/Varie/nasbox-signing/ed25519-private.pem
   ```
 
 - Negative test: with `.sig` absent or invalid `update-check` stops with a
