@@ -9,7 +9,7 @@ This folder contains the source of both NASBox programs, written in Go:
   manifest, SQLite index, chunk store, web UI/API and automatic maintenance.
   The default transfer backend is `chunks`; `rsync` is optional.
 
-The current release is client **1.33.1** and daemon **3.40.0**.
+The current release is client **1.33.2** and daemon **3.40.0**.
 
 - **To use NASBox**: read the [user manual](../MANUAL.md) and download the
   binaries from the [latest release](../../releases/latest).

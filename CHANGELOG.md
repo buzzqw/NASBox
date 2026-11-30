@@ -4,6 +4,14 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.33.2 - 2026-11-30
+
+Client 1.33.2, daemon 3.40.0 (unchanged).
+
+- **Tombstone cleanup handles legacy rows with NULL `mtime_ns`.** A database
+  written by older clients can have tombstones without a usable mtime; the
+  cleanup now falls back to `synced_at` instead of failing with a SQL scan error.
+
 ## 1.33.1 - 2026-11-30
 
 Client 1.33.1, daemon 3.40.0 (unchanged).

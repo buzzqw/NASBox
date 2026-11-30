@@ -958,16 +958,20 @@ func (s *Store) PruneTombstones(repository, root string, cutoff time.Time) (int,
 	victims := make([]string, 0)
 	for rows.Next() {
 		var path string
-		var mtimeNS int64
+		var mtimeNS sql.NullInt64
 		var syncedAt float64
 		if scanErr := rows.Scan(&path, &mtimeNS, &syncedAt); scanErr != nil {
 			rows.Close()
 			return 0, scanErr
 		}
-		if !cutoff.IsZero() && mtimeNS == 0 && syncedAt >= float64(cutoff.Unix()) {
+		mtime := int64(0)
+		if mtimeNS.Valid {
+			mtime = mtimeNS.Int64
+		}
+		if !cutoff.IsZero() && mtime == 0 && syncedAt >= float64(cutoff.Unix()) {
 			continue
 		}
-		if !cutoff.IsZero() && mtimeNS > 0 && mtimeNS >= cutoff.UnixNano() {
+		if !cutoff.IsZero() && mtime > 0 && mtime >= cutoff.UnixNano() {
 			continue
 		}
 		if _, statErr := os.Lstat(filepath.Join(root, filepath.FromSlash(path))); statErr == nil || !os.IsNotExist(statErr) {
