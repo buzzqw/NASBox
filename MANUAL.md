@@ -261,6 +261,17 @@ The client picks the right path by itself: the local network when you are home, 
 outside address elsewhere. The simplest and safest way to connect from outside is a
 VPN (for example WireGuard or Tailscale) to your home network.
 
+### Moving settings to another PC
+
+In *Settings → General* use **Export configuration** to save every client setting to
+one JSON file. On the new PC choose **Import configuration**, select the file and
+confirm: NASBox keeps a timestamped backup of the current `client.json`, applies the
+settings and restarts.
+
+The export includes NAS addresses, SSH user, folders, exclusions, mirrors, safety and
+appearance settings. It does **not** include private SSH keys, passwords or the local
+SQLite sync state. The new PC may still need the one-time SSH key authorization.
+
 ## 12. Keeping your data safe
 
 NASBox is built so you don't lose files by mistake:
