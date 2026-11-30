@@ -4,10 +4,16 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.33.0 - 2026-11-30
+
+Client 1.33.0, daemon 3.40.0 (unchanged).
+
 - **Portable client settings:** export every client setting to a versioned JSON
   bundle and import it on another PC from *Settings → General*. Imports are
   validated, the current `client.json` is backed up automatically, and private
   keys/passwords/runtime sync state are never included.
+- **Product README:** clearer positioning, concrete use cases, safety and
+  performance highlights, and a shorter path from download to first sync.
 
 ## 1.32.0 - 2026-11-30
 
