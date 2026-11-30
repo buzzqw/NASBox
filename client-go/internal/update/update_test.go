@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	testSigningKey = private
-	updatePublicKey = public
+	updatePublicKeys = []ed25519.PublicKey{public}
 	os.Exit(m.Run())
 }
 
@@ -490,5 +490,34 @@ func TestBinaryInsideSyncedTreeNeverWritesState(t *testing.T) {
 	}
 	if InsideSyncedTree(filepath.Join(t.TempDir(), "nasbox-go")) {
 		t.Fatal("an ordinary install path is managed")
+	}
+}
+
+// A rotation adds a key to the trusted list; a manifest signed by the new half
+// must verify even though the old one is still listed first.
+func TestVerifiesSignatureFromAnyTrustedKey(t *testing.T) {
+	_, rotated, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, foreign, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := updatePublicKeys
+	t.Cleanup(func() { updatePublicKeys = previous })
+	updatePublicKeys = []ed25519.PublicKey{testSigningKey.Public().(ed25519.PublicKey), rotated.Public().(ed25519.PublicKey)}
+
+	manifest := []byte(`{"version":"1.31.1"}`)
+	if err := verifyManifestSignature(manifest, testManifestSignature(string(manifest))); err != nil {
+		t.Fatalf("chiave storica rifiutata: %v", err)
+	}
+	signature := []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(rotated, manifest)) + "\n")
+	if err := verifyManifestSignature(manifest, signature); err != nil {
+		t.Fatalf("chiave ruotata rifiutata: %v", err)
+	}
+	foreignSignature := []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(foreign, manifest)) + "\n")
+	if err := verifyManifestSignature(manifest, foreignSignature); err == nil {
+		t.Fatal("una chiave non elencata non deve firmare update validi")
 	}
 }

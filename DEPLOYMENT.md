@@ -184,29 +184,31 @@ What touches the disk and when (measured 2026-11-27 on a DS420j):
 - Clients 122 and 134 → 1.26.0, GUI restarted.
 - Go channel: `manifest-go.json` 1.26.0 + `manifest-go.json.sig`; the client
   rejects a missing, corrupt or unsigned manifest.
-- Private key `ed25519-private.pem` (mode `0600`) in **two** places, both
-  outside the synced share and the git repo:
-  - `~/.config/nasbox-signing/ed25519-private.pem` on 122;
-  - `/volume1/Varie/nasbox-signing/ed25519-private.pem` on the NAS, so a
-    release can be signed there without depending on 122 being online.
-  Never put it under `/volume1/NASBox` (it would sync to every client) or in
-  `server/state/`. The public key stays embedded in the client.
-- Manifest signing after publication (either host):
+- **Signing key lives on the NAS** (since 1.31.1): `/volume1/Varie/nasbox-signing/`
+  contains
+  - `ed25519-private.pem` (mode `0600`), the release key;
+  - `nasbox-sign-manifest`, the prebuilt ARM64 signer
+    (`GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/nasbox-sign-manifest`).
+
+  The folder is outside the synced share and the git repo: never put the key
+  under `/volume1/NASBox` (it would sync to every client) or in
+  `server/state/`. Only the public half is embedded in the client, as a list
+  (`internal/update/signature.go`) so a rotation can accept two keys at once.
+  The key used up to 1.31.0 (`6fd3d5b1…`) was lost; 1.31.1 introduced
+  `0c87d0c0…` and had to be installed by hand once on every PC.
+- Signing after publication, on the NAS (no PC needed):
 
   ```bash
-  # on 122
-  rsync -a andres@192.168.1.119:/volume1/NASBox/.nasbox-client-update-go/manifest-go.json /tmp/manifest.json
-  python3 tools/sign_update_manifest.py --manifest /tmp/manifest.json \
-    --key ~/.config/nasbox-signing/ed25519-private.pem
-  rsync -a /tmp/manifest.json.sig \
-    andres@192.168.1.119:/volume1/NASBox/.nasbox-client-update-go/manifest-go.json.sig
+  /volume1/Varie/nasbox-signing/nasbox-sign-manifest \
+    -key /volume1/Varie/nasbox-signing/ed25519-private.pem \
+    -manifest /volume1/NASBox/.nasbox-client-update-go/manifest-go.json
   ```
 
+  The old path still works where `cryptography` is available (122):
+
   ```bash
-  # on the NAS, with the local copy of the key
-  python3 tools/sign_update_manifest.py \
-    --manifest /volume1/NASBox/.nasbox-client-update-go/manifest-go.json \
-    --key /volume1/Varie/nasbox-signing/ed25519-private.pem
+  python3 tools/sign_update_manifest.py --manifest /tmp/manifest.json \
+    --key ~/.config/nasbox-signing/ed25519-private.pem
   ```
 
 - Negative test: with `.sig` absent or invalid `update-check` stops with a

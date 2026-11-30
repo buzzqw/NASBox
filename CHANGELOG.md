@@ -4,6 +4,24 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.31.1 - 2026-11-30
+
+Client 1.31.1, daemon 3.39.5 (unchanged).
+
+- **A new update signing key, kept on the NAS.** The release key used up to
+  1.31.0 was lost together with its private half, so no manifest could be
+  signed any more: 1.31.0 was published but never reachable as an update. The
+  NAS now holds a new Ed25519 key in `/volume1/Varie/nasbox-signing/` (outside
+  the synced share), together with `nasbox-sign-manifest`, a small prebuilt
+  signer for its ARM CPU: the machine that is always on signs every release,
+  with no dependency on Python's `cryptography` (not installed on DSM) or on a
+  PC being awake. The client embeds a *list* of trusted public keys so the next
+  rotation can overlap instead of stranding every machine again.
+- **This release must be installed by hand, once.** Clients up to 1.31.0 trust
+  only the lost key and cannot verify a manifest signed with the new one, so
+  the automatic update cannot reach them. After 1.31.1 is in place on a PC,
+  every later release updates normally.
+
 ## 1.31.0 - 2026-11-30
 
 Client 1.31.0, daemon 3.39.5 (unchanged).
