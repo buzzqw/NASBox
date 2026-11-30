@@ -5602,6 +5602,62 @@
     "en": "Full pull every (s)",
     "it": "Pull completo ogni (s)"
   },
+  "ui.settings.config_backup_title": {
+    "en": "Configuration backup and transfer",
+    "it": "Backup e trasferimento configurazione"
+  },
+  "ui.settings.config_backup_note": {
+    "en": "Export every setting to one file and import it on another PC with one click. Private SSH keys, passwords and SQLite sync state are not included.",
+    "it": "Esporta tutte le impostazioni in un unico file e importale su un altro PC con un clic. Non include chiavi SSH private, password o stato SQLite di sincronizzazione."
+  },
+  "ui.settings.config_export": {
+    "en": "Export configuration",
+    "it": "Esporta configurazione"
+  },
+  "ui.settings.config_export_hint": {
+    "en": "Save a JSON backup of every setting",
+    "it": "Salva un backup JSON di tutte le impostazioni"
+  },
+  "ui.settings.config_import": {
+    "en": "Import configuration",
+    "it": "Importa configurazione"
+  },
+  "ui.settings.config_import_hint": {
+    "en": "Restore settings from an exported file",
+    "it": "Ripristina le impostazioni da un file esportato"
+  },
+  "ui.settings.config_export_done_title": {
+    "en": "Export complete",
+    "it": "Esportazione completata"
+  },
+  "ui.settings.config_export_done_body": {
+    "en": "The file contains every setting. Import it on another PC from Settings → General.",
+    "it": "Il file contiene tutte le impostazioni. Puoi importarlo su un altro PC da Impostazioni → Generale."
+  },
+  "ui.settings.config_export_action": {
+    "en": "Configuration exported",
+    "it": "Configurazione esportata"
+  },
+  "ui.settings.config_import_confirm_body": {
+    "en": "{count} settings will be imported.\n\nLocal folder: {root}\nNAS: {nas}\nMode: {mode}\n\nThe current configuration will be kept in a timestamped backup. NASBox will restart when finished.",
+    "it": "Verranno importate {count} impostazioni.\n\nCartella locale: {root}\nNAS: {nas}\nModalità: {mode}\n\nLa configurazione corrente verrà salvata in un backup con data e ora. NASBox si riavvierà al termine."
+  },
+  "ui.settings.config_import_done_title": {
+    "en": "Import complete",
+    "it": "Importazione completata"
+  },
+  "ui.settings.config_import_done_body": {
+    "en": "Configuration imported. NASBox is restarting.",
+    "it": "Configurazione importata. NASBox si riavvia."
+  },
+  "ui.settings.config_import_action": {
+    "en": "Configuration imported",
+    "it": "Configurazione importata"
+  },
+  "ui.settings.config_previous_backup": {
+    "en": "Previous backup: ",
+    "it": "Backup precedente: "
+  },
   "ui.settings.info_title": {
     "en": "Configuration paths",
     "it": "Percorsi di configurazione"

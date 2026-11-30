@@ -225,14 +225,30 @@ func (c *Config) saveLocked() error {
 	}
 	c.mu.RUnlock()
 
-	content, err := json.MarshalIndent(merged, "", "  ")
+	if err := writeConfigFile(c.Path, merged); err != nil {
+		return err
+	}
+
+	c.mu.Lock()
+	c.Data = merged
+	for key, value := range ephemeral {
+		c.Data[key] = value
+	}
+	c.dirty = map[string]bool{}
+	c.mu.Unlock()
+	c.revision.Add(1) // values written by other processes were merged in
+	return nil
+}
+
+func writeConfigFile(path string, data map[string]any) error {
+	content, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(c.Path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := c.Path + ".tmp." + strconv.Itoa(os.Getpid())
+	tmp := path + ".tmp." + strconv.Itoa(os.Getpid())
 	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -251,23 +267,41 @@ func (c *Config) saveLocked() error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, c.Path); err != nil {
+	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if dir, err := os.Open(filepath.Dir(c.Path)); err == nil {
+	if dir, err := os.Open(filepath.Dir(path)); err == nil {
 		_ = dir.Sync()
 		_ = dir.Close()
 	}
+	return nil
+}
 
+// ReplaceAll atomically replaces the persisted configuration with defaults plus
+// the supplied values. It is used by the portable configuration importer.
+func (c *Config) ReplaceAll(values map[string]any) error {
+	if c.Path == "" {
+		return os.ErrInvalid
+	}
+	unlock, err := fileLock(c.Path+".lock", true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	merged := defaultData()
+	for key, value := range values {
+		merged[key] = value
+	}
+	if err := writeConfigFile(c.Path, merged); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	c.Data = merged
-	for key, value := range ephemeral {
-		c.Data[key] = value
-	}
 	c.dirty = map[string]bool{}
+	c.ephemeral = map[string]bool{}
 	c.mu.Unlock()
-	c.revision.Add(1) // values written by other processes were merged in
+	c.revision.Add(1)
 	return nil
 }
 

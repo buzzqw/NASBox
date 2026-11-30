@@ -1028,6 +1028,7 @@ func (c *clientApp) settingsView() fyne.CanvasObject {
 	general := container.NewVBox(
 		c.settingsAppearance(),
 		c.settingsDesktop(),
+		c.settingsConfigBackup(),
 		c.settingsConnection(),
 		c.settingsSync(),
 		c.listGroup(tr("ui.settings.info_title", nil), "",
