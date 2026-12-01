@@ -70,26 +70,28 @@ jobs:
     # suo fallimento non blocca la release Linux.
     runs-on: windows-latest
     continue-on-error: true
-    # Experimental build: 10 minutes are enough. The release job waits for this
-    # one, so a stuck Windows runner must not delay every release by 20 minutes.
-    timeout-minutes: 10
+    # Un timeout non e' un fallimento ma una cancellazione: `continue-on-error`
+    # non lo assorbe e il run intero risulta cancelled. Con 10 minuti il job
+    # veniva ucciso a ogni tag (v1.30.0 589s, v1.30.1 592s, poi 612s+ sempre).
+    # Il margine copre runner lenti e antivirus, non allunga la release in
+    # condizioni normali.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
           go-version-file: client-go/go.mod
           cache-dependency-path: client-go/go.sum
-      - name: Compila il client per Windows
-        # Solo il client: il demone del NAS (serverd) e i test con chiamate Unix
-        # non girano su Windows e non fanno parte di questa verifica.
-        shell: bash
-        working-directory: client-go
-        run: go build ./cmd/nasbox
       - name: Test dei pacchetti portabili
         shell: bash
         working-directory: client-go
         run: go test ./internal/filelock ./internal/osx
-      - name: Build Windows client
+      - name: Build Windows client (sperimentale)
+        # Unico build del client: compila ./cmd/nasbox e produce direttamente
+        # l'eseguibile con subsystem Windows GUI. Il vecchio build "di verifica"
+        # ripeteva la compilazione e raddoppiava il tempo del job.
+        # Il demone del NAS (serverd) e i test con chiamate Unix non girano su
+        # Windows e non fanno parte di questa verifica.
         shell: bash
         working-directory: client-go
         run: |
