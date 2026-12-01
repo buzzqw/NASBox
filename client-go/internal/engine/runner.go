@@ -308,6 +308,9 @@ func (r *Runner) requeueWork(paths []string, remoteOnly bool) {
 	}
 }
 
+// minIssueRetryDelay is the shortest wait before a retry pass for waiting files.
+var minIssueRetryDelay = time.Minute
+
 // scheduleIssueRetry wakes the loop when the earliest waiting file becomes
 // eligible again. The timer is replaced after each pass, so repeated failures
 // do not accumulate wake-ups.
@@ -316,9 +319,12 @@ func (r *Runner) scheduleIssueRetry() {
 	if !ok {
 		return
 	}
+	// Never re-arm at once: a retry is a full pass (full manifest export), and
+	// a NextTry left in the past used to trigger one immediately after every
+	// pass, forever. A minute matches the shortest retryDelay step.
 	delay := time.Until(next)
-	if delay < 0 {
-		delay = 0
+	if delay < minIssueRetryDelay {
+		delay = minIssueRetryDelay
 	}
 	r.mu.Lock()
 	if r.retryTimer != nil {

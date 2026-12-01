@@ -100,3 +100,69 @@ func TestPendingDeletesFoldersAreGroupedAndSorted(t *testing.T) {
 		t.Fatalf("folders: %+v", folders)
 	}
 }
+
+// Regression 1.33.6: a waiting file that a full pass neither retried nor
+// cleared kept a NextTry in the past, so the retry timer fired at once after
+// every pass and the laptop exported the full manifest every ~20 s all night.
+func TestExpireUntouchedDropsStaleDueIssues(t *testing.T) {
+	clock := time.Unix(10_000, 0)
+	book := &issueBook{issues: map[string]*Issue{}, now: func() time.Time { return clock }}
+	book.BeginPass()
+	book.Report("stale.txt", PhaseDownload, "boom")
+	book.Report("retried.txt", PhaseUpload, "boom")
+	book.Report("notyet.txt", PhaseUpload, "boom")
+	book.Report("notyet.txt", PhaseUpload, "boom") // 2 attempts: waits 2 minutes
+	book.Report("locked", PhaseRead, "in uso")
+	book.EndPass()
+
+	clock = clock.Add(90 * time.Second) // stale/retried due, notyet still waiting
+	book.BeginPass()
+	book.Report("retried.txt", PhaseUpload, "boom again") // the pass touched it
+	book.Report("locked", PhaseRead, "in uso")
+	book.EndPass()
+	book.ExpireUntouched()
+
+	got := map[string]bool{}
+	for _, issue := range book.Snapshot() {
+		got[issue.Path] = true
+	}
+	if got["stale.txt"] {
+		t.Fatal("a due issue the full pass did not touch must be forgotten")
+	}
+	if !got["retried.txt"] || !got["notyet.txt"] || !got["locked"] {
+		t.Fatalf("touched, not-yet-due and read issues must stay: %v", got)
+	}
+	if next, ok := book.NextRetry(); !ok || !next.After(clock) {
+		t.Fatalf("NextRetry must be in the future after expiry, got %v %v", next, ok)
+	}
+}
+
+func TestScheduleIssueRetryNeverFiresImmediately(t *testing.T) {
+	old := Issues
+	defer func() { Issues = old }()
+	clock := time.Unix(20_000, 0)
+	Issues = &issueBook{issues: map[string]*Issue{}, now: func() time.Time { return clock }}
+	Issues.Report("x", PhaseUpload, "boom")
+	clock = clock.Add(time.Hour) // NextTry is now far in the past
+
+	saved := minIssueRetryDelay
+	minIssueRetryDelay = 200 * time.Millisecond
+	defer func() { minIssueRetryDelay = saved }()
+
+	r := &Runner{dirty: map[string]bool{}, wake: make(chan struct{}, 1)}
+	r.scheduleIssueRetry()
+	time.Sleep(50 * time.Millisecond)
+	r.mu.Lock()
+	early := r.dirty[""]
+	r.mu.Unlock()
+	if early {
+		t.Fatal("a past NextTry must not trigger a full pass immediately")
+	}
+	time.Sleep(300 * time.Millisecond)
+	r.mu.Lock()
+	late := r.dirty[""]
+	r.mu.Unlock()
+	if !late {
+		t.Fatal("the retry pass must still be scheduled after the minimum delay")
+	}
+}

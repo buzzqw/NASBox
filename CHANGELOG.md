@@ -4,6 +4,20 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.33.6 - 2026-12-01
+
+Client 1.33.6, daemon 3.40.0 (unchanged).
+
+- **Fine del loop di export completi del manifest.** Un file "in attesa di un
+  nuovo tentativo" che un passaggio completo non ritentava né puliva restava
+  con l'orario del nuovo tentativo nel passato: il timer dei tentativi scattava
+  subito dopo ogni passaggio e ogni tentativo era un passaggio completo con
+  l'export intero del manifest (~11 MB ogni ~20 s, giorno e notte, anche col
+  manifest fermo). Ora un passaggio completo riuscito dimentica le attese
+  scadute che non hanno più un'azione collegata (se il problema c'è ancora,
+  il passaggio successivo lo segnala di nuovo) e il timer dei tentativi non
+  riparte mai prima di un minuto.
+
 ## 1.33.5 - 2026-11-30
 
 Client 1.33.5, daemon 3.40.0 (unchanged).

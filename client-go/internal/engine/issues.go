@@ -33,10 +33,11 @@ const (
 
 // issueBook is the registry of waiting files of this process.
 type issueBook struct {
-	mu     sync.Mutex
-	gen    int
-	issues map[string]*Issue
-	now    func() time.Time
+	mu        sync.Mutex
+	gen       int
+	passStart time.Time
+	issues    map[string]*Issue
+	now       func() time.Time
 }
 
 // Issues is the process-wide registry (one sync engine per process).
@@ -60,6 +61,7 @@ func retryDelay(attempts int) time.Duration {
 func (b *issueBook) BeginPass() {
 	b.mu.Lock()
 	b.gen++
+	b.passStart = b.now()
 	b.mu.Unlock()
 }
 
@@ -69,6 +71,27 @@ func (b *issueBook) EndPass() {
 	defer b.mu.Unlock()
 	for path, issue := range b.issues {
 		if issue.Phase == PhaseRead && issue.seenGen < b.gen {
+			delete(b.issues, path)
+		}
+	}
+}
+
+// ExpireUntouched forgets waiting files that were already due when this full
+// pass started but that the pass neither retried (Report) nor cleared. Such an
+// entry no longer matches any pending action, and its NextTry stays in the
+// past forever: the retry timer then fired at once after every pass and each
+// retry was a full pass with a full manifest export (~11 MB every ~20 s, 1.33.6).
+// Only a complete pass can prove that nothing needs the path any more, so the
+// caller invokes this after a successful full pass only. A file that still
+// fails is reported again by the next pass that touches it.
+func (b *issueBook) ExpireUntouched() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for path, issue := range b.issues {
+		if issue.Phase == PhaseRead || issue.seenGen >= b.gen {
+			continue
+		}
+		if !issue.NextTry.After(b.passStart) {
 			delete(b.issues, path)
 		}
 	}

@@ -213,6 +213,9 @@ func SyncPass(
 	Issues.BeginPass()
 	result, err := syncPass(cfg, store, client, transfers, manifest, scope, stormTrackers...)
 	Issues.EndPass()
+	if err == nil && (scope == nil || scope.Full) {
+		Issues.ExpireUntouched()
+	}
 	result.Problems = Issues.Count()
 	return result, err
 }
