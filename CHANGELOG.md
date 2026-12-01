@@ -4,6 +4,16 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+- **Workflow di package: un solo build Windows e timeout più ampio.** Il job
+  sperimentale `windows` compilava il client due volte (una build "di verifica"
+  e poi quella con `-H=windowsgui` per l'artefatto) e con `timeout-minutes: 10`
+  veniva cancellato al limite a ogni tag da 1.30.2 in poi (589s, 592s, poi
+  612-641s). Un timeout non è un fallimento ma una cancellazione, quindi
+  `continue-on-error` non lo assorbiva: il run intero risultava `cancelled` e la
+  release partiva con ~10 minuti di ritardo. Ora resta un solo build e il limite
+  è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
+  modifica al prodotto: client 1.33.6 e demone 3.40.0 restano gli stessi.
+
 ## 1.33.6 - 2026-12-01
 
 Client 1.33.6, daemon 3.40.0 (unchanged).
