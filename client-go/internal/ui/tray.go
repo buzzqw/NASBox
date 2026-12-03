@@ -36,6 +36,33 @@ func disabledItem(label string) *fyne.MenuItem {
 
 func (c *clientApp) isPausedNow() bool { return c.runner.IsPaused() || c.pausedForNow() }
 
+// desktopNotificationsEnabled reports whether NASBox may show desktop popups.
+// It is the master switch exposed both in the tray menu and in Settings, and
+// every notification path (sync digest, conflicts, blocked/offline states,
+// updates) honours it.
+func (c *clientApp) desktopNotificationsEnabled() bool {
+	return c.cfg.Bool("desktop_notifications")
+}
+
+// toggleDesktopNotifications flips the master switch from the tray menu, so
+// silencing the popups never requires opening the settings page.
+func (c *clientApp) toggleDesktopNotifications() {
+	on := !c.desktopNotificationsEnabled()
+	if !c.persistSetting("desktop_notifications", on) {
+		return
+	}
+	state := lt("disattivate", "off")
+	if on {
+		state = lt("attive", "on")
+	}
+	c.appendAction(tr("ui.tray.notifications", nil) + ": " + state)
+	c.refreshTray()
+	if on {
+		c.notify("notifications-on", tr("ui.tray.notifications", nil),
+			lt("Notifiche desktop riattivate", "Desktop notifications enabled"), 0)
+	}
+}
+
 // buildTrayItems lists the menu. It is kept short on purpose (a tray menu is
 // glanced at, not studied): state, window and folder, the last few files, sync,
 // the two most useful pauses, one bandwidth switch, conflicts only when there
@@ -51,6 +78,9 @@ func (c *clientApp) buildTrayItems() []*fyne.MenuItem {
 			}
 		}),
 	}
+	notifications := fyne.NewMenuItem(tr("ui.tray.notifications", nil), c.toggleDesktopNotifications)
+	notifications.Checked = c.desktopNotificationsEnabled()
+	items = append(items, notifications)
 	if recent := c.trayRecentItems(); len(recent) > 0 {
 		items = append(items, fyne.NewMenuItemSeparator(), disabledItem(tr("ui.tray.recent", nil)))
 		for _, item := range recent {
@@ -140,6 +170,7 @@ func (c *clientApp) traySignature() string {
 		b.WriteString("|" + item.Kind + item.Path)
 	}
 	fmt.Fprintf(&b, "|%d", c.quickBandwidth())
+	fmt.Fprintf(&b, "|%t", c.desktopNotificationsEnabled())
 	return b.String()
 }
 
@@ -251,6 +282,9 @@ func minInt(a, b int) int {
 // notify sends a desktop notification at most once per key and interval, so
 // a recurring error never floods the desktop.
 func (c *clientApp) notify(key, title, body string, interval time.Duration) {
+	if !c.desktopNotificationsEnabled() {
+		return
+	}
 	c.notifyMu.Lock()
 	if c.lastNotify == nil {
 		c.lastNotify = map[string]time.Time{}

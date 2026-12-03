@@ -18,6 +18,7 @@
   "delete_guard_classify": true,
   "delete_safety_window_seconds": 3600,
   "delete_sentinels": "",
+  "desktop_notifications": true,
   "device_labels": {},
   "effective_transfer_backend": "",
   "exclude_patterns": [],

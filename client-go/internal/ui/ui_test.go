@@ -193,3 +193,29 @@ func TestThemeAndMinSize(t *testing.T) {
 	}
 	_ = fyne.NewSize(1120, 760)
 }
+
+func TestTrayMenuExposesDesktopNotificationsToggle(t *testing.T) {
+	c := newTestClient(t)
+	findToggle := func() *fyne.MenuItem {
+		for _, item := range c.buildTrayItems() {
+			if item.Label == tr("ui.tray.notifications", nil) {
+				return item
+			}
+		}
+		return nil
+	}
+	toggle := findToggle()
+	if toggle == nil {
+		t.Fatal("the tray menu has no desktop notifications switch")
+	}
+	if !toggle.Checked || !c.desktopNotificationsEnabled() {
+		t.Fatal("desktop notifications must start enabled")
+	}
+	toggle.Action()
+	if c.desktopNotificationsEnabled() {
+		t.Fatal("the tray switch did not disable notifications")
+	}
+	if again := findToggle(); again == nil || again.Checked {
+		t.Fatal("the rebuilt tray menu still shows notifications enabled")
+	}
+}

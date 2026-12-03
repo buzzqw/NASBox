@@ -162,6 +162,7 @@ func (c *clientApp) settingsDesktop() fyne.CanvasObject {
 	})
 	emblems.SetChecked(c.emblemsEnabled())
 	return c.listGroup(tr("ui.desktop.title", nil), tr("ui.desktop.subtitle", nil),
+		c.boolSetting(tr("ui.settings.notify_desktop", nil), "desktop_notifications"),
 		container.NewBorder(nil, nil, nil, toggle, state),
 		container.NewBorder(nil, nil, emblems, nil, c.note(tr("ui.desktop.emblems", nil))))
 }

@@ -104,6 +104,9 @@ func syncDigestBody(counts engine.SyncCounts, _ int) string {
 
 // sendSyncNotification formats one grouped digest and hands it to the desktop.
 func (c *clientApp) sendSyncNotification(counts engine.SyncCounts, passes int) {
+	if !c.desktopNotificationsEnabled() {
+		return
+	}
 	body := syncDigestBody(counts, passes)
 	fyne.Do(func() {
 		if app := fyne.CurrentApp(); app != nil {

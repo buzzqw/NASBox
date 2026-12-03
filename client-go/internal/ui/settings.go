@@ -45,6 +45,7 @@ var settingHelp = map[string]helpText{
 	"bandwidth_upload_kbps":                 {"Limite upload in KB/s; 0 = illimitato.", "Upload limit in KB/s; 0 = unlimited."},
 	"bandwidth_download_kbps":               {"Limite download in KB/s; 0 = illimitato.", "Download limit in KB/s; 0 = unlimited."},
 	"notify_sync_completion":                {"Mostra una notifica al termine della sincronizzazione.", "Show a notification when sync completes."},
+	"desktop_notifications":                 {"Interruttore generale dei popup di NASBox: riepilogo sync, conflitti, errori, aggiornamenti. Si trova anche nel clic destro sull'icona della tray.", "Master switch for NASBox desktop popups: sync summary, conflicts, errors, updates. Also available from the tray icon context menu."},
 	"animate_sync_icon":                     {"Anima l'icona tray durante il trasferimento.", "Animate the tray icon during transfers."},
 	"max_delete_files":                      {"Blocco oltre N cancellazioni in un batch.", "Stop above N deletions in one batch."},
 	"max_delete_files_per_window":           {"Limite cumulativo di cancellazioni in un ora.", "Cumulative deletion limit per hour."},

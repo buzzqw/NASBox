@@ -12,7 +12,22 @@ All notable changes to NASBox are documented in this file.
   `continue-on-error` non lo assorbiva: il run intero risultava `cancelled` e la
   release partiva con ~10 minuti di ritardo. Ora resta un solo build e il limite
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
-  modifica al prodotto: client 1.33.6 e demone 3.40.0 restano gli stessi.
+  modifica al prodotto.
+
+## 1.34.0 - 2026-12-03
+
+Client 1.34.0, daemon 3.40.0 (unchanged).
+
+- **Notifiche desktop: un interruttore unico e subito visibile.** Prima solo il
+  riepilogo di fine sincronizzazione aveva una sua opzione, nascosta in
+  Impostazioni → Avanzate, mentre conflitti, blocchi, NAS irraggiungibile e
+  aggiornamenti avvisavano sempre. Ora c'è "Notifiche desktop" nel clic destro
+  sull'icona della tray (spuntata = attive) e in Impostazioni → Generale →
+  Integrazione con il desktop: spegne o riaccende **tutti** i popup, lascia lo
+  stato nella finestra e nella tray e viene salvata subito, senza altri passaggi.
+  La preferenza `desktop_notifications` (default attive) viaggia anche
+  nell'esportazione della configurazione. L'opzione di dettaglio "Notifica a
+  fine sincronizzazione" resta in Avanzate e controlla solo il riepilogo sync.
 
 ## 1.33.6 - 2026-12-01
 

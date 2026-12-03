@@ -5754,6 +5754,10 @@
     "en": "NAS WAN host/IP",
     "it": "NAS WAN (host/IP)"
   },
+  "ui.settings.notify_desktop": {
+    "en": "Desktop notifications",
+    "it": "Notifiche desktop"
+  },
   "ui.settings.notify_sync": {
     "en": "Notify when sync completes",
     "it": "Notifica a fine sincronizzazione"
@@ -5925,6 +5929,10 @@
   "ui.tray.quit": {
     "en": "Quit",
     "it": "Esci"
+  },
+  "ui.tray.notifications": {
+    "en": "Desktop notifications",
+    "it": "Notifiche desktop"
   },
   "ui.tray.show": {
     "en": "Show window",

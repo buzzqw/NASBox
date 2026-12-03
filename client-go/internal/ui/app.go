@@ -1442,6 +1442,11 @@ func (c *clientApp) consumeEvents() {
 			c.appendLog(message)
 			fyne.Do(c.refreshHeld)
 		case "notify":
+			// The master switch silences every desktop popup; the timeline row
+			// from the sync event is still there.
+			if !c.desktopNotificationsEnabled() {
+				break
+			}
 			// The digest is only the desktop popup: the same summary is already
 			// one row in the timeline (from the sync event), not a second one.
 			// Several syncs can finish within seconds (realtime watcher, chunked

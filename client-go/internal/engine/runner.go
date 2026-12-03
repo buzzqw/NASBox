@@ -597,7 +597,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		if result.Blocked != "" {
 			// Only the deletions are held back; whatever else was transferred in
 			// this pass is reported first, then the decision the user must take.
-			if result.Uploaded+result.Downloads > 0 {
+			if result.Uploaded+result.Downloads > 0 && r.cfg.Bool("desktop_notifications") {
 				r.emitCounts("notify", i18n.T("assurance.activity", map[string]any{
 					"uploads": result.Uploaded, "downloads": result.Downloads, "deletes": result.Deleted,
 				}), counts)
@@ -636,7 +636,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			// next scheduled pass.
 			r.SyncNow()
 		}
-		if r.cfg.Bool("notify_sync_completion") &&
+		if r.cfg.Bool("desktop_notifications") && r.cfg.Bool("notify_sync_completion") &&
 			(result.Uploaded+result.Downloads+result.Deleted > 0) {
 			r.emitCounts("notify", summary, counts)
 		}

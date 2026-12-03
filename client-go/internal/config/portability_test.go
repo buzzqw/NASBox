@@ -106,3 +106,28 @@ func stringMustJSON(t *testing.T, value any) string {
 	}
 	return string(data)
 }
+
+func TestDesktopNotificationsIsPortableAndOnByDefault(t *testing.T) {
+	cfg := New("")
+	if !cfg.Bool("desktop_notifications") {
+		t.Fatal("desktop notifications must be enabled by default")
+	}
+	if err := cfg.Set("desktop_notifications", false, false); err != nil {
+		t.Fatal(err)
+	}
+	data, err := ExportConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bundle configBundle
+	if err := json.Unmarshal(data, &bundle); err != nil {
+		t.Fatal(err)
+	}
+	value, ok := bundle.Config["desktop_notifications"]
+	if !ok {
+		t.Fatal("desktop_notifications missing from the exported bundle")
+	}
+	if value != false {
+		t.Fatalf("desktop_notifications = %v, want false", value)
+	}
+}

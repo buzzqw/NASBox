@@ -164,7 +164,7 @@ func sanitizePortableConfig(values map[string]any) (map[string]any, error) {
 	}
 	for _, key := range []string{
 		"delete_enabled", "delete_guard_classify", "integrity_audit_enabled",
-		"notify_sync_completion", "animate_sync_icon", "ssh_multiplexing",
+		"desktop_notifications", "notify_sync_completion", "animate_sync_icon", "ssh_multiplexing",
 		"ssh_host_key_pinned", "ssh_jump_key_pinned", "pause_schedule_enabled",
 	} {
 		if value, ok := clean[key]; ok {

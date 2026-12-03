@@ -118,6 +118,9 @@ Clicking the icon shows a short menu:
 
 - the current **status** and the last 3 synced files (click one to open its folder);
 - **Show window** and **Open NASBox folder**;
+- **Desktop notifications**: a switch (ticked = on) that silences or restores
+  every NASBox popup — sync summary, conflicts, errors, updates. The same switch
+  is in *Settings → General → Desktop integration*;
 - **Sync now**;
 - **Pause 1 hour**, **Until tomorrow morning**, **More pauses…** — and **Resume**
   when paused;
