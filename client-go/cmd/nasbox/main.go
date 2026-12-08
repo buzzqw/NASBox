@@ -28,6 +28,7 @@ import (
 	"nasbox-go/internal/integration"
 	"nasbox-go/internal/integrity"
 	"nasbox-go/internal/ipc"
+	"nasbox-go/internal/maintenance"
 	"nasbox-go/internal/remote"
 	"nasbox-go/internal/repository"
 	"nasbox-go/internal/state"
@@ -80,6 +81,11 @@ func main() {
 	if ghostFlag && !ghostCommandAllowed(command) {
 		fmt.Fprintf(os.Stderr, "comando %s non consentito in modalita' -ghost\n", command)
 		os.Exit(2)
+	}
+	if !ghostFlag {
+		// Best-effort housekeeping: stale download locks and pre-upgrade state
+		// copies do not belong to any live process and only waste space.
+		maintenance.Run()
 	}
 	switch command {
 	case "version":

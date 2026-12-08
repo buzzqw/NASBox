@@ -7,8 +7,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var serverBinaryPattern = regexp.MustCompile(`^nasbox-server-(\d+\.\d+\.\d+)$`)
@@ -118,7 +120,36 @@ func cmdServerUpdateInstall(ctx *Context, args []string) error {
 		return fmt.Errorf("verifica aggiornamento fallita, versione precedente ripristinata: %w", err)
 	}
 	fmt.Printf("server aggiornato a %s\n", wanted)
+	pruneOldServerBackups(binary)
 	return nil
+}
+
+// keepServerBackups is how many versioned copies (nasbox-server.prev-*) stay
+// on the volume after an update. The plain ".prev" used for the immediate
+// rollback is not touched: only the older, manually named copies are pruned.
+const keepServerBackups = 2
+
+func pruneOldServerBackups(binary string) {
+	matches, err := filepath.Glob(binary + ".prev-*")
+	if err != nil || len(matches) <= keepServerBackups {
+		return
+	}
+	type backup struct {
+		path string
+		mod  time.Time
+	}
+	list := make([]backup, 0, len(matches))
+	for _, path := range matches {
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		list = append(list, backup{path: path, mod: info.ModTime()})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].mod.After(list[j].mod) })
+	for _, old := range list[min(keepServerBackups, len(list)):] {
+		_ = os.Remove(old.path)
+	}
 }
 
 func verifyRunningServerVersion(ctx *Context, binary, wanted string) error {

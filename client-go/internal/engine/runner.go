@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -82,6 +84,11 @@ type Runner struct {
 // re-probed often enough that closing the laptop on the home LAN and reopening
 // it behind the bastion recovers without restarting the client.
 const connectionRecheckInterval = 30 * time.Second
+
+// perfSlowPass is the threshold above which a pass timing is worth a PERF
+// record. Realtime passes take ~0.2s: logging them filled events.jsonl with
+// thousands of lines nobody reads.
+const perfSlowPass = 500 * time.Millisecond
 
 // connectionRefresher is implemented by remote.Client; the test fakes are not,
 // so they keep running without any network probe.
@@ -363,7 +370,25 @@ func (r *Runner) emit(kind, message string) {
 	r.emitCounts(kind, message, SyncCounts{})
 }
 
+// emitUI publishes an event to the window without writing it to client.log.
+// The "syncing" status is re-sent at every pass (often once a second while the
+// watcher works): the window needs it, the diagnostics log does not.
+func (r *Runner) emitUI(kind, message string) {
+	select {
+	case r.events <- Event{Kind: kind, Message: message}:
+	default:
+	}
+}
+
 func (r *Runner) emitCounts(kind, message string, counts SyncCounts) {
+	r.emitAs(kind, "", message, counts)
+}
+
+// emitAs is emitCounts with an explicit diagnostics action. It exists to keep
+// the UI meaning ("busy", "error") separate from the severity written to the
+// log: a NAS lease held by another PC or a transient network timeout is not a
+// fault, but the window still needs a state to show.
+func (r *Runner) emitAs(kind, action, message string, counts SyncCounts) {
 	select {
 	case r.events <- Event{Kind: kind, Message: message, Counts: counts}:
 	default:
@@ -374,16 +399,19 @@ func (r *Runner) emitCounts(kind, message string, counts SyncCounts) {
 	if kind == "sync" && counts == (SyncCounts{}) {
 		return
 	}
-	if r.logger != nil {
-		action := strings.ToUpper(kind)
+	if r.logger == nil {
+		return
+	}
+	if action == "" {
+		action = strings.ToUpper(kind)
 		switch kind {
 		case "status":
 			action = "INFO"
 		case "busy":
 			action = "LOCK_DEFERRED" // WARN, same name as the Python client
 		}
-		r.logger.Log(action, "-", message)
 	}
+	r.logger.Log(action, "-", message)
 }
 
 func (r *Runner) excluded(relative string) bool {
@@ -418,7 +446,11 @@ func (r *Runner) reportSkipped(snapshot *LocalSnapshot) {
 				fmt.Sprintf("%d percorsi non regolari ignorati", len(fresh)-limit))
 			break
 		}
-		_ = r.logger.Log("UNSUPPORTED", rel, "link simbolico o file speciale ignorato")
+		detail := "file speciale ignorato"
+		if target, err := os.Readlink(filepath.Join(r.cfg.LocalRoot(), filepath.FromSlash(rel))); err == nil && target != "" {
+			detail = "link simbolico ignorato (→ " + target + ")"
+		}
+		_ = r.logger.Log("UNSUPPORTED", rel, detail)
 	}
 }
 
@@ -544,8 +576,17 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 		paths, remoteOnly := r.takeDirty()
 		if r.logger != nil && len(paths) > 0 && len(paths) <= 5 {
-			// Which local paths woke this pass: the clue when passes come in bursts.
-			_ = r.logger.Event("PERF", "-", "motivo passata: "+strings.Join(paths, ", "))
+			// Which local paths woke this pass: the clue when passes come in
+			// bursts. A full pass carries the empty path as its only reason.
+			reason := make([]string, len(paths))
+			for index, path := range paths {
+				if path == "" {
+					reason[index] = "passata completa"
+					continue
+				}
+				reason[index] = path
+			}
+			_ = r.logger.Event("PERF", "-", "motivo passata: "+strings.Join(reason, ", "))
 		}
 		fullPass := false
 		for _, path := range paths {
@@ -562,11 +603,12 @@ func (r *Runner) Run(ctx context.Context) error {
 		if tick && mirrorErr == nil && len(paths) == 0 && !remoteOnly {
 			continue // nothing changed anywhere: no pass at all
 		}
-		r.emit("status", i18n.T("metrics.sync_busy_title", nil))
+		r.emitUI("status", i18n.T("metrics.sync_busy_title", nil))
+		passStart := time.Now()
 		manifestStart := time.Now()
 		manifest, err := r.loadManifest(fullPass)
-		if r.logger != nil {
-			_ = r.logger.Event("PERF", "-", fmt.Sprintf("manifest: %.2fs (completo=%v)", time.Since(manifestStart).Seconds(), fullPass))
+		if elapsed := time.Since(manifestStart); r.logger != nil && elapsed >= perfSlowPass {
+			_ = r.logger.Event("PERF", "-", fmt.Sprintf("manifest: %.2fs (completo=%v)", elapsed.Seconds(), fullPass))
 		}
 		if err != nil {
 			r.requeueWork(paths, remoteOnly)
@@ -587,7 +629,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			continue
 		}
 		r.reportSkipped(result.Local)
-		if r.logger != nil && len(result.Timings) > 0 {
+		if r.logger != nil && len(result.Timings) > 0 && time.Since(passStart) >= perfSlowPass {
 			_ = r.logger.Event("PERF", "-", "sync: "+strings.Join(result.Timings, ", "))
 		}
 		counts := SyncCounts{
@@ -887,10 +929,9 @@ func (r *Runner) Paused() bool {
 
 func (r *Runner) handleFailure(err error) {
 	message := err.Error()
-	busy := strings.Contains(strings.ToLower(message), "lock") ||
-		strings.Contains(strings.ToLower(message), "occupato")
+	busy, transient := classifyFailure(message)
 	r.mu.Lock()
-	if busy {
+	if busy || transient {
 		if r.backoff <= 0 {
 			r.backoff = 2 * time.Second
 		} else if r.backoff < 5*time.Minute {
@@ -902,13 +943,43 @@ func (r *Runner) handleFailure(err error) {
 		r.nextTry = time.Now().Add(30 * time.Second)
 	}
 	r.mu.Unlock()
-	if busy {
+	switch {
+	case busy:
 		// Another PC holds the NAS: normal multi-client contention, not a
 		// fault. The pass is retried after the backoff above.
 		r.emit("busy", message)
-		return
+	case transient:
+		// A timeout or a dropped link resolves itself: the window may still
+		// show "offline", but the log records a WARN, not an ERROR.
+		r.emitAs("error", "RETRY", message, SyncCounts{})
+	default:
+		r.emit("error", message)
 	}
-	r.emit("error", message)
+}
+
+// classifyFailure separates normal multi-client contention (the NAS lease is
+// held by another PC) and transient network failures from real faults, so the
+// diagnostics log stops filling with ERROR lines that need no action.
+func classifyFailure(message string) (busy, transient bool) {
+	lower := strings.ToLower(message)
+	busy = strings.Contains(lower, "lock") ||
+		strings.Contains(lower, "occupato") ||
+		strings.Contains(lower, "lease nas non acquisito") ||
+		strings.Contains(lower, "in coda")
+	for _, marker := range []string{
+		"connection timed out", "timed out during banner exchange",
+		"connection reset by peer", "broken pipe", "network is unreachable",
+		"no route to host", "connection refused",
+		// The server-side guard answers a full export it deliberately skips;
+		// retrying later is the expected behaviour.
+		"manifest invariato",
+	} {
+		if strings.Contains(lower, marker) {
+			transient = true
+			break
+		}
+	}
+	return busy, transient
 }
 
 // fullScanInterval bounds how long incremental scans are trusted.

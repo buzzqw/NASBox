@@ -14,6 +14,27 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.34.1 - 2026-12-08
+
+Client 1.34.1, daemon 3.40.1.
+
+- **Log leggibili: la contesa e la rete non sono più errori.** Il lease NAS
+  tenuto da un altro PC ("in coda") e i timeout di rete transitori finivano a
+  livello ERROR anche se si risolvono da soli; ora sono WARN con backoff e la
+  sincronizzazione continua. Lo stato "sincronizzazione in corso" non viene
+  più scritto in `client.log` a ogni passaggio: resta nella finestra.
+- **Prestazioni nel log solo quando servono.** Le righe `PERF` vengono scritte
+  solo per i passaggi che superano mezzo secondo, e il motivo di una passata
+  completa non è più vuoto (`motivo passata: ` senza dettaglio).
+- **Link simbolici: si sa cosa non è stato salvato.** Il messaggio di percorso
+  ignorato ora riporta la destinazione del link (`link simbolico ignorato (→ …)`).
+- **Pulizia automatica all'avvio del client.** I lock di download rimasti da
+  un trasferimento interrotto (più vecchi di 7 giorni e non tenuti da nessuno)
+  e le copie `sync-state.sqlite3.pre-*` delle vecchie migrazioni (dopo 30
+  giorni) vengono rimossi da soli: prima restavano per sempre.
+- **Demone: niente cataste di binari.** Dopo un aggiornamento del demone
+  restano al massimo due `nasbox-server.prev-*`; i più vecchi vengono rimossi.
+
 ## 1.34.0 - 2026-12-03
 
 Client 1.34.0, daemon 3.40.0 (unchanged).
