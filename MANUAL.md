@@ -242,6 +242,8 @@ removing:
 
 ```bash
 nasbox-go virtual-evict path/to/file [...more paths]
+nasbox-go virtual-evict path/to/folder   # whole folder, recursively
+nasbox-go virtual-evict .                # everything tracked on this PC
 ```
 
 Eviction refuses files with unsynced local edits. Files in

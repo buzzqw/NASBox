@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -165,20 +166,18 @@ func virtualEvict(args []string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// Arguments expand to tracked files: a file path evicts itself, a
+	// directory evicts every tracked file under it, "." evicts the whole
+	// tree. Untracked local-only files are never touched (they may not
+	// exist on the NAS at all).
+	targets := expandEvictTargets(entries, rest)
+	if len(targets) == 0 {
+		fmt.Fprintln(os.Stderr, "virtual-evict: nessun file tracciato corrisponde agli argomenti")
+		os.Exit(1)
+	}
 	failed := 0
-	for _, arg := range rest {
-		rel := strings.Trim(arg, "/")
-		if rel == "" || strings.Contains(rel, "..") {
-			fmt.Fprintf(os.Stderr, "virtual-evict: percorso non valido: %q\n", arg)
-			failed++
-			continue
-		}
-		baseline, ok := entries[rel]
-		if !ok || baseline.Digest == "" {
-			fmt.Fprintf(os.Stderr, "virtual-evict: %s non e tracciato da questo PC\n", rel)
-			failed++
-			continue
-		}
+	for _, rel := range targets {
+		baseline := entries[rel]
 		backingFile := filepath.Join(cfg.LocalRoot(), filepath.FromSlash(rel))
 		if info, err := os.Stat(backingFile); err == nil {
 			if !info.Mode().IsRegular() {
@@ -186,13 +185,20 @@ func virtualEvict(args []string) {
 				failed++
 				continue
 			}
-			digest, err := hashFileHex(backingFile)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "virtual-evict: %s: %v\n", rel, err)
-				failed++
-				continue
+			// Fast path: untouched materialized files keep the remote
+			// size+mtime, so only a real mismatch needs the hash. This
+			// keeps a whole-tree evict to stat-only speed.
+			unmodified := info.Size() == baseline.Size && info.ModTime().UnixNano() == baseline.MTimeNS
+			if !unmodified {
+				digest, err := hashFileHex(backingFile)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "virtual-evict: %s: %v\n", rel, err)
+					failed++
+					continue
+				}
+				unmodified = digest == baseline.Digest
 			}
-			if digest != baseline.Digest {
+			if !unmodified {
 				fmt.Fprintf(os.Stderr, "virtual-evict: %s ha modifiche locali non sincronizzate (digest diverso): sincronizza prima\n", rel)
 				failed++
 				continue
@@ -208,11 +214,54 @@ func virtualEvict(args []string) {
 			failed++
 			continue
 		}
-		fmt.Printf("online-only: %s\n", rel)
+		if len(targets) <= 50 {
+			fmt.Printf("online-only: %s\n", rel)
+		}
+	}
+	if len(targets) > 50 {
+		fmt.Printf("online-only: %d file\n", len(targets)-failed)
 	}
 	if failed > 0 {
 		os.Exit(1)
 	}
+}
+
+// expandEvictTargets resolves evict arguments (files, directories, ".")
+// to the sorted set of tracked file paths they cover. Only entries with
+// a digest (live files) are included; tombstones and untracked paths are
+// skipped by construction.
+func expandEvictTargets(entries map[string]state.EntryState, args []string) []string {
+	set := map[string]bool{}
+	for _, arg := range args {
+		rel := strings.Trim(arg, "/")
+		if rel == "" || rel == "." {
+			for p, e := range entries {
+				if e.Digest != "" {
+					set[p] = true
+				}
+			}
+			continue
+		}
+		if strings.Contains(rel, "..") {
+			continue
+		}
+		if e, ok := entries[rel]; ok && e.Digest != "" {
+			set[rel] = true
+			continue
+		}
+		prefix := rel + "/"
+		for p, e := range entries {
+			if e.Digest != "" && strings.HasPrefix(p, prefix) {
+				set[p] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for p := range set {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func hashFileHex(path string) (string, error) {

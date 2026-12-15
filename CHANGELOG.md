@@ -19,6 +19,18 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.38.1 - 2026-12-15
+
+Client 1.38.1, daemon 3.42.0 (unchanged).
+
+- **`virtual-evict` accetta cartelle intere.** Passando una directory (o
+  `.` per l'intero albero) rende online-only tutti i file tracciati sotto
+  di essa in un'unica operazione, liberando lo spazio del backing senza
+  toccare il NAS. Solo i file tracciati e non modificati in locale vengono
+  evitti; i file locali mai sincronizzati non sono mai toccati. Il
+  controllo "non modificato" usa size+mtime quando coincidono con la
+  baseline (niente hash dell'intero albero).
+
 ## 1.38.0 - 2026-12-15
 
 Client 1.38.0, daemon 3.42.0 (unchanged).
