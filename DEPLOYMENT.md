@@ -13,7 +13,7 @@ contains no passwords, keys or secrets: for the actual configuration, read
 | Daemon config | — | `/volume1/Varie/sync-daemon/server/server.conf` (excluded from git) |
 | Daemon state | — | `/volume1/Varie/sync-daemon/server/state/` |
 | NAS share | — | `/volume1/NASBox` |
-| Linux client | **1.40.2** | `~/.local/bin/nasbox-go` on 122 and 134 (122 auto-updates from the signed channel when powered on; it was unreachable on 2026-12-15; on 134 `virtual_files` is active: physical root in `~/.local/state/sync-daemon/virtual-backing`, mount at `~/NASBox`) |
+| Linux client | **1.40.3** | `~/.local/bin/nasbox-go` on 122 and 134 (122 auto-updates from the signed channel when powered on; it was unreachable on 2026-12-15; on 134 `virtual_files` is active: physical root in `~/.local/state/sync-daemon/virtual-backing`, mount at `~/NASBox`) |
 | Browse-only launcher | — | `~/.local/bin/nasbox-ghost` → `nasbox-go -ghost "$@"` (opens the GUI with no arguments; 122 and 134) |
 | Go update channel | `go-stable` | `/volume1/NASBox/.nasbox-client-update-go/` (`manifest-go.json` + `.sig`, `nasbox-go-<ver>`) |
 

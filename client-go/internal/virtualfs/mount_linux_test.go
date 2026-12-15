@@ -8,8 +8,19 @@ import (
 	"testing"
 )
 
+// requireFuseTest gates the real-mount tests: CI runners typically lack
+// usable FUSE privileges (mount succeeds via the helper but operations
+// hang), so these run only when explicitly opted in.
+func requireFuseTest(t *testing.T) {
+	t.Helper()
+	if os.Getenv("NASBOX_TEST_FUSE") == "" {
+		t.Skip("test FUSE opt-in: imposta NASBOX_TEST_FUSE=1 per eseguirlo")
+	}
+}
+
 // End-to-end: listing/stat must not fetch; reading a file fetches once.
 func TestMountReadOnlyFetchOnOpen(t *testing.T) {
+	requireFuseTest(t)
 	fetch := &fakeFetch{
 		contents: map[string]string{"docs/readme.txt": "hello", "root.txt": "abc"},
 		calls:    map[string]int{},
@@ -75,6 +86,7 @@ func TestMountReadOnlyFetchOnOpen(t *testing.T) {
 // production): creates/writes land in the backing tree, virtual-only
 // files materialize on open, rename/unlink/truncate work through FUSE.
 func TestMountReadWriteBackingSync(t *testing.T) {
+	requireFuseTest(t)
 	backing := t.TempDir()
 	fetch := &fakeFetch{
 		contents: map[string]string{

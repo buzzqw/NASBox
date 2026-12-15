@@ -19,6 +19,16 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.40.3 - 2026-12-15
+
+Client 1.40.3, daemon 3.42.0 (unchanged). Solo test/CI:
+
+- **Test di mount FUSE dietro opt-in** (`NASBOX_TEST_FUSE=1`). Sui runner
+  GitHub i privilegi FUSE reali mancano e i test di mount andavano in
+  timeout facendo fallire il job `go` (release 1.40.0–1.40.2 assenti su
+  GitHub pur essendo il canale firmato aggiornato). In locale si eseguono
+  con la variabile impostata.
+
 ## 1.40.2 - 2026-12-15
 
 Client 1.40.2, daemon 3.42.0 (unchanged).
