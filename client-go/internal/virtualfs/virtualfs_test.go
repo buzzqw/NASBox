@@ -210,6 +210,45 @@ func TestEnsureCachedBoundedTimeout(t *testing.T) {
 	}
 }
 
+func TestPrefetchDirFetchesOnlineOnlyChildren(t *testing.T) {
+	fetch := &fakeFetch{contents: map[string]string{
+		"docs/readme.txt":       "hello",
+		"docs/nested/deep.txt":  "deep",
+		"docs/nested/other.txt": "other",
+		"root.txt":              "root",
+	}, calls: map[string]int{}}
+	cache := t.TempDir()
+	fsys, err := New([]Entry{
+		{Path: "docs/readme.txt", Size: 5, MTimeNS: 1700000000000000000},
+		{Path: "docs/nested/deep.txt", Size: 4, MTimeNS: 1700000000000000000},
+		{Path: "docs/nested/other.txt", Size: 5, MTimeNS: 1700000000000000000},
+		{Path: "root.txt", Size: 4, MTimeNS: 1700000000000000000},
+	}, Options{BackingDir: cache, SeparateCache: true, Fetch: fetch.fetch(cache)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsys.PrefetchDir("docs")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		fetch.mu.Lock()
+		done := fetch.calls["docs/readme.txt"] >= 1
+		fetch.mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("prefetch non ha scaricato docs/readme.txt (chiamate: %v)", fetch.calls)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// Only direct children: the nested files and the root file stay cold.
+	fetch.mu.Lock()
+	defer fetch.mu.Unlock()
+	if fetch.calls["docs/nested/deep.txt"] != 0 || fetch.calls["root.txt"] != 0 {
+		t.Fatalf("prefetch deve limitarsi ai figli diretti: %v", fetch.calls)
+	}
+}
+
 func TestNewRejectsBadPaths(t *testing.T) {
 	for _, bad := range []string{"", ".", "/abs", "../x", "a/../b", "a//b", "a\\b"} {
 		if _, err := New([]Entry{{Path: bad}}, Options{BackingDir: t.TempDir(), Fetch: func(string) error { return nil }}); err == nil {

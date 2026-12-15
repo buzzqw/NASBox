@@ -19,6 +19,17 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.43.2 - 2026-12-15
+
+Client 1.43.2, daemon 3.43.0 (unchanged).
+
+- **Aprire una cartella mai letta è più veloce.** L'elenco dei file era
+  già immediato (indice locale); il ritardo veniva dalle aperture che
+  il file manager fa subito dopo per riconoscere i tipi dei file, ognuna
+  con download dal NAS. Ora il mount, a ogni elenco di cartella,
+  pre-scarica in background i file online-only contenuti (concorrenza
+  limitata a 3): quando il file manager li apre, sono già in cache.
+
 ## 1.43.1 - 2026-12-15
 
 Client 1.43.1, daemon 3.43.0 (unchanged).

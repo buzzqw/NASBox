@@ -558,6 +558,49 @@ func (f *FS) MaterializeTreeBounded(rel string, timeout time.Duration) error {
 	}
 }
 
+// prefetchSem bounds concurrent background fetches started by
+// directory listings: warm the cache eagerly, but stay gentle with
+// the NAS (a small always-on box) and with local disk.
+var prefetchSem = make(chan struct{}, 3)
+
+// PrefetchDir warms the cache for the online-only files directly
+// inside rel. Entering a folder feels slow not because the listing
+// is slow (the index is local and instant) but because file managers
+// open every entry to sniff its type — and each first open downloads
+// the file from the NAS. Fetching the folder's files in the
+// background, with bounded concurrency, turns those opens into cache
+// hits. Best-effort: failures are ignored here (the bounded open
+// path reports them), duplicates are absorbed by the per-file lock
+// and the cache-hit fast path in EnsureCached.
+func (f *FS) PrefetchDir(rel string) {
+	launched := 0
+	for _, name := range f.Children(rel) {
+		if launched >= 64 {
+			break // first screenful only; the rest fetch on demand
+		}
+		child := name
+		if rel != "." {
+			child = rel + "/" + name
+		}
+		f.mu.Lock()
+		m, indexed := f.files[child]
+		deleted := f.isDeletedLocked(child)
+		f.mu.Unlock()
+		if !indexed || deleted || m.isDir {
+			continue
+		}
+		if info, err := os.Stat(f.BackingPath(child)); err == nil && info.Mode().IsRegular() && info.Size() == m.size {
+			continue // already materialized at the right size
+		}
+		launched++
+		go func(rel string) {
+			prefetchSem <- struct{}{}
+			defer func() { <-prefetchSem }()
+			_, _ = f.EnsureCached(rel)
+		}(child)
+	}
+}
+
 func (f *FS) touch(rel string) {
 	f.mu.Lock()
 	f.lastAccess[rel] = time.Now()

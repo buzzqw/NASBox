@@ -154,6 +154,9 @@ func (n *vnode) Readdir(ctx context.Context) (vfs.DirStream, syscall.Errno) {
 		return nil, syscall.ENOTDIR
 	}
 	names := n.fs.Children(n.rel)
+	// Warm the cache in the background so the file manager's
+	// type-sniffing opens that follow this listing are cache hits.
+	n.fs.PrefetchDir(n.rel)
 	entries := make([]fuse.DirEntry, 0, len(names))
 	probe := &vnode{fs: n.fs, rel: n.rel}
 	for _, name := range names {
