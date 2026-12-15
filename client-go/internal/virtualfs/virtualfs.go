@@ -153,8 +153,18 @@ func New(entries []Entry, opts Options) (*FS, error) {
 }
 
 // loadIndex (re)builds files/children from entries, preserving inode
-// numbers already allocated for paths that remain.
+// numbers already allocated for paths that remain. Clean cached copies
+// whose remote digest changed are invalidated (removed) so the next
+// open refetches instead of serving stale bytes of the same size;
+// locally-modified copies (digest differs from the OLD index digest too)
+// are always kept.
 func (f *FS) loadIndex(entries []Entry) error {
+	f.mu.Lock()
+	oldFiles := make(map[string]meta, len(f.files))
+	for k, v := range f.files {
+		oldFiles[k] = v
+	}
+	f.mu.Unlock()
 	files := map[string]meta{".": {isDir: true, ino: 1}}
 	children := map[string][]string{}
 	addChild := func(parent, name string) {
@@ -189,9 +199,35 @@ func (f *FS) loadIndex(entries []Entry) error {
 	for k := range children {
 		sort.Strings(children[k])
 	}
+	// Invalidate clean cached copies whose remote digest changed.
+	for rel, newMeta := range files {
+		oldMeta, existed := oldFiles[rel]
+		if !existed || oldMeta.isDir || newMeta.isDir || oldMeta.digest == newMeta.digest {
+			continue
+		}
+		f.mu.Lock()
+		open := f.openCount[rel] > 0
+		f.mu.Unlock()
+		if open {
+			continue
+		}
+		backingPath := f.BackingPath(rel)
+		if digest, _, _, err := hashBackingFile(backingPath); err == nil && digest == oldMeta.digest {
+			_ = os.Remove(backingPath)
+		}
+	}
 	f.mu.Lock()
 	f.files = files
 	f.children = children
+	// Prune inode allocations for paths no longer indexed so the
+	// registry stays bounded by the live tree, not by history.
+	for p := range f.inoByPath {
+		if p != "." {
+			if _, ok := files[p]; !ok {
+				delete(f.inoByPath, p)
+			}
+		}
+	}
 	// Drop tombstones the remote no longer matches (recreated elsewhere).
 	for rel, digest := range f.deleted {
 		if m, ok := files[rel]; !ok || m.digest != digest {
@@ -347,6 +383,11 @@ func (f *FS) Children(rel string) []string {
 	backing := f.BackingPath(rel)
 	if entries, err := os.ReadDir(backing); err == nil {
 		for _, e := range entries {
+			// Transfer temporaries in flight (resume/chunk assembly)
+			// must never surface as user-visible entries.
+			if strings.HasPrefix(e.Name(), ".nasbox-") && e.Name() != ".nasbox-virtual-mount" || strings.Contains(e.Name(), ".tmp-") {
+				continue
+			}
 			child := e.Name()
 			if rel != "." {
 				child = rel + "/" + e.Name()

@@ -1456,7 +1456,9 @@ func prepareVirtualMountpoint(mountpoint string) error {
 		// start from the underlying empty directory again.
 		for _, tool := range []string{"fusermount3", "fusermount"} {
 			if path, lookErr := exec.LookPath(tool); lookErr == nil {
-				_ = exec.Command(path, "-uz", mountpoint).Run()
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				_ = exec.CommandContext(ctx, path, "-uz", mountpoint).Run()
+				cancel()
 				break
 			}
 		}
@@ -1474,8 +1476,11 @@ func prepareVirtualMountpoint(mountpoint string) error {
 		}
 	}
 	marker := filepath.Join(mountpoint, virtualMountMarker)
-	if _, err := os.Stat(marker); os.IsNotExist(err) {
-		return os.WriteFile(marker, []byte("mount virtuale NASBox\n"), 0o644)
+	if _, err := os.Stat(marker); err != nil {
+		if os.IsNotExist(err) {
+			return os.WriteFile(marker, []byte("mount virtuale NASBox\n"), 0o644)
+		}
+		return err
 	}
 	return nil
 }

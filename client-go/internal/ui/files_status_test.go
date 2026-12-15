@@ -20,17 +20,17 @@ func TestBrowseFileStatus(t *testing.T) {
 	c := &clientApp{cfg: cfg}
 	entry := remote.BrowseEntry{Name: "a.txt", Kind: "FILE", Size: 3}
 
-	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_remote_only", nil) {
+	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_remote_only", nil) || got.Kind != browseStatusOnlineOnly || got.Icon == nil {
 		t.Fatalf("missing local file: %+v", got)
 	}
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("abc"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_synced", nil) || got.Warning {
+	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_synced", nil) || got.Warning || got.Kind != browseStatusSynced || got.Icon == nil {
 		t.Fatalf("same size: %+v", got)
 	}
 	entry.Size = 4
-	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_not_synced", nil) || !got.Warning {
+	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_not_synced", nil) || !got.Warning || got.Kind != browseStatusError {
 		t.Fatalf("different size: %+v", got)
 	}
 
@@ -42,7 +42,7 @@ func TestBrowseFileStatus(t *testing.T) {
 	c.ghost = false
 
 	c.confGroups = []conflicts.Group{{Original: "a.txt"}}
-	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_conflict", nil) || !got.Warning {
+	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_conflict", nil) || !got.Warning || got.Kind != browseStatusConflict {
 		t.Fatalf("conflict: %+v", got)
 	}
 	c.confGroups = nil
@@ -50,13 +50,13 @@ func TestBrowseFileStatus(t *testing.T) {
 	c.progressMu.Lock()
 	c.progress = transfer.Progress{File: "a.txt", Total: 1, Upload: true}
 	c.progressMu.Unlock()
-	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_uploading", nil) {
+	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_uploading", nil) || got.Kind != browseStatusSyncing || got.Icon != browseIconUploading {
 		t.Fatalf("uploading: %+v", got)
 	}
 	c.progressMu.Lock()
 	c.progress = transfer.Progress{File: "a.txt", Total: 1, Upload: false}
 	c.progressMu.Unlock()
-	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_downloading", nil) {
+	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_downloading", nil) || got.Kind != browseStatusSyncing || got.Icon != browseIconDownloading {
 		t.Fatalf("downloading: %+v", got)
 	}
 }
@@ -69,7 +69,7 @@ func TestBrowseFileStatusSkipsDirectoriesAndFinishedTransfers(t *testing.T) {
 	c.progressMu.Lock()
 	c.progress = transfer.Progress{File: "a.txt", Total: 1, Finished: true}
 	c.progressMu.Unlock()
-	if got := c.browseTransferStatus("a.txt"); got != "" {
+	if got, _ := c.browseTransferStatus("a.txt"); got != "" {
 		t.Fatalf("finished transfer: %q", got)
 	}
 }

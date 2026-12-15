@@ -17,6 +17,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nasbox-go/internal/remote"
 	"nasbox-go/internal/state"
 )
 
@@ -227,6 +228,13 @@ func (c *clientApp) buildSearchSide() fyne.CanvasObject {
 			meta := humanBytes(hit.Size)
 			if hit.MTime > 0 {
 				meta += " · " + time.Unix(0, hit.MTime).Format("02/01/2006")
+			}
+			// Same status computation as Browse, from the local index
+			// snapshot (no NAS roundtrip; one local Stat per visible row).
+			status := c.browseFileStatus(hit.Path, remote.BrowseEntry{Kind: "FILE", Size: hit.Size})
+			row.setStatus(status.Icon)
+			if status.Label != "" {
+				meta = status.Label + " · " + meta
 			}
 			row.meta.SetText(meta)
 		},

@@ -245,6 +245,9 @@ type clientApp struct {
 	nasUpdatedLabel     *widget.Label
 	virtualMountLabel   *widget.Label
 	virtualMountBtn     *tipButton
+	// virtualMountState caches the last off-thread mount probe for the
+	// needs card: 0 ok/unknown, 1 inactive, 2 stale (mounted, unresponsive).
+	virtualMountState int
 	diskValue           *widget.Label
 	diskBar             *widget.ProgressBar
 	loadValue           *widget.Label

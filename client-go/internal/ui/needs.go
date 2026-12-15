@@ -61,6 +61,17 @@ func (c *clientApp) needs() []need {
 			},
 		})
 	}
+	if c.cfg.Bool("virtual_files") && c.virtualMountState > 0 {
+		key := "ui.virtual.mount_inactive"
+		if c.virtualMountState == 2 {
+			key = "ui.virtual.mount_stale"
+		}
+		rows = append(rows, need{
+			icon: theme.WarningIcon(), text: tr(key, nil),
+			action: tr("ui.virtual.mount_restart", nil),
+			onTap:  c.onVirtualMountRestart,
+		})
+	}
 	if count := len(c.diffEntries); count > 0 {
 		text := needText("ui.needs.differences", count)
 		if c.diffAt != "" {

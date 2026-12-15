@@ -154,6 +154,18 @@ func (c *clientApp) paletteActions(query string) []paletteRow {
 		{theme.ConfirmIcon(), tr("audit.run_now", nil), action, c.onAudit},
 		{theme.ContentAddIcon(), tr("ui.action.add_mirror", nil), action, c.onAddMirror},
 		{theme.DownloadIcon(), tr("ui.action.check_update", nil), action, c.onCheckUpdate},
+		{theme.DocumentSaveIcon(), tr("ui.settings.config_export", nil), action, c.onExportConfig},
+	}
+	// Contextual actions: only when they can actually do something, so
+	// the palette never lists no-ops.
+	if c.cfg.Bool("virtual_files") {
+		rows = append(rows, paletteRow{theme.ViewRefreshIcon(), tr("ui.virtual.mount_restart", nil), action, c.onVirtualMountRestart})
+	}
+	if c.selectedBrowse != "" {
+		rows = append(rows,
+			paletteRow{theme.DownloadIcon(), tr("ui.virtual.pin", nil), action, c.onBrowsePin},
+			paletteRow{theme.StorageIcon(), tr("ui.virtual.evict", nil), action, c.onBrowseEvict},
+		)
 	}
 	return filterPalette(rows, query)
 }

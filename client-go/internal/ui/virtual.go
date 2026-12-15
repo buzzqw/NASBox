@@ -144,39 +144,47 @@ func (c *clientApp) mountState() (mounted, responsive bool) {
 	return mounted, responsive
 }
 
-// refreshVirtualMountLabel updates the NAS-tab mount indicator. Safe to
-// call from the monitor goroutine (it publishes via fyne.Do).
+// refreshVirtualMountLabel updates the NAS-tab mount indicator and the
+// cached state the needs card reads. Safe to call from the monitor
+// goroutine (it publishes via fyne.Do); the probe itself (which can take
+// up to 2 s on a dead mount) always runs off the UI thread here.
 func (c *clientApp) refreshVirtualMountLabel() {
-	if c.virtualMountLabel == nil {
-		return
-	}
 	if !c.cfg.Bool("virtual_files") {
 		fyne.Do(func() {
+			c.virtualMountState = 0
 			if c.virtualMountLabel != nil {
 				c.virtualMountLabel.SetText("")
 			}
 			if c.virtualMountBtn != nil {
 				c.virtualMountBtn.Hide()
 			}
+			c.refreshNeeds()
 		})
 		return
 	}
 	mounted, responsive := c.mountState()
+	state := 0
+	if !mounted {
+		state = 1
+	} else if !responsive {
+		state = 2
+	}
 	fyne.Do(func() {
-		if c.virtualMountLabel == nil {
-			return
-		}
-		switch {
-		case !mounted:
-			c.virtualMountLabel.SetText(tr("ui.virtual.mount_inactive", nil))
-		case !responsive:
-			c.virtualMountLabel.SetText(tr("ui.virtual.mount_stale", nil))
-		default:
-			c.virtualMountLabel.SetText(tr("ui.virtual.mount_active", map[string]any{"path": c.virtualMountpoint()}))
+		c.virtualMountState = state
+		if c.virtualMountLabel != nil {
+			switch state {
+			case 1:
+				c.virtualMountLabel.SetText(tr("ui.virtual.mount_inactive", nil))
+			case 2:
+				c.virtualMountLabel.SetText(tr("ui.virtual.mount_stale", nil))
+			default:
+				c.virtualMountLabel.SetText(tr("ui.virtual.mount_active", map[string]any{"path": c.virtualMountpoint()}))
+			}
 		}
 		if c.virtualMountBtn != nil {
 			c.virtualMountBtn.Show()
 		}
+		c.refreshNeeds()
 	})
 }
 

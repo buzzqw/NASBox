@@ -19,6 +19,29 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.40.1 - 2026-12-15
+
+Client 1.40.1, daemon 3.42.0 (unchanged).
+
+- **Icone di stato per-file (stile Dropbox).** Browse e ricerca mostrano
+  un'icona di stato accanto a ogni file — sincronizzato, solo-online,
+  in caricamento/scaricamento, conflitto, errore — calcolata dalla stessa
+  logica di stato esistente (nessun costo extra in browse; una stat per
+  riga visibile in ricerca). Il testo di stato resta per accessibilità.
+- **Palette comandi più coprente**: Esporta configurazione sempre
+  disponibile; Riavvia mount virtuale solo con `virtual_files` attivo;
+  Tieni su questo PC / Libera spazio solo con una selezione in Files.
+- **Card "serve la tua attenzione"**: il mount virtuale inattivo o stantio
+  compare tra le cose che chiedono l'utente, con azione di riavvio
+  (stato sondato fuori dal thread UI dal monitor esistente).
+- Robustezza: nel mount, refresh che invalida le copie pulite il cui
+  digest remoto è cambiato (niente più byte stantii a parità di
+  dimensione), file temporanei di transfer mai mostrati nelle listing,
+  registro inode limitato all'albero vivo. In migrazione, backup della
+  config scritto prima del rename e percorsi validati disgiunti. Nel
+  wizard, le chiavi virtuali sono sempre persistite (niente configurazioni
+  semi-migrate).
+
 ## 1.40.0 - 2026-12-15
 
 Client 1.40.0, daemon 3.42.0 (unchanged).

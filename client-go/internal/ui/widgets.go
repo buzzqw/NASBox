@@ -276,6 +276,24 @@ type listRow struct {
 	icon *widget.Icon
 	name *widget.Label
 	meta *widget.Label
+	// status is the trailing sync-state icon (Dropbox-style overlay);
+	// hidden unless the update closure sets it per row.
+	status *widget.Icon
+}
+
+// setStatus sets (or clears, with nil) the trailing sync-state icon.
+// Every update closure must call it so recycled rows never leak the
+// previous file's icon.
+func (r *listRow) setStatus(icon fyne.Resource) {
+	if r == nil || r.status == nil {
+		return
+	}
+	if icon == nil {
+		r.status.Hide()
+		return
+	}
+	r.status.SetResource(icon)
+	r.status.Show()
 }
 
 type listRowObject struct {
@@ -312,9 +330,11 @@ func newRowList(length func() int, nameWidth, metaWidth float32, update func(int
 			meta := widget.NewLabel("")
 			meta.Alignment = fyne.TextAlignTrailing
 			meta.Wrapping = fyne.TextTruncate
-			row := &listRow{icon: icon, name: name, meta: meta}
+			statusIcon := widget.NewIcon(theme.FileIcon())
+			statusIcon.Hide()
+			row := &listRow{icon: icon, name: name, meta: meta, status: statusIcon}
 			object := &listRowObject{
-				content: container.NewBorder(nil, nil, icon, minWidth(meta, metaWidth), minWidth(name, nameWidth)),
+				content: container.NewBorder(nil, nil, icon, container.NewHBox(statusIcon, minWidth(meta, metaWidth)), minWidth(name, nameWidth)),
 				row:     row,
 			}
 			object.ExtendBaseWidget(object)
@@ -325,6 +345,9 @@ func newRowList(length func() int, nameWidth, metaWidth float32, update func(int
 			if row != nil {
 				update(int(id), row)
 				row.icon.Refresh()
+				if row.status != nil {
+					row.status.Refresh()
+				}
 			}
 		},
 	)
