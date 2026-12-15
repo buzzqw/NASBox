@@ -19,6 +19,7 @@ import (
 	"nasbox-go/internal/config"
 	"nasbox-go/internal/discover"
 	"nasbox-go/internal/remote"
+	"nasbox-go/internal/repository"
 )
 
 // showSetupWizard builds the first-run configuration page. It mirrors the
@@ -316,6 +317,12 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 						status.SetText(tr("setup.local_failed_title", nil) + ": " + err.Error())
 						return
 					}
+					if bootstrapErr == nil {
+						if err := bindSetupRepository(cfg); err != nil {
+							status.SetText(tr("setup.local_failed_title", nil) + ": " + err.Error())
+							return
+						}
+					}
 					onDone()
 				}
 				if bootstrapErr != nil {
@@ -460,4 +467,15 @@ func cnote(text string) *widget.Label {
 	label := widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{})
 	label.Wrapping = fyne.TextWrapWord
 	return label
+}
+
+// bindSetupRepository writes the local repository marker right after the
+// wizard bootstrapped the NAS, exactly like bootstrapConfig does at GUI start.
+// Without it a first install synced nothing until the GUI was restarted: every
+// pass failed with "marker locale assente o non valido".
+func bindSetupRepository(cfg *config.Config) error {
+	if cfg.RepositoryID() == "" {
+		return nil
+	}
+	return repository.Bind(cfg.LocalRoot(), cfg.RepositoryID())
 }

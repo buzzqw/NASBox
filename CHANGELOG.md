@@ -19,6 +19,18 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.2 - 2026-12-15
+
+Client 1.44.2, daemon 3.45.0 (unchanged).
+
+- **Prima installazione: marker locale creato dal wizard.** Il wizard di
+  configurazione preparava il NAS ma non scriveva
+  `~/.local/state/sync-daemon/repository-marker.json`: su un PC nuovo ogni
+  passata falliva con "marker locale assente o non valido" finché la GUI
+  non veniva riavviata. Ora "Inizia a sincronizzare" registra il marker
+  subito dopo il bootstrap riuscito, come già faceva l'avvio della GUI, e
+  continua a rifiutare un marker che appartiene a un altro repository.
+
 ## 1.44.1 - 2026-12-15
 
 Client 1.44.1, daemon 3.45.0 (unchanged).
