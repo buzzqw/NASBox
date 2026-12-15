@@ -19,6 +19,19 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.38.2 - 2026-12-15
+
+Client 1.38.2, daemon 3.42.0 (unchanged). Bugfix del motore virtual-only:
+
+- **Ripristinato un file cancellato per errore dopo un evict.** Nelle
+  passate incrementali la scansione può portare per un giro la voce di un
+  file appena evitto dalla snapshot precedente; il riconoscimento del
+  placeholder scambiava quella presenza stale per un file materializzato
+  e rimuoveva la riga di registro, così la passata successiva leggeva il
+  file come eliminato in locale e propagava la cancellazione al NAS. Ora
+  "materializzato" è deciso da una stat reale sul backing, mai dalla
+  mappa di scansione. (Test di regressione dedicato.)
+
 ## 1.38.1 - 2026-12-15
 
 Client 1.38.1, daemon 3.42.0 (unchanged).

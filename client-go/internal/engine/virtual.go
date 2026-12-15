@@ -2,6 +2,8 @@ package engine
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"nasbox-go/internal/classify"
 	"nasbox-go/internal/config"
@@ -40,7 +42,13 @@ func applyVirtualOnly(
 		return err
 	}
 	for path, placeholder := range virtual {
-		if _, materialized := local[path]; materialized {
+		// Materialized means a real regular file in the backing tree
+		// RIGHT NOW, verified by stat — never the local scan map, whose
+		// incremental carryover can keep a just-evicted file "present"
+		// for one pass and would wrongly drop the registry row, turning
+		// the following pass into a propagated deletion.
+		backingFile := filepath.Join(cfg.LocalRoot(), filepath.FromSlash(path))
+		if info, err := os.Lstat(backingFile); err == nil && info.Mode().IsRegular() {
 			if err := store.DeleteVirtualOnly(repository, path); err != nil {
 				return fmt.Errorf("virtual: rimozione registro %s: %w", path, err)
 			}

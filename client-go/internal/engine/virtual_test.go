@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"nasbox-go/internal/classify"
 	"nasbox-go/internal/state"
 )
 
@@ -102,6 +103,57 @@ func TestVirtualOnlyMaterializedEditUploads(t *testing.T) {
 	}
 	if _, ok := virtual["virt.txt"]; ok {
 		t.Fatal("registry row must be dropped once materialized")
+	}
+}
+
+// Regression: an incremental scan can carry a just-evicted file in the
+// local map for one pass (previous snapshot). That stale presence must
+// NOT drop the registry row — otherwise the next pass reads the file as
+// locally deleted and propagates the deletion to the NAS.
+func TestApplyVirtualOnlyStaleCarryoverKeepsRegistry(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("virtual_files", true, false)
+	repo := cfg.LocalRepositoryID()
+	recordVirtualBaseline(t, store, repo, "virt.txt", digest("same"), 4, 1700000000000000000, "dev-a:1")
+	manifest := map[string]classify.RemoteState{
+		"virt.txt": {Kind: "FILE", Digest: digest("same"), Size: 4, MTimeNS: 1700000000000000000, Causal: "dev-a:1"},
+	}
+	entries := map[string]state.EntryState{
+		"virt.txt": {Digest: digest("same"), Size: 4, MTimeNS: 1700000000000000000, Causal: "dev-a:1"},
+	}
+	// Stale carryover: present in the scan map (with wrong meta), absent
+	// on disk in the backing root.
+	local := map[string]localFile{
+		"virt.txt": {Digest: "stale", Size: 999, MTimeNS: 1},
+	}
+	if err := applyVirtualOnly(cfg, store, local, entries, manifest); err != nil {
+		t.Fatal(err)
+	}
+	virtual, err := store.VirtualOnlySnapshot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := virtual["virt.txt"]; !ok {
+		t.Fatal("registry row must survive a stale-carryover pass")
+	}
+	if local["virt.txt"].Digest != digest("same") || local["virt.txt"].Size != 4 {
+		t.Fatalf("synthesized entry must overwrite the stale one: %+v", local["virt.txt"])
+	}
+
+	// Real backing file present: registry row is dropped, real scan wins.
+	if err := os.WriteFile(filepath.Join(root, "virt.txt"), []byte("same"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Correct the mtime to the remote one like a fetched file would have.
+	if err := applyVirtualOnly(cfg, store, local, entries, manifest); err != nil {
+		t.Fatal(err)
+	}
+	virtual, err = store.VirtualOnlySnapshot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := virtual["virt.txt"]; ok {
+		t.Fatal("registry row must be dropped once really materialized")
 	}
 }
 
