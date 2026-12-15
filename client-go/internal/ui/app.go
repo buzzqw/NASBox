@@ -206,11 +206,14 @@ type clientApp struct {
 	histList          *widget.List
 	histDetail        *widget.Label
 	// Rewind controls in the History header (see rewind.go).
-	rewindEntry   *widget.Entry
-	rewindResult  *widget.Label
-	rewindAt      int64
-	rewindReady   bool
-	historyFilter *widget.Entry
+	rewindEntry  *widget.Entry
+	rewindResult *widget.Label
+	rewindAt     int64
+	rewindReady  bool
+	// Whole-tree rewind date picker (options from --rewind-dates).
+	rewindDateSelect  *widget.Select
+	rewindDateOptions []remote.RewindDateOption
+	historyFilter     *widget.Entry
 
 	browsePath          string
 	browseGeneration    uint64

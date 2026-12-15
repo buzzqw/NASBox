@@ -15,11 +15,60 @@ import (
 // entry, a read-only preview computed by the server, and an execute
 // button that only works on the previewed target after confirmation.
 
+// formatRewindOption renders a server date option for the picker.
+func formatRewindOption(o remote.RewindDateOption) string {
+	return time.Unix(o.Unix, 0).In(time.Local).Format("02/01/2006 15:04")
+}
+
+// rewindDateLabels maps options to picker labels (unique: the server
+// dedupes by timestamp).
+func rewindDateLabels(opts []remote.RewindDateOption) []string {
+	labels := make([]string, 0, len(opts))
+	for _, o := range opts {
+		labels = append(labels, formatRewindOption(o))
+	}
+	return labels
+}
+
+// rewindTimeChoice resolves the target time: a typed date wins,
+// otherwise the picked option. Neither is an error.
+func rewindTimeChoice(entryText, selected string, opts []remote.RewindDateOption) (time.Time, error) {
+	if strings.TrimSpace(entryText) != "" {
+		return remote.ParseRewindTime(entryText)
+	}
+	for _, o := range opts {
+		if formatRewindOption(o) == selected {
+			return time.Unix(o.Unix, 0).In(time.Local), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("nessuna data scelta")
+}
+
+// fetchRewindDates loads the server's selectable dates in the
+// background and applies them on the UI thread. Failures (old daemon
+// without the verb) leave the picker empty; typing a date still works.
+func (c *clientApp) fetchRewindDates(onlyPath string, apply func([]remote.RewindDateOption)) {
+	if c.client == nil {
+		return
+	}
+	go func() {
+		opts, err := c.client.RewindDates(onlyPath)
+		if err != nil || len(opts) == 0 {
+			return
+		}
+		fyne.Do(func() { apply(opts) })
+	}()
+}
+
 func (c *clientApp) onRewindPreview() {
 	if c.rewindEntry == nil || c.rewindResult == nil {
 		return
 	}
-	when, err := remote.ParseRewindTime(c.rewindEntry.Text)
+	selected := ""
+	if c.rewindDateSelect != nil {
+		selected = c.rewindDateSelect.Selected
+	}
+	when, err := rewindTimeChoice(c.rewindEntry.Text, selected, c.rewindDateOptions)
 	if err != nil {
 		c.rewindReady = false
 		c.rewindResult.SetText(tr("ui.rewind.invalid_date", nil))

@@ -497,6 +497,9 @@ func (c *clientApp) buildHistoryPane() fyne.CanvasObject {
 	c.histDetail.Wrapping = fyne.TextWrapWord
 	c.rewindEntry = widget.NewEntry()
 	c.rewindEntry.SetPlaceHolder(tr("ui.rewind.placeholder", nil))
+	c.rewindEntry.OnChanged = func(string) { c.rewindReady = false }
+	c.rewindDateSelect = widget.NewSelect(nil, func(string) { c.rewindReady = false })
+	c.rewindDateSelect.PlaceHolder = tr("ui.rewind.pick_date", nil)
 	c.rewindResult = widget.NewLabel(tr("ui.rewind.intro", nil))
 	c.rewindResult.Wrapping = fyne.TextWrapWord
 	c.rewindReady = false
@@ -530,6 +533,7 @@ func (c *clientApp) buildHistoryPane() fyne.CanvasObject {
 			newHintButton(tr("ui.action.prune", nil), theme.DeleteIcon(),
 				tr("ui.history.prune_hint", nil), widget.DangerImportance, c.onPrune, c.setHint),
 		),
+		container.NewHBox(minWidth(c.rewindDateSelect, 260)),
 		container.NewHBox(minWidth(c.rewindEntry, 240),
 			plainButton(tr("ui.rewind.preview", nil), theme.SearchIcon(),
 				tr("ui.rewind.preview_hint", nil),
@@ -540,6 +544,12 @@ func (c *clientApp) buildHistoryPane() fyne.CanvasObject {
 		c.rewindResult,
 	)
 	c.updateHistorySelection()
+	c.fetchRewindDates("", func(opts []remote.RewindDateOption) {
+		c.rewindDateOptions = opts
+		if c.rewindDateSelect != nil {
+			c.rewindDateSelect.SetOptions(rewindDateLabels(opts))
+		}
+	})
 	return container.NewBorder(header, nil, nil, nil, c.histList)
 }
 

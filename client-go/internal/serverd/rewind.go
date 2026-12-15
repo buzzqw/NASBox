@@ -268,6 +268,83 @@ func rewindPathArg(raw string) (string, error) {
 	return raw, nil
 }
 
+// cmdRewindDates lists the selectable rewind target dates present in the
+// journal (newest first), optionally restricted to one path.
+func cmdRewindDates(ctx *Context, args []string) error {
+	if len(args) > 1 {
+		return fmt.Errorf("uso: --rewind-dates [percorso]")
+	}
+	onlyPath := ""
+	var err error
+	if len(args) == 1 {
+		if onlyPath, err = rewindPathArg(args[0]); err != nil {
+			return err
+		}
+	}
+	p := ctx.paths()
+	// Journal commits start right after the header line (same logic as
+	// rewindStates).
+	headerLen := int64(len("NASBOX_JOURNAL_V1\n"))
+	if info, statErr := os.Stat(p.Journal); statErr == nil && info.Size() < headerLen {
+		headerLen = info.Size()
+	}
+	commits, _, err := readJournalCommits(p.Journal, headerLen)
+	if err != nil {
+		return err
+	}
+	encOnly := ""
+	if onlyPath != "" {
+		encOnly = encodeField(onlyPath)
+	}
+	type dateOption struct {
+		unix    int64
+		commit  int
+		touched int
+	}
+	byTS := map[int64]*dateOption{}
+	for i, commit := range commits {
+		ts := commitTimestamp(commit.Rows)
+		if ts == 0 {
+			continue
+		}
+		touched := 0
+		for _, row := range commit.Rows {
+			f := strings.Split(row, "\t")
+			if len(f) <= 6 || (f[0] != "PUT" && f[0] != "DELETE") {
+				continue
+			}
+			if encOnly != "" && f[1] != encOnly && !strings.HasPrefix(f[1], encOnly+"/") {
+				continue
+			}
+			touched++
+		}
+		if encOnly != "" && touched == 0 {
+			continue
+		}
+		commitIndex := i + 1
+		if existing, ok := byTS[ts]; ok {
+			existing.touched += touched
+			existing.commit = commitIndex
+		} else {
+			byTS[ts] = &dateOption{unix: ts, commit: commitIndex, touched: touched}
+		}
+	}
+	options := make([]*dateOption, 0, len(byTS))
+	for _, opt := range byTS {
+		options = append(options, opt)
+	}
+	sort.Slice(options, func(i, j int) bool { return options[i].unix > options[j].unix })
+	if len(options) > 200 {
+		options = options[:200]
+	}
+	fmt.Println("REWIND_DATES_V1")
+	for _, opt := range options {
+		fmt.Printf("DATE\t%d\t%d\t%d\n", opt.unix, opt.commit, opt.touched)
+	}
+	fmt.Printf("TOTAL_COMMITS=%d\n", len(commits))
+	return nil
+}
+
 func cmdRewindPlan(ctx *Context, args []string) error {
 	if len(args) < 1 || len(args) > 2 {
 		return fmt.Errorf("uso: --rewind-plan <unix> [percorso]")

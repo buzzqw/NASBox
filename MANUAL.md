@@ -398,7 +398,9 @@ NASBox is built so you don't lose files by mistake:
 
 - **History**: nothing is lost in a replacement or a deletion.
 - **Rewind**: right-click a file or folder in *Files* → *Rewind to a date…*
-  rolls back just that item; the whole-tree rewind is still in the
+  rolls back just that item. The dialog offers a picker with the real
+  journal dates (for one item: the dates when that item changed) —
+  typing a date still works and takes precedence. The whole-tree rewind is still in the
   *Deleted & previous versions* dialog (opened from *What needs you* or
   **Ctrl+K**), or from a terminal with
   `nasbox-go rewind --to <date> [--path <item>]`. It previews what would be

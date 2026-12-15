@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var version = "3.43.0"
+var version = "3.44.0"
 
 // LoadVersion allows a versioned binary to report its own version through a
 // small sidecar file next to the executable. This is how --server-update-install
@@ -315,6 +315,8 @@ func Dispatch(ctx *Context, verb string, args []string) error {
 		return cmdCheckedDelete(ctx)
 	case "--restore-batch":
 		return cmdRestoreBatch(ctx)
+	case "--rewind-dates":
+		return cmdRewindDates(ctx, args)
 	case "--rewind-plan":
 		return cmdRewindPlan(ctx, args)
 	case "--rewind-execute":
@@ -378,6 +380,7 @@ Datapath a chunk e manutenzione:
   nasbox-server -c FILE --chunk-snapshot-create DEVICE PATH [PATH...]
   nasbox-server -c FILE --chunk-snapshot-list
   nasbox-server -c FILE --chunk-restore ID PATH DEST
+  nasbox-server -c FILE --rewind-dates [percorso]
   nasbox-server -c FILE --rewind-plan UNIX_TS [percorso]
   nasbox-server -c FILE --rewind-execute UNIX_TS DEVICE [percorso]
 

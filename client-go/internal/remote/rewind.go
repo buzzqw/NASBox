@@ -27,6 +27,52 @@ type RewindPlan struct {
 	Truncated    bool
 }
 
+// RewindDateOption is one selectable rewind target date.
+type RewindDateOption struct {
+	Unix    int64
+	Touched int
+	Commit  int
+}
+
+// RewindDates lists selectable rewind target dates (newest first),
+// optionally restricted to one path ("" = whole tree).
+func (c *Client) RewindDates(onlyPath string) ([]RewindDateOption, error) {
+	if !hasCapability(c.cfg.String("nas_capabilities"), "rewind_dates_v1") {
+		return nil, fmt.Errorf("il demone NAS non dichiara rewind_dates_v1: aggiorna il demone per elencare le date di rewind")
+	}
+	args := []string{c.script(), "--rewind-dates"}
+	if onlyPath != "" && onlyPath != "." {
+		args = append(args, onlyPath)
+	}
+	output, err := c.Run(args, nil, 2*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	return parseRewindDates(output)
+}
+
+func parseRewindDates(output []byte) ([]RewindDateOption, error) {
+	options := []RewindDateOption{}
+	lines := strings.Split(strings.TrimRight(string(output), "\n"), "\n")
+	if len(lines) == 0 || lines[0] != "REWIND_DATES_V1" {
+		return nil, fmt.Errorf("risposta rewind-dates non valida")
+	}
+	for _, line := range lines[1:] {
+		fields := strings.Split(line, "\t")
+		if fields[0] != "DATE" || len(fields) < 4 {
+			continue
+		}
+		unix, errUnix := strconv.ParseInt(fields[1], 10, 64)
+		commit, errCommit := strconv.Atoi(fields[2])
+		touched, errTouched := strconv.Atoi(fields[3])
+		if errUnix != nil || errCommit != nil || errTouched != nil {
+			continue
+		}
+		options = append(options, RewindDateOption{Unix: unix, Touched: touched, Commit: commit})
+	}
+	return options, nil
+}
+
 // RewindResult summarizes an executed rewind.
 type RewindResult struct {
 	Restored    int

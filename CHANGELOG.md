@@ -19,6 +19,19 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.43.3 - 2026-12-15
+
+Client 1.43.3, daemon 3.44.0.
+
+- **Rewind: scegli la data dall'elenco.** I dialoghi "Riavvolgi a una
+  data…" (tasto destro su file/cartella e rewind dell'intero albero)
+  ora mostrano una tendina con le date reali del journal — per un
+  singolo elemento, i giorni in cui quell'elemento è cambiato — invece
+  di chiedere di scrivere la data a mano. Digitare una data resta
+  possibile e vince sulla scelta. Nuovo verbo server `--rewind-dates`
+  (capability `rewind_dates_v1`); con un daemon più vecchio la tendina
+  resta vuota e si continua a scrivere la data.
+
 ## 1.43.2 - 2026-12-15
 
 Client 1.43.2, daemon 3.43.0 (unchanged).

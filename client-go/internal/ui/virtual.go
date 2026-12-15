@@ -208,8 +208,19 @@ func (c *clientApp) showPathRewindDialog(relative string) {
 	var executeBtn *widget.Button
 	var previewBtn *widget.Button
 
+	// Date picker: real journal dates for this path, from the server.
+	// Typing a date in the entry below still works and wins over the pick.
+	var dateOptions []remote.RewindDateOption
+	dateSelect := widget.NewSelect(nil, func(string) {
+		ready = false
+		if executeBtn != nil {
+			executeBtn.Disable()
+		}
+	})
+	dateSelect.PlaceHolder = tr("ui.rewind.pick_date", nil)
+
 	preview := func() {
-		when, err := remote.ParseRewindTime(dateEntry.Text)
+		when, err := rewindTimeChoice(dateEntry.Text, dateSelect.Selected, dateOptions)
 		if err != nil {
 			ready = false
 			executeBtn.Disable()
@@ -328,13 +339,20 @@ func (c *clientApp) showPathRewindDialog(relative string) {
 
 	content := container.NewVBox(
 		title,
+		widget.NewLabel(tr("ui.rewind.pick_date", nil)),
+		container.NewHBox(minWidth(dateSelect, 260)),
+		widget.NewLabel(tr("ui.rewind.or_type_date", nil)),
 		container.NewHBox(minWidth(dateEntry, 240), previewBtn, executeBtn),
 		result,
 	)
 	dlg := dialog.NewCustom(tr("ui.virtual.rewind_title", map[string]any{"path": relative}),
 		tr("ui.action.close", nil), content, c.window)
-	dlg.Resize(fyne.NewSize(560, 340))
+	dlg.Resize(fyne.NewSize(560, 400))
 	dlg.Show()
+	c.fetchRewindDates(relative, func(opts []remote.RewindDateOption) {
+		dateOptions = opts
+		dateSelect.SetOptions(rewindDateLabels(opts))
+	})
 }
 
 // mountState probes the virtual mount without ever blocking the UI on a

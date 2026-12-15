@@ -6279,6 +6279,14 @@
     "en": "Date and time, e.g. 2026-12-01 15:04",
     "it": "Data e ora, es. 2026-12-01 15:04"
   },
+  "ui.rewind.pick_date": {
+    "en": "Choose a date",
+    "it": "Scegli una data"
+  },
+  "ui.rewind.or_type_date": {
+    "en": "…or type a date here",
+    "it": "…oppure scrivi una data qui"
+  },
   "ui.rewind.preview": {
     "en": "Rewind preview",
     "it": "Anteprima rewind"
