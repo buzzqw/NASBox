@@ -191,6 +191,14 @@ var schemaTableStatements = []string{
 		kind TEXT NOT NULL, sequence INTEGER NOT NULL, queued_at REAL NOT NULL,
 		PRIMARY KEY (repository, request_id)
 	)`,
+	// Virtual-only registry (phase 3): paths intentionally present only on
+	// the NAS on this PC, with the fingerprint the placeholder carries.
+	// Additive table: older clients opening the DB simply ignore it.
+	`CREATE TABLE IF NOT EXISTS virtual_only (
+		repository TEXT NOT NULL, path TEXT NOT NULL,
+		digest TEXT, size INTEGER, mtime_ns INTEGER, causal TEXT,
+		updated_at REAL NOT NULL, PRIMARY KEY (repository, path)
+	)`,
 }
 
 var schemaTableExpectations = []tableExpectation{
@@ -247,6 +255,11 @@ var schemaTableExpectations = []tableExpectation{
 		name:       "scheduler_queue",
 		columns:    []string{"repository", "request_id", "device_id", "kind", "sequence", "queued_at"},
 		primaryKey: []string{"repository", "request_id"},
+	},
+	{
+		name:       "virtual_only",
+		columns:    []string{"repository", "path", "digest", "size", "mtime_ns", "causal", "updated_at"},
+		primaryKey: []string{"repository", "path"},
 	},
 }
 

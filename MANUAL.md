@@ -215,6 +215,41 @@ With `--read-only` you get the earlier phase-1 behavior instead: a
 separate bounded cache (`~/.local/state/sync-daemon/virtual-cache`, cap
 `virtual_cache_max_mb`, default 2048 MiB, LRU eviction) and no writes.
 
+### Working only in the virtual folder (no physical copy)
+
+The mode above still keeps a real `~/NASBox` folder as backing. To work
+*only* in the virtual folder — no physical tree, files materialize on
+open and can be put back online-only — switch this PC to virtual-files
+mode (one-way-ish, reversible by hand):
+
+```bash
+# 1. quit the GUI and unmount any virtual mount
+nasbox-go unmount
+# 2. migrate: the physical folder becomes the hidden backing cache
+nasbox-go virtual-migrate
+# 3. start the GUI again (its engine now watches the hidden backing),
+#    then mount your folder itself:
+nasbox-go mount        # mounts ~/NASBox from config virtual_mountpoint
+```
+
+After migration `~/NASBox` **is** the mount: there is no second physical
+tree. The engine knows placeholder files (`virtual_only` registry): a
+file that exists only on the NAS is not read as a local deletion, and if
+it changes on the NAS the placeholder simply follows (no download).
+Deleting a file in the mount still deletes it everywhere (with the usual
+guards); to free disk space *without* deleting, evict instead of
+removing:
+
+```bash
+nasbox-go virtual-evict path/to/file [...more paths]
+```
+
+Eviction refuses files with unsynced local edits. Files in
+selectively-excluded folders are shown and materialize for reading, but
+— as with the physical folder — their edits/deletes are not propagated
+unless the folder is included in sync; including it is a Settings change
+that applies to the backing tree as usual.
+
 On Linux the mount needs FUSE (`fusermount3`). Run it in a terminal, or
 detached with `setsid nasbox-go mount &` so it survives terminal closure;
 it stops at reboot unless you autostart it. `nasbox-go unmount` stops it.

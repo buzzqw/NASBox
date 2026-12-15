@@ -19,6 +19,33 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.38.0 - 2026-12-15
+
+Client 1.38.0, daemon 3.42.0 (unchanged).
+
+- **Fase 3 del mount virtuale: si può lavorare solo nel virtuale.** Il
+  motore conosce ora i file virtual-only (nuova tabella `virtual_only`
+  nello stato locale): un file presente solo sul NAS non viene più
+  scambiato per una cancellazione locale; se cambia sul NAS, il
+  placeholder segue la nuova impronta senza scaricarlo, e una volta
+  materializzato e modificato risale normalmente. Cancellare dal mount
+  resta una cancellazione (con le guardie), mentre il nuovo
+  `nasbox-go virtual-evict <percorsi>` rimette i file solo-online
+  liberando spazio senza toccare il NAS (rifiuta i file con modifiche
+  locali non sincronizzate).
+- **`nasbox-go virtual-migrate`** converte un PC alla modalità virtuale:
+  la cartella fisica diventa il backing nascosto in
+  `~/.local/state/sync-daemon/virtual-backing`, `local_root` configurato
+  punta lì, e la cartella utente diventa il mountpoint FUSE stesso.
+  Fattibile solo con GUI chiusa e mount smontato; salva un backup della
+  config (`client.json.pre-virtual-*`) e riaaggancia il marker del
+  repository al nuovo percorso. `mount` in questa modalità monta la
+  cartella utente e aggiorna l'indice a ogni revisione NAS.
+- Limite noto: nelle cartelle escluse dalla sync selettiva i file
+  virtuali si leggono/materializzano, ma modifiche ed eliminazioni dal
+  mount non si propagano (come già accade scrivendo nella cartella reale
+  in quelle cartelle).
+
 ## 1.37.0 - 2026-12-15
 
 Client 1.37.0, daemon 3.42.0 (unchanged).

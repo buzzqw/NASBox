@@ -85,12 +85,15 @@ func TestMountReadWriteBackingSync(t *testing.T) {
 		},
 		calls: map[string]int{},
 	}
+	var unlinked []string
 	fsys, err := New([]Entry{
 		{Path: "docs/readme.txt", Size: 5, MTimeNS: 1700000000000000000},
 		{Path: "gone.txt", Size: 9, MTimeNS: 1700000000000000000},
 		{Path: "del.txt", Size: 9, MTimeNS: 1700000000000000000},
 		{Path: "root.txt", Size: 3, MTimeNS: 1700000000000000000},
-	}, Options{BackingDir: backing, Fetch: fetch.fetch(backing)})
+	}, Options{BackingDir: backing, Fetch: fetch.fetch(backing), OnUnlink: func(rel string) {
+		unlinked = append(unlinked, rel)
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,5 +164,16 @@ func TestMountReadWriteBackingSync(t *testing.T) {
 		if e.Name() == "del.txt" || e.Name() == "gone.txt" {
 			t.Fatalf("deleted/renamed file reappeared in listing: %v", e.Name())
 		}
+	}
+	// Engine-integrated unlink: no materialization fetch for del.txt, and
+	// the OnUnlink hook fired exactly once with its path.
+	if len(unlinked) != 1 || unlinked[0] != "del.txt" {
+		t.Fatalf("OnUnlink calls: %v", unlinked)
+	}
+	fetch.mu.Lock()
+	delFetches := fetch.calls["del.txt"]
+	fetch.mu.Unlock()
+	if delFetches != 0 {
+		t.Fatalf("virtual-only unlink must not fetch, got %d fetches", delFetches)
 	}
 }

@@ -264,6 +264,12 @@ func syncPass(
 	if err != nil {
 		return result, err
 	}
+	// Virtual-only placeholders (phase 3): inject synthesized local
+	// entries for files present only on the NAS, so the planner does not
+	// read their absence from the backing tree as a local deletion.
+	if err := applyVirtualOnly(cfg, store, local, entries, manifest); err != nil {
+		return result, err
+	}
 
 	mode := strings.ToLower(cfg.String("sync_mode"))
 	allowUpload := mode == "" || mode == "bidirectional" || mode == "push_only" || mode == "archive"

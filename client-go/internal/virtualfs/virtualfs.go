@@ -67,6 +67,10 @@ type Options struct {
 	// baseline and the engine does not mistake the fetch for a new local
 	// edit. Called without FS locks held.
 	OnMaterialized func(rel string, e Entry)
+	// OnUnlink, if set, is called before a file is removed through the
+	// mount (engine-integrated virtual mode: drop the virtual-only
+	// registry row so the engine reads the absence as a deletion).
+	OnUnlink func(rel string)
 }
 
 type meta struct {
@@ -86,6 +90,7 @@ type FS struct {
 	maxCacheBytes  int64
 	fetch          FetchFunc
 	onMaterialized func(rel string, e Entry)
+	onUnlink       func(rel string)
 
 	mu         sync.Mutex
 	files      map[string]meta
@@ -120,6 +125,7 @@ func New(entries []Entry, opts Options) (*FS, error) {
 		maxCacheBytes:  opts.MaxCacheBytes,
 		fetch:          opts.Fetch,
 		onMaterialized: opts.OnMaterialized,
+		onUnlink:       opts.OnUnlink,
 		files:          map[string]meta{},
 		children:       map[string][]string{},
 		inoByPath:      map[string]uint64{".": 1},

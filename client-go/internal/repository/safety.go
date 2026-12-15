@@ -63,6 +63,32 @@ func Initialize(localRoot, repositoryID string) error {
 	return os.Rename(tmp, path)
 }
 
+// RebindMovedRoot re-points the marker at a new root path for the SAME
+// repository (used by the virtual-files migration, which renames the
+// synced folder to the hidden backing directory). It refuses to
+// re-associate a marker owned by a different repository.
+func RebindMovedRoot(newRoot, repositoryID string) error {
+	if repositoryID == "" {
+		return fmt.Errorf("ID repository vuoto")
+	}
+	path, err := markerPath()
+	if err != nil {
+		return err
+	}
+	if content, err := os.ReadFile(path); err == nil {
+		var value marker
+		if err := json.Unmarshal(content, &value); err != nil {
+			return fmt.Errorf("marker locale non valido")
+		}
+		if value.RepositoryID != "" && value.RepositoryID != repositoryID {
+			return fmt.Errorf("il marker appartiene a un repository diverso: impossibile riaassociare")
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return Initialize(newRoot, repositoryID)
+}
+
 // Bind creates a marker only when absent, or verifies an existing one. It never
 // silently re-associates a local folder with a different NAS repository.
 func Bind(localRoot, repositoryID string) error {

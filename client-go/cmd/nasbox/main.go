@@ -167,6 +167,10 @@ func main() {
 		integrate(args)
 	case "mount", "virtual-mount":
 		virtualMount(args)
+	case "virtual-migrate":
+		virtualMigrate(args)
+	case "virtual-evict":
+		virtualEvict(args)
 	case "unmount":
 		virtualUnmount(args)
 	case "rewind":
@@ -187,7 +191,8 @@ func usage() {
 	fmt.Println("  browse-download|download, browse, upload, remote-history, remote-restore,")
 	fmt.Println("  prune-trash, prune-tombstones, audit, find-nas, server-check, bootstrap-check, gui,")
 	fmt.Println("  update-install, server-update-check, server-update-install, versions, show,")
-	fmt.Println("  status, integrate, mount [--mountpoint DIR], unmount [DIR], rewind --to <data> [--execute]")
+	fmt.Println("  status, integrate, mount [--mountpoint DIR] [--read-only], unmount [DIR],")
+	fmt.Println("  virtual-migrate, virtual-evict <percorso>..., rewind --to <data> [--execute]")
 	fmt.Println("-ghost avvia solo la consultazione del NAS: nessun sync, download o upload automatico.")
 }
 
@@ -1505,7 +1510,13 @@ func virtualMount(args []string) {
 	}
 	mountpoint := *mountpointFlag
 	if mountpoint == "" {
-		mountpoint = cfg.LocalRoot() + "-virtual"
+		// Phase-3 (virtual_files) installs mount the user's folder itself;
+		// transitional read-write mode mounts beside the real folder.
+		if vm := cfg.String("virtual_mountpoint"); vm != "" {
+			mountpoint = vm
+		} else {
+			mountpoint = cfg.LocalRoot() + "-virtual"
+		}
 	}
 	if err := prepareVirtualMountpoint(mountpoint); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -1575,7 +1586,17 @@ func virtualMount(args []string) {
 				Digest: e.Digest, Size: e.Size, MTimeNS: e.MTimeNS, Causal: e.Causal,
 			}); err != nil {
 				fmt.Fprintf(os.Stderr, "virtualfs: baseline %s non registrata: %v\n", rel, err)
+				return
 			}
+			// Materialized: it is a real backing file now, no longer a
+			// placeholder (engine reads it from the backing scan).
+			_ = store.DeleteVirtualOnly(cfg.LocalRepositoryID(), rel)
+		},
+		OnUnlink: func(rel string) {
+			if store == nil {
+				return
+			}
+			_ = store.DeleteVirtualOnly(cfg.LocalRepositoryID(), rel)
 		},
 	})
 	if err != nil {

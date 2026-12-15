@@ -291,6 +291,14 @@ func (n *vnode) Unlink(ctx context.Context, name string) syscall.Errno {
 	if isDir {
 		return syscall.EISDIR
 	}
+	if backing == nil && n.fs.onUnlink != nil {
+		// Engine-integrated virtual mode: drop the registry row so the
+		// engine reads the absence as a deletion (with its guards). No
+		// need to materialize first.
+		n.fs.onUnlink(rel)
+		n.fs.MarkDeleted(rel)
+		return 0
+	}
 	if backing == nil {
 		// Virtual-only: materialize, then delete the backing copy. The
 		// sync engine sees the tracked file vanish from the real folder
@@ -300,6 +308,9 @@ func (n *vnode) Unlink(ctx context.Context, name string) syscall.Errno {
 		if _, err := n.fs.EnsureCached(rel); err != nil {
 			return syscall.EIO
 		}
+	}
+	if n.fs.onUnlink != nil {
+		n.fs.onUnlink(rel)
 	}
 	if err := os.Remove(n.fs.BackingPath(rel)); err != nil {
 		return vfs.ToErrno(err)
