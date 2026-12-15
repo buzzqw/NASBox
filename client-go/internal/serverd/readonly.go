@@ -73,7 +73,7 @@ func capabilityValues(ctx *Context) []string {
 	systemVersion := rsyncVersion("rsync")
 	privatePath := filepath.Join(ctx.ServerDir, "bin", "nasbox-rsync")
 	privateVersion := rsyncVersion(privatePath)
-	caps := "change_feed,causal_versions,v3_rename,batch_delete,quiet_lock,empty_dir_prune,capabilities_v1,chunk_transfer_v1,chunk_transfer_v2,chunk_transfer_v3,chunk_quota_v1,chunk_scrub_v1,server_metrics_v1"
+	caps := "change_feed,causal_versions,v3_rename,batch_delete,quiet_lock,empty_dir_prune,capabilities_v1,chunk_transfer_v1,chunk_transfer_v2,chunk_transfer_v3,chunk_quota_v1,chunk_scrub_v1,server_metrics_v1,rewind_v1"
 	if privateVersion != "" {
 		caps += ",private_rsync"
 	}

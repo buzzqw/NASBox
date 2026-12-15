@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var version = "3.41.0"
+var version = "3.42.0"
 
 // LoadVersion allows a versioned binary to report its own version through a
 // small sidecar file next to the executable. This is how --server-update-install
@@ -315,6 +315,10 @@ func Dispatch(ctx *Context, verb string, args []string) error {
 		return cmdCheckedDelete(ctx)
 	case "--restore-batch":
 		return cmdRestoreBatch(ctx)
+	case "--rewind-plan":
+		return cmdRewindPlan(ctx, args)
+	case "--rewind-execute":
+		return cmdRewindExecute(ctx, args)
 	case "--browse-rename":
 		return cmdBrowseRename(ctx)
 	case "--browse-delete":
@@ -338,7 +342,7 @@ func Dispatch(ctx *Context, verb string, args []string) error {
 	case "--wait-for-revision":
 		return cmdWaitForRevision(ctx, args)
 	default:
-		return fmt.Errorf("verbo %q non ancora implementato nella milestone 0", verb)
+		return fmt.Errorf("verbo %q non riconosciuto", verb)
 	}
 }
 
@@ -346,7 +350,7 @@ func Dispatch(ctx *Context, verb string, args []string) error {
 func Usage() error {
 	fmt.Printf(`sync-daemon-server v%s
 
-Demone autonomo NASBox (implementazione Go, milestone 0: sola lettura).
+Demone autonomo NASBox (implementazione Go di produzione).
 
 Uso:
   nasbox-server -c FILE --print-config
@@ -363,7 +367,7 @@ Uso:
   nasbox-server -c FILE --history-list
   nasbox-server -c FILE --restore-batch
 
-Datapath a chunk (milestone 1, non ancora usato dai client):
+Datapath a chunk e manutenzione:
   nasbox-server -c FILE --audit-orphans [--list]
   nasbox-server -c FILE --audit-adopt [--dry-run]
   nasbox-server -c FILE --audit-phantoms [--forget] [--dry-run]
@@ -374,6 +378,8 @@ Datapath a chunk (milestone 1, non ancora usato dai client):
   nasbox-server -c FILE --chunk-snapshot-create DEVICE PATH [PATH...]
   nasbox-server -c FILE --chunk-snapshot-list
   nasbox-server -c FILE --chunk-restore ID PATH DEST
+  nasbox-server -c FILE --rewind-plan UNIX_TS
+  nasbox-server -c FILE --rewind-execute UNIX_TS DEVICE
 
 Servizio e aggiornamenti:
   nasbox-server -c FILE --start | --stop | --restart | --run-foreground

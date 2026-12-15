@@ -135,4 +135,113 @@ func TestShareTokenGuessingIsRateLimitedAndSymlinkedFilesRefused(t *testing.T) {
 	}
 }
 
+func createShareKind(t *testing.T, ctx *Context, path, kind, password string) shareView {
+	t.Helper()
+	query := "path=" + path + "&days=7&kind=" + kind
+	var req *http.Request
+	if password != "" {
+		form := "password=" + password
+		req = httptest.NewRequest(http.MethodPost, "/api/share?"+query, strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	} else {
+		req = httptest.NewRequest(http.MethodPost, "/api/share?"+query, nil)
+	}
+	req.SetBasicAuth("andrea", "segreta")
+	req.Header.Set("X-NASBox-Web", "1")
+	rec := doWeb(ctx, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("creazione link %s: %d %s", kind, rec.Code, rec.Body.String())
+	}
+	var view shareView
+	if err := jsonDecode(rec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.Kind != kind {
+		t.Fatalf("kind = %q, want %q", view.Kind, kind)
+	}
+	return view
+}
+
+func TestShareFolderLinkBrowsesAndDownloadsWithin(t *testing.T) {
+	ctx, share := newWebTestContext(t, "segreta")
+	_ = os.MkdirAll(filepath.Join(share, "Cart", "sub"), 0o700)
+	_ = os.WriteFile(filepath.Join(share, "Cart", "top.txt"), []byte("top"), 0o600)
+	_ = os.WriteFile(filepath.Join(share, "Cart", "sub", "inner.txt"), []byte("inner"), 0o600)
+
+	view := createShareKind(t, ctx, "Cart", "folder", "")
+	rec := doWeb(ctx, httptest.NewRequest(http.MethodGet, "/s/"+view.Token, nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "top.txt") || !strings.Contains(rec.Body.String(), "sub/") {
+		t.Fatalf("listing: %d %q", rec.Code, rec.Body.String())
+	}
+	rec = doWeb(ctx, httptest.NewRequest(http.MethodGet, "/s/"+view.Token+"?p=sub%2Finner.txt", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "inner" {
+		t.Fatalf("inner download: %d %q", rec.Code, rec.Body.String())
+	}
+	// Escape from the linked folder is refused.
+	rec = doWeb(ctx, httptest.NewRequest(http.MethodGet, "/s/"+view.Token+"?p=%2E%2E%2Ffuori.txt", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("escape must be 404, got %d", rec.Code)
+	}
+}
+
+func TestSharePasswordLinkGatesAccess(t *testing.T) {
+	ctx, share := newWebTestContext(t, "segreta")
+	_ = os.WriteFile(filepath.Join(share, "protetto.txt"), []byte("segreto"), 0o600)
+
+	view := createShareKind(t, ctx, "protetto.txt", "file", "apriti")
+	if !view.HasPassword {
+		t.Fatal("view must report has_password")
+	}
+	if strings.Contains(view.URL, "apriti") {
+		t.Fatal("password must never appear in the URL")
+	}
+	rec := doWeb(ctx, httptest.NewRequest(http.MethodGet, "/s/"+view.Token, nil))
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Header().Get("WWW-Authenticate"), "Basic") {
+		t.Fatalf("no auth must challenge: %d", rec.Code)
+	}
+	wrong := httptest.NewRequest(http.MethodGet, "/s/"+view.Token, nil)
+	wrong.SetBasicAuth("chiunque", "sbagliata")
+	if rec := doWeb(ctx, wrong); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong password: %d", rec.Code)
+	}
+	right := httptest.NewRequest(http.MethodGet, "/s/"+view.Token, nil)
+	right.SetBasicAuth("chiunque", "apriti")
+	if rec := doWeb(ctx, right); rec.Code != http.StatusOK || rec.Body.String() != "segreto" {
+		t.Fatalf("right password: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestShareUploadOnlyLinkReceivesFiles(t *testing.T) {
+	ctx, share := newWebTestContext(t, "segreta")
+	_ = os.MkdirAll(filepath.Join(share, "drop"), 0o700)
+	view := createShareKind(t, ctx, "drop", "upload", "")
+
+	form := httptest.NewRequest(http.MethodGet, "/s/"+view.Token, nil)
+	rec := doWeb(ctx, form)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "multipart/form-data") {
+		t.Fatalf("upload form: %d %q", rec.Code, rec.Body.String())
+	}
+
+	var body strings.Builder
+	body.WriteString("--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"nota.txt\"\r\nContent-Type: text/plain\r\n\r\nciao\r\n--BOUNDARY--\r\n")
+	post := httptest.NewRequest(http.MethodPost, "/s/"+view.Token, strings.NewReader(body.String()))
+	post.Header.Set("Content-Type", "multipart/form-data; boundary=BOUNDARY")
+	rec = doWeb(ctx, post)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "nota.txt") {
+		t.Fatalf("upload post: %d %q", rec.Code, rec.Body.String())
+	}
+	content, err := os.ReadFile(filepath.Join(share, "drop", "nota.txt"))
+	if err != nil || string(content) != "ciao" {
+		t.Fatalf("file ricevuto: %q err=%v", content, err)
+	}
+	list := doWeb(ctx, shareRequest(http.MethodGet, ""))
+	if !strings.Contains(list.Body.String(), `"uploads":1`) {
+		t.Fatalf("uploads counter in list: %s", list.Body.String())
+	}
+	// A GET on an upload link must never download the folder contents.
+	if strings.Contains(rec.Body.String(), "ciao") {
+		t.Fatal("upload response must not echo file content")
+	}
+}
+
 func jsonDecode(data []byte, into any) error { return json.Unmarshal(data, into) }

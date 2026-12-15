@@ -186,6 +186,30 @@ everywhere if you prefer the blunt rule.
 
 Excluding a folder **never deletes** what is already there.
 
+### Online-only files (virtual mount)
+
+Selective sync decides per folder: mirrored or absent. The virtual mount
+instead shows the *whole* NAS tree without downloading it:
+
+```bash
+nasbox-go mount                    # mounts at ~/NASBox-virtual (default)
+nasbox-go mount --mountpoint DIR --cache-size-mb 4096
+nasbox-go unmount                  # or Ctrl+C in the mount terminal
+```
+
+Browsing and `stat` are served from the NAS manifest index (no network);
+a file's bytes are downloaded into a bounded local cache
+(`~/.local/state/sync-daemon/virtual-cache`) only on first open, then
+served locally. Listing thousands of files costs nothing, opening one
+photo costs one download. The cache cap is `virtual_cache_max_mb`
+(default 2048 MiB, 0 = unlimited); the least recently opened files are
+evicted first, never one that is currently open.
+
+Phase 1 is **read-only** and the index is a snapshot taken at mount time:
+remount to see newer files. The mount is a separate path from your real
+synced folder, so it can run alongside the GUI safely; on Linux it needs
+FUSE (`fusermount3`). Your normal folder is untouched either way.
+
 ## 9. Consultation mode (ghost)
 
 A PC can be used only to look at what is on the NAS and to transfer individual
@@ -240,10 +264,17 @@ then restart the daemon (`--restart`) and open `http://your-nas:8080`.
   for a folder; deleted files remain recoverable from history, while a deleted
   folder is kept as a snapshot under the trash. An empty folder created from the
   web appears on the other PCs once it contains at least one file.
-- **Share links**: the *Share* button next to a file creates a link (1, 7 or 30 days,
-  or no expiry) that anyone can use without a password. *Shared links* lists, copies
-  and **revokes** them. Only files can be shared, never folders. `WEB_PUBLIC_URL`
-  sets the address written into the links.
+- **Share links**: the *Share* button creates a link (1, 7 or 30 days, or no
+  expiry) of three kinds: **download a file**, **browse/download a folder**
+  (you can navigate its subfolders from the link page), or **receive-only**
+  (anyone with the link gets an upload form that drops files into that
+  folder, named uniquely). An optional password protects any kind (the
+  browser prompts for it; only a salted hash is stored on the NAS).
+  *Shared links* lists, copies and **revokes** them, with download/upload
+  counters. Every served download and upload is appended to
+  `state/share-downloads.log` on the NAS (timestamp, link id, path, IP, size —
+  never the token itself). `WEB_PUBLIC_URL` sets the address written into
+  the links.
 - Other options: `WEB_MAX_UPLOAD_MB` (default 4096) and `WEB_TLS_CERT` / `WEB_TLS_KEY`
   for HTTPS.
 
@@ -264,6 +295,15 @@ The client picks the right path by itself: the local network when you are home, 
 outside address elsewhere. The simplest and safest way to connect from outside is a
 VPN (for example WireGuard or Tailscale) to your home network.
 
+If you run a small VPS or home server you already use as an SSH bastion, an
+**outbound reverse tunnel** avoids opening any port on the home router and
+adds nothing to the NAS but one `ssh` process: the NAS connects *out* to the
+bastion and asks it to listen on localhost only, forwarding to the NAS SSH
+port; clients then use the bastion as jump host with target
+`127.0.0.1:<tunnel port>`. The repo ships a supervisor script for this
+(`tools/nasbox-reverse-tunnel.sh`, run it from the NAS boot task). See
+`DEPLOYMENT.md` for the bastion-side hardening notes.
+
 ### Moving settings to another PC
 
 In *Settings → General* use **Export configuration** to save every client setting to
@@ -280,6 +320,12 @@ SQLite sync state. The new PC may still need the one-time SSH key authorization.
 NASBox is built so you don't lose files by mistake:
 
 - **History**: nothing is lost in a replacement or a deletion.
+- **Rewind**: *Files → History* (or `nasbox-go rewind --to <date>`) previews
+  taking the whole tree back to a past date — files to restore and delete —
+  and applies it only after confirmation, exactly like a sync from that
+  date. Restores whose chunks have been garbage-collected are reported as
+  unavailable in the preview and skipped. The rewind horizon is the last
+  journal compaction on the NAS.
 - **Mass-deletion guard**: if too many files — or most of a folder — disappear in a
   short time, syncing **stops** and asks you to confirm (**Confirm deletions** button).
   A missing "sentinel" folder, usually an unmounted disk, always blocks deletions.
@@ -393,6 +439,9 @@ nasbox-go remote-history           history entries stored on the NAS
 nasbox-go remote-restore <p> <sfx> restore a NAS history version locally
 nasbox-go prune-trash              empty the local trash
 nasbox-go prune-tombstones         forget old deletion markers
+nasbox-go mount [--mountpoint D]   online-only virtual mount (read-only)
+nasbox-go unmount [D]              unmount the virtual mount
+nasbox-go rewind --to <data> [--execute]  preview/apply a rewind to a past date
 nasbox-go audit                    consistency audit against the NAS
 nasbox-go find-nas                 locate the NAS on the network
 nasbox-go server-check             probe the NAS daemon

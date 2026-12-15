@@ -1,0 +1,153 @@
+package virtualfs
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fakeFetch struct {
+	mu       sync.Mutex
+	contents map[string]string
+	calls    map[string]int
+}
+
+func (f *fakeFetch) fetch(cacheDir string) FetchFunc {
+	return func(rel string) error {
+		f.mu.Lock()
+		f.calls[rel]++
+		content, ok := f.contents[rel]
+		f.mu.Unlock()
+		if !ok {
+			return fmt.Errorf("contenuto sconosciuto: %s", rel)
+		}
+		dst := filepath.Join(cacheDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(dst, []byte(content), 0o644)
+	}
+}
+
+func newTestFS(t *testing.T, fetch *fakeFetch, maxCache int64) *FS {
+	t.Helper()
+	cache := t.TempDir()
+	entries := []Entry{
+		{Path: "docs/readme.txt", Size: 5, MTimeNS: 1700000000000000000},
+		{Path: "docs/nested/deep.txt", Size: 4, MTimeNS: 1700000000000000000},
+		{Path: "root.txt", Size: 3, MTimeNS: 1700000000000000000},
+	}
+	fsys, err := New(entries, cache, maxCache, fetch.fetch(cache))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fsys
+}
+
+func TestIndexImplicitDirsAndChildren(t *testing.T) {
+	fsys := newTestFS(t, &fakeFetch{contents: map[string]string{}, calls: map[string]int{}}, 0)
+	if got := fsys.Children("."); len(got) != 2 || got[0] != "docs" || got[1] != "root.txt" {
+		t.Fatalf("root children: %v", got)
+	}
+	if got := fsys.Children("docs"); len(got) != 2 || got[0] != "nested" || got[1] != "readme.txt" {
+		t.Fatalf("docs children: %v", got)
+	}
+	size, _, isDir, ok := fsys.LookupMeta("docs/nested/deep.txt")
+	if !ok || isDir || size != 4 {
+		t.Fatalf("deep.txt meta: size=%d dir=%v ok=%v", size, isDir, ok)
+	}
+	if _, _, isDir, ok := fsys.LookupMeta("docs/nested"); !ok || !isDir {
+		t.Fatalf("implicit dir docs/nested must exist: ok=%v dir=%v", ok, isDir)
+	}
+}
+
+func TestEnsureCachedFetchesOnce(t *testing.T) {
+	fetch := &fakeFetch{contents: map[string]string{"docs/readme.txt": "hello"}, calls: map[string]int{}}
+	fsys := newTestFS(t, fetch, 0)
+	for i := 0; i < 3; i++ {
+		p, err := fsys.EnsureCached("docs/readme.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := os.ReadFile(p)
+		if err != nil || string(content) != "hello" {
+			t.Fatalf("cached content: %q %v", content, err)
+		}
+	}
+	if fetch.calls["docs/readme.txt"] != 1 {
+		t.Fatalf("fetch calls = %d, want 1", fetch.calls["docs/readme.txt"])
+	}
+}
+
+func TestEnsureCachedRefetchesOnSizeMismatch(t *testing.T) {
+	fetch := &fakeFetch{contents: map[string]string{"root.txt": "abc"}, calls: map[string]int{}}
+	fsys := newTestFS(t, fetch, 0)
+	p, err := fsys.EnsureCached("root.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("corrotto!"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsys.EnsureCached("root.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if fetch.calls["root.txt"] != 2 {
+		t.Fatalf("size mismatch must refetch: calls=%d", fetch.calls["root.txt"])
+	}
+}
+
+func TestEvictionOldestFirstSkipsOpen(t *testing.T) {
+	contents := map[string]string{
+		"a.txt": "aaaa", "b.txt": "bbbb", "c.txt": "cccc",
+	}
+	// Sizes in the index must match contents for EnsureCached validation:
+	// build a dedicated FS instead of the shared fixture.
+	cache := t.TempDir()
+	fetch := &fakeFetch{contents: contents, calls: map[string]int{}}
+	fsys, err := New([]Entry{
+		{Path: "a.txt", Size: 4}, {Path: "b.txt", Size: 4}, {Path: "c.txt", Size: 4},
+	}, cache, 8, fetch.fetch(cache)) // cap = 2 files
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	setAccess := func(rel string, ago time.Duration) {
+		fsys.mu.Lock()
+		fsys.lastAccess[rel] = now.Add(-ago)
+		fsys.mu.Unlock()
+	}
+	if _, err := fsys.EnsureCached("a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsys.EnsureCached("b.txt"); err != nil {
+		t.Fatal(err)
+	}
+	setAccess("a.txt", 0)         // a accessed most recently
+	setAccess("b.txt", time.Hour) // b is oldest
+	fsys.MarkOpen("b.txt")        // ...but open: eviction must skip it
+	if _, err := fsys.EnsureCached("c.txt"); err != nil {
+		t.Fatal(err)
+	}
+	// Cap exceeded (3 files > 8 bytes): b is open, so a (next oldest) goes.
+	if _, err := os.Stat(fsys.CachePath("a.txt")); !os.IsNotExist(err) {
+		t.Fatalf("a.txt should have been evicted, stat err=%v", err)
+	}
+	if _, err := os.Stat(fsys.CachePath("b.txt")); err != nil {
+		t.Fatalf("open b.txt must survive eviction: %v", err)
+	}
+	if _, err := os.Stat(fsys.CachePath("c.txt")); err != nil {
+		t.Fatalf("fresh c.txt must be cached: %v", err)
+	}
+}
+
+func TestNewRejectsBadPaths(t *testing.T) {
+	for _, bad := range []string{"", ".", "/abs", "../x", "a/../b", "a//b", "a\\b"} {
+		if _, err := New([]Entry{{Path: bad}}, t.TempDir(), 0, func(string) error { return nil }); err == nil {
+			t.Fatalf("path %q must be rejected", bad)
+		}
+	}
+}

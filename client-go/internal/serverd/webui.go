@@ -169,10 +169,19 @@ function deleteEntry(path,name,dir){if(!writable)return;api("/api/entry?path="+e
  $("dlg").showModal()}).catch(function(e){toast(e.message)})}
 function expiryText(t){return t?"scade il "+new Date(t*1000).toLocaleDateString():"non scade"}
 function shareDialog(path,name){var b=$("db");b.textContent="";$("dt").textContent="Condividi "+name;
- b.appendChild(el("p","Chiunque abbia il link potrà scaricare questo file. Scegli per quanto tempo:","note"));
+ b.appendChild(el("p","Chiunque abbia il link potrà usarlo secondo il tipo scelto. Scegli per quanto tempo:","note"));
+ var kind=el("select");kind.style.cssText="width:100%;padding:.5rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);margin-bottom:.6rem";
+ [["file","Scarica questo file"],["folder","Sfoglia e scarica questa cartella"],["upload","Solo ricezione: gli altri possono inviare file in questa cartella"]].forEach(function(o){var op=el("option",o[1]);op.value=o[0];kind.appendChild(op)});
+ b.appendChild(kind);
+ var pass=el("input");pass.type="password";pass.placeholder="Password (facoltativa)";pass.style.cssText="width:100%;padding:.5rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);margin-bottom:.6rem";
+ b.appendChild(pass);
+ function createLink(days){var qs="/api/share?path="+enc(path)+"&days="+days+"&kind="+enc(kind.value);
+  if(pass.value){var fd=new URLSearchParams();fd.set("password",pass.value);
+   api(qs,{method:"POST",headers:{"X-NASBox-Web":"1","Content-Type":"application/x-www-form-urlencoded"},body:fd.toString()}).then(function(r){shown(r)}).catch(function(e){toast(e.message)})}
+  else postJSON(qs,"POST").then(function(r){shown(r)}).catch(function(e){toast(e.message)})}
  var row=el("div");row.style.cssText="display:flex;gap:.5rem;flex-wrap:wrap";b.appendChild(row);
  [["1 giorno","1"],["7 giorni","7"],["30 giorni","30"],["Senza scadenza","0"]].forEach(function(o){var x=el("button",o[0]);
-  x.onclick=function(){postJSON("/api/share?path="+enc(path)+"&days="+o[1],"POST").then(function(r){shown(r)}).catch(function(e){toast(e.message)})};row.appendChild(x)});
+  x.onclick=function(){createLink(o[1])};row.appendChild(x)});
  $("dlg").showModal();
  function shown(r){b.textContent="";b.appendChild(el("p","Link creato ("+expiryText(r.expires)+"):","note"));
   var inp=el("input");inp.value=r.url;inp.readOnly=true;inp.style.cssText="width:100%;padding:.5rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)";b.appendChild(inp);inp.select();
@@ -180,7 +189,9 @@ function shareDialog(path,name){var b=$("db");b.textContent="";$("dt").textConte
 function linksDialog(){api("/api/share").then(function(list){var b=$("db");b.textContent="";$("dt").textContent="Link condivisi";
  if(!list.length)b.appendChild(el("p","Nessun link attivo.","note"));
  list.forEach(function(l){var r=el("div",null,"row");r.style.gridTemplateColumns="1fr auto auto";
-  var n=el("div",l.path+" · "+expiryText(l.expires)+" · "+l.downloads+" download","name");n.title=l.url;r.appendChild(n);
+   var kindLabel=l.kind==="folder"?"cartella":(l.kind==="upload"?"ricezione":"file");
+   var counts=l.kind==="upload"?(l.uploads+" file ricevuti"):(l.downloads+" download");
+   var n=el("div",l.path+" \u00b7 "+kindLabel+" \u00b7 "+expiryText(l.expires)+" \u00b7 "+counts+(l.has_password?" \u00b7 protetto":""),"name");n.title=l.url;r.appendChild(n);
   var c=el("button","Copia");c.onclick=function(){if(navigator.clipboard)navigator.clipboard.writeText(l.url).then(function(){toast("Link copiato")})};r.appendChild(c);
   var d=el("button","Revoca");d.onclick=function(){postJSON("/api/share?token="+enc(l.token),"DELETE").then(function(){linksDialog()}).catch(function(e){toast(e.message)})};r.appendChild(d);b.appendChild(r)});
  $("dlg").showModal()}).catch(function(e){toast(e.message)})}

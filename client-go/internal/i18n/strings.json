@@ -5039,9 +5039,18 @@
     "en": "Restore files deleted recently from the NAS trash.",
     "it": "Ripristina i file eliminati di recente dal cestino NAS."
   },
-  "ui.direction.sync": {"it": "sincronizzazione", "en": "sync"},
-  "ui.action.download_path": {"it": "Scarica percorso", "en": "Download path"},
-  "ui.action.download_path_short": {"it": "Scarica", "en": "Download"},
+  "ui.direction.sync": {
+    "it": "sincronizzazione",
+    "en": "sync"
+  },
+  "ui.action.download_path": {
+    "it": "Scarica percorso",
+    "en": "Download path"
+  },
+  "ui.action.download_path_short": {
+    "it": "Scarica",
+    "en": "Download"
+  },
   "ui.action.undo_short": {
     "en": "Restore deleted",
     "it": "Ripristina eliminati"
@@ -6237,6 +6246,70 @@
   "ui.recent.uploaded": {
     "en": "Uploaded",
     "it": "Caricato"
+  },
+  "ui.rewind.applied": {
+    "en": "Rewind applied: {restored} restored, {deleted} deleted, {unavailable} unavailable, {failed} errors.",
+    "it": "Rewind applicato: {restored} ripristinati, {deleted} eliminati, {unavailable} non disponibili, {failed} errori."
+  },
+  "ui.rewind.computing": {
+    "en": "Computing preview…",
+    "it": "Calcolo dell'anteprima in corso…"
+  },
+  "ui.rewind.confirm_body": {
+    "en": "Every file will return to the previewed state. Current versions stay in history and remain recoverable.",
+    "it": "Tutti i file torneranno allo stato calcolato in anteprima. Le versioni attuali restano nello storico e sono recuperabili."
+  },
+  "ui.rewind.confirm_title": {
+    "en": "Confirm the rewind?",
+    "it": "Confermi il rewind?"
+  },
+  "ui.rewind.execute_failed": {
+    "en": "Rewind failed: {detail}",
+    "it": "Rewind non completato: {detail}"
+  },
+  "ui.rewind.intro": {
+    "en": "Rewind: take every file back to its state at a past date. Preview first, then confirm.",
+    "it": "Rewind: riporta tutti i file allo stato a una data passata. Prima l'anteprima, poi la conferma."
+  },
+  "ui.rewind.invalid_date": {
+    "en": "Invalid date: use the 2026-12-01 15:04 format.",
+    "it": "Data non valida: usa il formato 2026-12-01 15:04."
+  },
+  "ui.rewind.placeholder": {
+    "en": "Date and time, e.g. 2026-12-01 15:04",
+    "it": "Data e ora, es. 2026-12-01 15:04"
+  },
+  "ui.rewind.preview": {
+    "en": "Rewind preview",
+    "it": "Anteprima rewind"
+  },
+  "ui.rewind.preview_failed": {
+    "en": "Preview unavailable: {detail}",
+    "it": "Anteprima non disponibile: {detail}"
+  },
+  "ui.rewind.preview_first": {
+    "en": "Compute the preview first, then confirm the restore.",
+    "it": "Prima calcola l'anteprima, poi conferma il ripristino."
+  },
+  "ui.rewind.preview_hint": {
+    "en": "Compute what would change without changing anything",
+    "it": "Calcola cosa cambierebbe senza modificare nulla"
+  },
+  "ui.rewind.preview_summary": {
+    "en": "Rewind to {when}: {restore} to restore, {delete} to delete, {unavailable} unavailable.",
+    "it": "Rewind a {when}: {restore} da ripristinare, {delete} da eliminare, {unavailable} non disponibili."
+  },
+  "ui.rewind.restore": {
+    "en": "Restore to that date",
+    "it": "Ripristina a quella data"
+  },
+  "ui.rewind.restore_hint": {
+    "en": "Really restore every file to the previewed state",
+    "it": "Ripristina davvero tutti i file allo stato calcolato in anteprima"
+  },
+  "ui.rewind.unavailable_note": {
+    "en": "Some files cannot be restored: their chunks are no longer in the store.",
+    "it": "Alcuni file non sono ripristinabili: i loro chunk non sono più nello store."
   },
   "ui.recent.downloaded": {
     "en": "Downloaded",

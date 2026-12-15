@@ -8,12 +8,12 @@ contains no passwords, keys or secrets: for the actual configuration, read
 
 | Component | Version | Location |
 |---|---|---|
-| NAS daemon (Go) | **3.41.0** | `andres@192.168.1.119:/volume1/Varie/nasbox-server/nasbox-server` |
+| NAS daemon (Go) | **3.42.0** | `andres@192.168.1.119:/volume1/Varie/nasbox-server/nasbox-server` |
 | Daemon wrapper | — | `/volume1/Varie/nasbox-server/nasbox-server.sh` → `nasbox-server -c /volume1/Varie/sync-daemon/server/server.conf "$@"` |
 | Daemon config | — | `/volume1/Varie/sync-daemon/server/server.conf` (excluded from git) |
 | Daemon state | — | `/volume1/Varie/sync-daemon/server/state/` |
 | NAS share | — | `/volume1/NASBox` |
-| Linux client | **1.35.0** | `~/.local/bin/nasbox-go` on 122 and 134 (122 auto-updates from the signed channel when powered on; it was unreachable on 2026-12-15) |
+| Linux client | **1.36.0** | `~/.local/bin/nasbox-go` on 122 and 134 (122 auto-updates from the signed channel when powered on; it was unreachable on 2026-12-15) |
 | Browse-only launcher | — | `~/.local/bin/nasbox-ghost` → `nasbox-go -ghost "$@"` (opens the GUI with no arguments; 122 and 134) |
 | Go update channel | `go-stable` | `/volume1/NASBox/.nasbox-client-update-go/` (`manifest-go.json` + `.sig`, `nasbox-go-<ver>`) |
 
@@ -103,6 +103,42 @@ nasbox-ghost version          # browse-only launcher mode
 
 Note: the Go update channel is called `go-stable` and uses `manifest-go.json`;
 the legacy Python channel must no longer be published.
+
+## Remote access: outbound reverse tunnel (no new NAS daemon)
+
+For clients outside the home LAN without exposing any inbound port and
+without running anything on the NAS beyond one `ssh` process
+(`tools/nasbox-reverse-tunnel.sh`, ~5 MB RAM, supervised by its own
+reconnect loop):
+
+1. **Bastion side** (any SSH host you control, e.g. a small VPS): create a
+   dedicated account/group whose only right is local forwarding, e.g. in
+   `sshd_config`:
+   ```
+   Match Group nasbox-tunnel
+       AllowTcpForwarding local
+       PermitTTY no
+       X11Forwarding no
+   ```
+   `GatewayPorts` stays `no` (default): the tunnel binds explicitly to
+   `127.0.0.1:<BACK_PORT>` on the bastion, so the port is reachable only
+   through that bastion, never from the network.
+2. **NAS side**: copy the script to the daemon directory, write
+   `nasbox-reverse-tunnel.conf` next to it (`BASTION_HOST`, `BASTION_PORT`,
+   `BASTION_USER`, `BACK_PORT=22220`, `IDENTITY_FILE=` a dedicated key
+   authorized only on the bastion), authorize that key on the bastion, and
+   run it from the DSM boot-up task:
+   `nohup sh /volume1/Varie/nasbox-server/nasbox-reverse-tunnel.sh >/dev/null 2>&1 &`
+   Log: `/tmp/nasbox-reverse-tunnel.log`.
+3. **Client side** (`client.json` / Settings): outside address
+   `127.0.0.1`, SSH port `22220`, jump host = the bastion (`jump_port`/
+   `jump_user` as usual). The client SSHs to the bastion, then to
+   `127.0.0.1:22220` *on the bastion*, which forwards into the NAS SSH
+   server. Verify with `nasbox-go doctor` from outside your LAN.
+
+Identity is delegated: who may use the tunnel at all is decided by bastion
+accounts/keys and (optionally) a VPN in front of it; NASBox itself keeps its
+single-owner repository model (see `SECURITY.md`).
 
 ## Operational robustness (3.39.0 / client 1.27.0)
 

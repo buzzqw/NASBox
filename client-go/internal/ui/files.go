@@ -418,6 +418,11 @@ func (c *clientApp) buildHistoryPane() fyne.CanvasObject {
 	c.historyMode.SetSelected(deletedLabel)
 	c.histDetail = widget.NewLabel(tr("ui.history.none_selected", nil))
 	c.histDetail.Wrapping = fyne.TextWrapWord
+	c.rewindEntry = widget.NewEntry()
+	c.rewindEntry.SetPlaceHolder(tr("ui.rewind.placeholder", nil))
+	c.rewindResult = widget.NewLabel(tr("ui.rewind.intro", nil))
+	c.rewindResult.Wrapping = fyne.TextWrapWord
+	c.rewindReady = false
 	c.restoreBtn = plainButton(tr("ui.action.restore", nil), theme.ContentRedoIcon(),
 		tr("history.restore_tooltip", nil), widget.HighImportance, c.onRestoreVersion, c.setHint)
 	header := container.NewVBox(
@@ -448,6 +453,14 @@ func (c *clientApp) buildHistoryPane() fyne.CanvasObject {
 			newHintButton(tr("ui.action.prune", nil), theme.DeleteIcon(),
 				tr("ui.history.prune_hint", nil), widget.DangerImportance, c.onPrune, c.setHint),
 		),
+		container.NewHBox(minWidth(c.rewindEntry, 240),
+			plainButton(tr("ui.rewind.preview", nil), theme.SearchIcon(),
+				tr("ui.rewind.preview_hint", nil),
+				widget.MediumImportance, c.onRewindPreview, c.setHint),
+			plainButton(tr("ui.rewind.restore", nil), theme.HistoryIcon(),
+				tr("ui.rewind.restore_hint", nil),
+				widget.DangerImportance, c.onRewindExecute, c.setHint)),
+		c.rewindResult,
 	)
 	c.updateHistorySelection()
 	return container.NewBorder(header, nil, nil, nil, c.histList)

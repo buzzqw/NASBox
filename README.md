@@ -48,8 +48,9 @@ Most cloud drives ask you to trade convenience for control. NASBox keeps both.
 | **NAS daemon** | One small binary for ARM64 and x86-64, with journal, manifest, SQLite index, chunk store, retention, web UI and automatic maintenance. |
 | **Browser access** | Browse, search, preview, upload, download, restore versions and create expiring share links from any browser. |
 | **Chunk transfers** | Network deduplication, compression when useful, resumable checkpoints and bandwidth limits. The historical `rsync` backend remains available. |
-| **Safety tools** | Delete confirmation, cumulative guards, conflict history, integrity audits and persistent recovery intents. |
+| **Safety tools** | Delete confirmation, cumulative guards, conflict history, integrity audits, persistent recovery intents and whole-tree **rewind** to a past date (preview first, then apply). |
 | **Consultation mode** | `nasbox-go -ghost gui` browses, downloads and uploads without starting the sync engine. |
+| **Online-only mount** | `nasbox-go mount` presents the whole NAS tree read-only (phase 1) with contents fetched into a bounded local cache on first open — browse everything, download on demand. |
 | **Portable settings** | Export every client setting to one JSON file and import it on another PC with one click. The current configuration is backed up before import; private keys and sync state stay local. |
 
 ## Built for real life

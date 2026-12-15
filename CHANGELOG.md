@@ -19,6 +19,44 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.36.0 - 2026-12-15
+
+Client 1.36.0, daemon 3.42.0.
+
+- **Mount virtuale online-only (fase 1, read-only).** Nuovo comando
+  `nasbox-go mount`: presenta l'intero albero NAS in una cartella separata
+  (`~/NASBox-virtual` di default) leggendo listing e metadati dall'indice
+  del manifest, senza rete; i contenuti vengono scaricati nella cache
+  locale solo alla prima apertura e poi serviti da lì, con cap configurabile
+  (`virtual_cache_max_mb`, default 2048 MiB, eviction LRU che non tocca i
+  file aperti). L'indice è una fotografia al mount (rimonta per aggiornare);
+  il root sincronizzato reale non è toccato. `unmount` smonta; Ctrl+C chiude
+  in modo pulito. Solo Linux per ora (stub con errore chiaro sugli altri OS).
+- **Condivisione leggera.** I link della web UI ora supportano tre tipi —
+  download file, navigazione/download di una **cartella** (confinata alla
+  cartella linkata), **upload-only** (drop di file in una cartella, con
+  nomi univoci come gli upload autenticati) — più **password** opzionale
+  (solo hash salato, verifica stateless via Basic Auth) e un registro
+  compatto `state/share-downloads.log` (data, id link, tipo, percorso, IP,
+  dimensione; mai token). Nessun nuovo lavoro di fondo sul NAS: niente
+  thumbnail/indici/scan, il publish riusa la pipeline esistente.
+- **Rewind a una data.** Nuovi verbi demone `--rewind-plan <unix>` e
+  `--rewind-execute <unix> <device>` (capacità `rewind_v1`): ricostruiscono
+  lo stato dell'albero a una data dal manifest base + replay del journal,
+  mostrano il diff (da ripristinare / da eliminare / non disponibili se i
+  chunk sono stati GC'd) e applicano con le transazioni esistenti (backup
+  nello storico, intent di recovery). Orizzonte: ultima compattazione del
+  journal. Accessibile da CLI (`nasbox-go rewind --to <data> [--execute]`,
+  anteprima di default) e dalla sezione Storico della GUI (data, anteprima
+  obbligatoria, conferma esplicita).
+- **Accesso remoto ultra-leggero.** Script `tools/nasbox-reverse-tunnel.sh`:
+  tunnel SSH inverso dal NAS a un bastione sotto controllo dell'utente
+  (un processo `ssh`, bind solo su localhost del bastione, respawn
+  automatico), zero porte aperte in casa e zero nuovi demoni sul NAS;
+  procedura completa in DEPLOYMENT.md. Il modello multi-utente resta
+  delegato a chiavi SSH/rete (documentato in SECURITY.md): nessun account
+  nel demone.
+
 ## 1.35.0 - 2026-12-15
 
 Client 1.35.0, daemon 3.41.0. Esito di una revisione completa del sorgente

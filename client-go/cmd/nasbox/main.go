@@ -12,11 +12,13 @@ import (
 	"nasbox-go/internal/osx"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"nasbox-go/internal/config"
@@ -24,6 +26,7 @@ import (
 	"nasbox-go/internal/diagnostics"
 	"nasbox-go/internal/discover"
 	"nasbox-go/internal/engine"
+	"nasbox-go/internal/filelock"
 	"nasbox-go/internal/history"
 	"nasbox-go/internal/instance"
 	"nasbox-go/internal/integration"
@@ -37,6 +40,7 @@ import (
 	"nasbox-go/internal/ui"
 	"nasbox-go/internal/update"
 	"nasbox-go/internal/version"
+	"nasbox-go/internal/virtualfs"
 )
 
 // guiMemoryLimitBytes is the soft memory limit for the long-lived GUI
@@ -160,6 +164,12 @@ func main() {
 		guiStatus()
 	case "integrate":
 		integrate(args)
+	case "mount", "virtual-mount":
+		virtualMount(args)
+	case "unmount":
+		virtualUnmount(args)
+	case "rewind":
+		rewindCmd(args)
 	case "server-update-check":
 		serverUpdate(args, false)
 	case "server-update-install":
@@ -176,7 +186,7 @@ func usage() {
 	fmt.Println("  browse-download|download, browse, upload, remote-history, remote-restore,")
 	fmt.Println("  prune-trash, prune-tombstones, audit, find-nas, server-check, bootstrap-check, gui,")
 	fmt.Println("  update-install, server-update-check, server-update-install, versions, show,")
-	fmt.Println("  status, integrate")
+	fmt.Println("  status, integrate, mount [--mountpoint DIR], unmount [DIR], rewind --to <data> [--execute]")
 	fmt.Println("-ghost avvia solo la consultazione del NAS: nessun sync, download o upload automatico.")
 }
 
@@ -1384,6 +1394,202 @@ func sendOrStart(command, argument string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// virtualStateDir is ~/.local/state/sync-daemon (XDG_STATE_HOME aware),
+// matching where the rest of the client keeps its state.
+func virtualStateDir() string {
+	base := os.Getenv("XDG_STATE_HOME")
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		base = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(base, "sync-daemon")
+}
+
+const virtualMountMarker = ".nasbox-virtual-mount"
+
+// prepareVirtualMountpoint creates the mountpoint if needed and refuses a
+// non-empty directory that is not one of our own (mounting would shadow
+// its contents).
+func prepareVirtualMountpoint(mountpoint string) error {
+	if err := os.MkdirAll(mountpoint, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(mountpoint)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() != virtualMountMarker {
+			return fmt.Errorf("%s non e vuota: scegli una cartella vuota per il mount virtuale", mountpoint)
+		}
+	}
+	marker := filepath.Join(mountpoint, virtualMountMarker)
+	if _, err := os.Stat(marker); os.IsNotExist(err) {
+		return os.WriteFile(marker, []byte("mount virtuale NASBox (read-only, fase 1)\n"), 0o644)
+	}
+	return nil
+}
+
+// virtualMount serves the opt-in read-only online-only mount: the remote
+// tree from a manifest snapshot, contents fetched into a local cache on
+// first open. It runs until SIGINT/SIGTERM; remount to refresh the index.
+func virtualMount(args []string) {
+	cfgPath, rest := splitConfigFlag(args)
+	cfg, err := loadConfigFrom(cfgPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	flags := flag.NewFlagSet("mount", flag.ContinueOnError)
+	mountpointFlag := flags.String("mountpoint", "", "cartella di mount (default: <local_root>-virtual)")
+	cacheFlag := flags.String("cache-dir", "", "cache locale dei contenuti (default: stato/virtual-cache)")
+	cacheMBFlag := flags.Int64("cache-size-mb", -1, "cap cache in MiB (0 = illimitata; default da config virtual_cache_max_mb, 2048)")
+	if err := flags.Parse(rest); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if len(flags.Args()) > 0 {
+		fmt.Fprintln(os.Stderr, "uso: nasbox mount [--mountpoint DIR] [--cache-dir DIR] [--cache-size-mb N]")
+		os.Exit(2)
+	}
+	if err := startupUpdateRecovery(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := bootstrapConfig(cfg); err != nil {
+		fmt.Fprintln(os.Stderr, "bootstrap NAS fallito:", err)
+		os.Exit(1)
+	}
+	client := remote.New(cfg)
+	raw, err := client.ManifestExport("")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "manifest NAS non disponibile:", err)
+		os.Exit(1)
+	}
+	manifest, err := remote.ParseManifest(raw)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "manifest NAS non valido:", err)
+		os.Exit(1)
+	}
+	entries := make([]virtualfs.Entry, 0, len(manifest))
+	for p, st := range manifest {
+		if st.Kind != "FILE" {
+			continue
+		}
+		entries = append(entries, virtualfs.Entry{Path: p, Size: st.Size, MTimeNS: st.MTimeNS})
+	}
+	stateDir := virtualStateDir()
+	cacheDir := *cacheFlag
+	if cacheDir == "" {
+		cacheDir = filepath.Join(stateDir, "virtual-cache")
+	}
+	mountpoint := *mountpointFlag
+	if mountpoint == "" {
+		mountpoint = cfg.LocalRoot() + "-virtual"
+	}
+	if err := prepareVirtualMountpoint(mountpoint); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	// Single-mount lock (separate from the GUI instance lock: the mount
+	// may run alongside the GUI).
+	lockFile, err := os.OpenFile(filepath.Join(stateDir, "virtual-mount.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer lockFile.Close()
+	if err := filelock.Lock(lockFile, true, true); err != nil {
+		fmt.Fprintln(os.Stderr, "mount virtuale gia attivo (lock in uso)")
+		os.Exit(1)
+	}
+	defer filelock.Unlock(lockFile)
+
+	maxCache := *cacheMBFlag
+	if maxCache < 0 {
+		maxCache = int64(cfg.Int("virtual_cache_max_mb"))
+		if maxCache == 0 {
+			maxCache = 2048
+		}
+	}
+	var maxCacheBytes int64
+	if maxCache > 0 {
+		maxCacheBytes = maxCache << 20
+	}
+	// From here on this dedicated process fetches into the cache: pointing
+	// local_root at the cache makes the existing transfer backend write
+	// downloaded files exactly where the virtual FS serves them from.
+	if err := cfg.Set("local_root", cacheDir, false); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	transfers := transfer.NewForConfig(cfg, client)
+	fsys, err := virtualfs.New(entries, cacheDir, maxCacheBytes, func(rel string) error {
+		return transfers.DownloadPath(rel)
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	handle, err := fsys.Mount(mountpoint)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer handle.Unmount()
+	fmt.Printf("mount virtuale read-only: %s (%d file indicizzati, cache %s)\n", mountpoint, len(entries), cacheDir)
+	fmt.Println("Ctrl+C per smontare. L'indice e una fotografia al mount: rimonta per aggiornarlo.")
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-signals
+		_ = handle.Unmount()
+	}()
+	handle.Wait()
+}
+
+// virtualUnmount smonta il mount virtuale (default: <local_root>-virtual).
+func virtualUnmount(args []string) {
+	cfgPath, rest := splitConfigFlag(args)
+	_ = cfgPath
+	flags := flag.NewFlagSet("unmount", flag.ContinueOnError)
+	mountpointFlag := flags.String("mountpoint", "", "cartella di mount da smontare")
+	if err := flags.Parse(rest); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	target := *mountpointFlag
+	if target == "" && len(flags.Args()) > 0 {
+		target = flags.Arg(0)
+	}
+	if target == "" {
+		cfg, err := loadConfigFrom(cfgPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		target = cfg.LocalRoot() + "-virtual"
+	}
+	for _, tool := range []string{"fusermount3", "fusermount"} {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			continue
+		}
+		out, err := exec.Command(path, "-u", target).CombinedOutput()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %s\n", tool, strings.TrimSpace(string(out)))
+			os.Exit(1)
+		}
+		fmt.Println("smontato:", target)
+		return
+	}
+	fmt.Fprintln(os.Stderr, "fusermount3/fusermount non trovato")
+	os.Exit(1)
 }
 
 func guiStatus() {

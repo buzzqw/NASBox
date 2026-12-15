@@ -203,7 +203,12 @@ type clientApp struct {
 	versions          []history.Version
 	histList          *widget.List
 	histDetail        *widget.Label
-	historyFilter     *widget.Entry
+	// Rewind controls in the History header (see rewind.go).
+	rewindEntry   *widget.Entry
+	rewindResult  *widget.Label
+	rewindAt      int64
+	rewindReady   bool
+	historyFilter *widget.Entry
 
 	browsePath          string
 	browseGeneration    uint64
