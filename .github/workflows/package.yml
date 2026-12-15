@@ -45,7 +45,8 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev xorg-dev inotify-tools
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev inotify-tools rsync util-linux
+          command -v rsync flock sha256sum bash
       - name: Build Go NAS daemon for end-to-end tests
         working-directory: client-go
         run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/nasbox-server" ./cmd/nasbox-server
