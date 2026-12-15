@@ -21,6 +21,7 @@ func TestChunkTransferTemporariesAreInternal(t *testing.T) {
 		".nasbox-write-probe",
 		"Documenti/.preventivo.docx.nasbox-chunks",
 		"Documenti/.preventivo.docx.nasbox-ghost-1796034000000000000",
+		"Musica/.nasbox-resume-1234567890",
 	}
 	for _, path := range internal {
 		if !excluded(cfg, path) {

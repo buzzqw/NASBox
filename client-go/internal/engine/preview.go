@@ -151,6 +151,13 @@ func isTransferTemporary(name string) bool {
 	if transferTemporaryNames[name] || strings.Contains(name, ".nasbox-ghost-") {
 		return true
 	}
+	// saveDownloadResume writes its sidecar atomically through a short-lived
+	// ".nasbox-resume-<random>" temp file in the destination folder; without
+	// this exclusion the watcher/scan uploads those temp files and deletes
+	// them repeatedly while a download is in progress.
+	if strings.HasPrefix(name, ".nasbox-resume-") {
+		return true
+	}
 	if !strings.HasPrefix(name, ".") {
 		return false
 	}

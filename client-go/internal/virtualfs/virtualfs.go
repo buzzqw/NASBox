@@ -584,11 +584,18 @@ var prefetchSem = make(chan struct{}, 3)
 // hits. Best-effort: failures are ignored here (the bounded open
 // path reports them), duplicates are absorbed by the per-file lock
 // and the cache-hit fast path in EnsureCached.
+const (
+	maxPrefetchFiles     = 8
+	maxPrefetchFileBytes = 1 << 20 // 1 MiB per file
+	maxPrefetchTotal     = 4 << 20 // 4 MiB per folder listing
+)
+
 func (f *FS) PrefetchDir(rel string) {
 	launched := 0
+	var total int64
 	for _, name := range f.Children(rel) {
-		if launched >= 64 {
-			break // first screenful only; the rest fetch on demand
+		if launched >= maxPrefetchFiles || total >= maxPrefetchTotal {
+			break
 		}
 		child := name
 		if rel != "." {
@@ -601,10 +608,18 @@ func (f *FS) PrefetchDir(rel string) {
 		if !indexed || deleted || m.isDir {
 			continue
 		}
+		// Listing a folder must stay cheap: warming a few small files makes
+		// the file manager's type-sniffing opens fast, while prefetching
+		// large media or an entire music folder would start massive
+		// background downloads just because the folder was opened.
+		if m.size > maxPrefetchFileBytes || total+m.size > maxPrefetchTotal {
+			continue
+		}
 		if info, err := os.Stat(f.BackingPath(child)); err == nil && info.Mode().IsRegular() && info.Size() == m.size {
 			continue // already materialized at the right size
 		}
 		launched++
+		total += m.size
 		go func(rel string) {
 			prefetchSem <- struct{}{}
 			defer func() { <-prefetchSem }()

@@ -220,6 +220,7 @@ func TestPrefetchDirFetchesOnlineOnlyChildren(t *testing.T) {
 	cache := t.TempDir()
 	fsys, err := New([]Entry{
 		{Path: "docs/readme.txt", Size: 5, MTimeNS: 1700000000000000000},
+		{Path: "docs/big.iso", Size: 2 << 20, MTimeNS: 1700000000000000000},
 		{Path: "docs/nested/deep.txt", Size: 4, MTimeNS: 1700000000000000000},
 		{Path: "docs/nested/other.txt", Size: 5, MTimeNS: 1700000000000000000},
 		{Path: "root.txt", Size: 4, MTimeNS: 1700000000000000000},
@@ -242,10 +243,15 @@ func TestPrefetchDirFetchesOnlineOnlyChildren(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	// Only direct children: the nested files and the root file stay cold.
+	// Large files are never prefetched: opening a folder of media must not
+	// start massive background downloads.
 	fetch.mu.Lock()
 	defer fetch.mu.Unlock()
 	if fetch.calls["docs/nested/deep.txt"] != 0 || fetch.calls["root.txt"] != 0 {
 		t.Fatalf("prefetch deve limitarsi ai figli diretti: %v", fetch.calls)
+	}
+	if fetch.calls["docs/big.iso"] != 0 {
+		t.Fatalf("prefetch non deve scaricare file grandi: %v", fetch.calls)
 	}
 }
 

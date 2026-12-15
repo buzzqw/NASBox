@@ -19,6 +19,24 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.1 - 2026-12-15
+
+Client 1.44.1, daemon 3.45.0 (unchanged).
+
+- **Prefetch delle cartelle reso prudente.** Elencare una cartella
+  pre-scarica in background solo fino a 8 file piccoli (≤1 MiB ciascuno,
+  max 4 MiB per elenco): aprire una cartella di musica o video non
+  avvia più download enormi, mentre le prime aperture del file manager
+  restano veloci.
+- **File temporanei dei download ignorati dallo scan.** Il sidecar di
+  resume viene scritto atomicamente tramite file `.nasbox-resume-*`
+  temporanei nella cartella di destinazione: ora sono esclusi come gli
+  altri staging del client, evitando che l'engine li carichi e li
+  cancelli ripetutamente sul NAS durante un download.
+- **Test UI senza flake.** I timer di ricerca debounced vengono fermati
+  al termine di ogni test: niente più ricerca residua che interferiva
+  con i test del coalescing in CI.
+
 ## 1.44.0 - 2026-12-15
 
 Client 1.44.0, daemon 3.45.0.
