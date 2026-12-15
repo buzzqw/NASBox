@@ -107,7 +107,14 @@ The virtual mount service restarts itself if it is ever killed, and the app
 flags a stale mount on Home with a one-click restart — a blocked folder should
 never be something you have to debug.
 
-Press **Ctrl+K** to find a file, folder or action from anywhere.
+Press **Ctrl+K** to find a file, folder or action from anywhere. Search in
+*Files* asks the NAS manifest first (so it finds every file on the NAS, even
+those never downloaded on this PC) and falls back to the local index when the
+nas is unreachable. In virtual mode, a file opened online-only stays local
+while unchanged; if you edit it, it returns online-only within 24 hours after
+the edit is synced — pinned files are never touched. With `nasbox-go integrate`
+the same pin/evict/versions/rewind actions live in the file manager's
+right-click menu, including multi-file selections.
 
 ## Ghost mode: browse without syncing
 
@@ -185,8 +192,11 @@ For menu entries, autostart and the `nasbox-ghost` launcher, run
 ### 3. From a browser
 
 Set `WEB_LISTEN`, `WEB_USER` and `WEB_PASSWORD` in `server.conf`, restart the daemon
-and open `http://<nas>:8080`. Without `WEB_PASSWORD`, the UI is read-only and
-loopback-only. `WEB_TLS_CERT` and `WEB_TLS_KEY` enable HTTPS.
+and open `http://<nas>:8080`. The web app is Files-first like the desktop client
+(Files with trash and versions/restore, Recent, Shared, Search, Status), with
+in-page login and sessions, browser-side previews, streaming per-file and folder
+uploads with progress, and share links with PBKDF2 passwords. Without
+`WEB_PASSWORD`, the UI is read-only and loopback-only. `WEB_TLS_CERT` and `WEB_TLS_KEY` enable HTTPS.
 
 Use it at home, behind a VPN or behind an HTTPS reverse proxy. Do not expose port
 8080 to the Internet without TLS.
@@ -245,7 +255,11 @@ nasbox-go doctor --json             # check setup, SSH, locks and daemon
 nasbox-go browse [path]             # browse the NAS
 nasbox-go upload <file> [path]      # publish a file
 nasbox-go download <path>           # download a file or folder
-nasbox-go versions <file>           # previous versions
+nasbox-go versions <file...>        # previous versions
+nasbox-go pin <path...>             # keep on this PC (download + pin)
+nasbox-go evict <path...>           # make online-only (free space)
+nasbox-go reveal <path...>          # show the file in the Files view
+nasbox-go integrate                 # file-manager actions (Thunar/Nautilus/Nemo/Dolphin)
 nasbox-go rewind --to <date> [--path <file-or-folder>] [--execute]
                                     # roll back (preview unless --execute)
 nasbox-go virtual-setup             # turn the folder into an online-only mount

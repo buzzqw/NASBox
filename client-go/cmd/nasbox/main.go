@@ -9,7 +9,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"nasbox-go/internal/osx"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -18,6 +17,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -90,7 +90,7 @@ func extractGhostFlag(args []string) []string {
 // are not. A launcher must never turn "-ghost sync" into a full bidirectional pass.
 func ghostCommandAllowed(command string) bool {
 	switch command {
-	case "sync", "undo", "confirm-delete", "remote-restore", "prune-trash", "virtual-migrate", "virtual-evict", "virtual-demigrate":
+	case "sync", "undo", "confirm-delete", "remote-restore", "prune-trash", "virtual-migrate", "virtual-setup", "virtual-evict", "evict", "pin", "virtual-demigrate":
 		return false
 	default:
 		return true
@@ -159,6 +159,12 @@ func main() {
 		updateInstall(args)
 	case "versions":
 		openVersions(args)
+	case "pin":
+		pinCmd(args)
+	case "evict", "virtual-evict":
+		virtualEvict(args)
+	case "reveal":
+		revealCmd(args)
 	case "show":
 		sendOrStart("show", "")
 	case "status":
@@ -173,8 +179,6 @@ func main() {
 		virtualSetup(args)
 	case "virtual-demigrate":
 		virtualDemigrate(args)
-	case "virtual-evict":
-		virtualEvict(args)
 	case "unmount":
 		virtualUnmount(args)
 	case "rewind":
@@ -194,9 +198,10 @@ func usage() {
 	fmt.Println("comandi: version, doctor, diagnostics-bundle, preview, sync, undo, confirm-delete,")
 	fmt.Println("  browse-download|download, browse, upload, remote-history, remote-restore,")
 	fmt.Println("  prune-trash, prune-tombstones, audit, find-nas, server-check, bootstrap-check, gui,")
-	fmt.Println("  update-install, server-update-check, server-update-install, versions, show,")
+	fmt.Println("  update-install, server-update-check, server-update-install, versions <percorso>...,")
+	fmt.Println("  pin <percorso>..., evict <percorso>... (alias: virtual-evict), reveal <percorso>..., show,")
 	fmt.Println("  status, integrate, mount [--mountpoint DIR] [--read-only], unmount [DIR],")
-	fmt.Println("  virtual-migrate, virtual-setup, virtual-demigrate, virtual-evict <percorso>..., rewind --to <data> [--execute]")
+	fmt.Println("  virtual-migrate, virtual-setup, virtual-demigrate, rewind --to <data> [--execute]")
 	fmt.Println("-ghost avvia solo la consultazione del NAS: nessun sync, download o upload automatico.")
 }
 
@@ -1332,25 +1337,6 @@ func serverUpdate(args []string, install bool) {
 	fmt.Printf("server aggiornato a %s\n", update.Version)
 }
 
-// openVersions is what file-manager menus call: "versions <file>".
-func openVersions(args []string) {
-	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "uso: nasbox versions <file>")
-		os.Exit(2)
-	}
-	cfg, err := loadConfig(args[1:])
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	relative, err := relativeToRoot(cfg.LocalRoot(), args[0])
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	sendOrStart("versions", relative)
-}
-
 // relativeToRoot maps an absolute (or relative) path inside the NASBox folder
 // to the repository path; symlinks in the prefix are resolved.
 func relativeToRoot(root, target string) (string, error) {
@@ -1376,34 +1362,17 @@ func relativeToRoot(root, target string) (string, error) {
 }
 
 // sendOrStart delivers a command to the running GUI or starts it with the
-// command queued (NASBOX_OPEN_VERSIONS / NASBOX_OPEN_REWIND) when it is not
-// running.
+// command queued in NASBOX_OPEN_QUEUE (plus the legacy versions/rewind env
+// variables) when it is not running.
 func sendOrStart(command, argument string) {
-	reply, err := ipc.Send(command, argument)
+	reply, err := sendIPC(command, argument)
 	if err == nil {
 		if reply != "" && reply != "ok" {
 			fmt.Println(reply)
 		}
 		return
 	}
-	binary, exeErr := os.Executable()
-	if exeErr != nil {
-		fmt.Fprintln(os.Stderr, exeErr)
-		os.Exit(1)
-	}
-	startArgs := []string{"gui"}
-	if ghostFlag {
-		startArgs = []string{"-ghost", "gui"}
-	}
-	start := exec.Command(binary, startArgs...)
-	start.Env = os.Environ()
-	if command == "versions" {
-		start.Env = append(start.Env, "NASBOX_OPEN_VERSIONS="+argument)
-	} else if command == "rewind" {
-		start.Env = append(start.Env, "NASBOX_OPEN_REWIND="+argument)
-	}
-	osx.Detach(start)
-	if err := start.Start(); err != nil {
+	if err := startGUIWithQueue([]queuedCommand{{Command: command, Argument: argument}}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -1704,6 +1673,10 @@ func virtualMount(args []string) {
 		defer store.Close()
 	}
 	transfers := transfer.NewForConfig(cfg, client)
+	// OnAccess fires on every mount open; throttle the SQLite update per
+	// path so repeated reads/opens do not hammer the shared state DB.
+	var accessMu sync.Mutex
+	lastAccessTouch := map[string]time.Time{}
 	fsys, err := virtualfs.New(entries, virtualfs.Options{
 		BackingDir:    backingDir,
 		ReadOnly:      readOnly,
@@ -1719,7 +1692,8 @@ func virtualMount(args []string) {
 			if store == nil || e.Digest == "" {
 				return
 			}
-			if err := store.RecordEntry(cfg.LocalRepositoryID(), rel, state.EntryState{
+			repository := cfg.LocalRepositoryID()
+			if err := store.RecordEntry(repository, rel, state.EntryState{
 				Digest: e.Digest, Size: e.Size, MTimeNS: e.MTimeNS, Causal: e.Causal,
 			}); err != nil {
 				fmt.Fprintf(os.Stderr, "virtualfs: baseline %s non registrata: %v\n", rel, err)
@@ -1727,16 +1701,64 @@ func virtualMount(args []string) {
 			}
 			// Materialized: it is a real backing file now, no longer a
 			// placeholder (engine reads it from the backing scan).
-			if err := store.DeleteVirtualOnly(cfg.LocalRepositoryID(), rel); err != nil {
+			if err := store.DeleteVirtualOnly(repository, rel); err != nil {
 				fmt.Fprintf(os.Stderr, "virtualfs: rimozione registro %s: %v\n", rel, err)
+			}
+			// Track the auto-materialized file for later auto-eviction;
+			// existing pin/modified/deadline fields are preserved.
+			if err := store.MarkVirtualMaterialized(repository, rel, time.Now()); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: registrazione materializzato %s: %v\n", rel, err)
+			}
+		},
+		OnAccess: func(rel string) {
+			if store == nil {
+				return
+			}
+			now := time.Now()
+			accessMu.Lock()
+			if last, ok := lastAccessTouch[rel]; ok && now.Sub(last) < time.Minute {
+				accessMu.Unlock()
+				return
+			}
+			if len(lastAccessTouch) > 4096 {
+				lastAccessTouch = map[string]time.Time{}
+			}
+			lastAccessTouch[rel] = now
+			accessMu.Unlock()
+			if err := store.TouchVirtualAccess(cfg.LocalRepositoryID(), rel, now); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: ultimo accesso %s non aggiornato: %v\n", rel, err)
 			}
 		},
 		OnUnlink: func(rel string) {
 			if store == nil {
 				return
 			}
-			if err := store.DeleteVirtualOnly(cfg.LocalRepositoryID(), rel); err != nil {
+			repository := cfg.LocalRepositoryID()
+			if err := store.DeleteVirtualOnly(repository, rel); err != nil {
 				fmt.Fprintf(os.Stderr, "virtualfs: rimozione registro %s (unlink): %v\n", rel, err)
+			}
+			if err := store.DeleteVirtualMaterialized(repository, rel); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: rimozione materializzato %s (unlink): %v\n", rel, err)
+			}
+		},
+		OnRename: func(srcRel, dstRel string) {
+			if store == nil {
+				return
+			}
+			repository := cfg.LocalRepositoryID()
+			if err := store.DeleteVirtualMaterializedPrefix(repository, srcRel); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: rimozione materializzato %s (rename): %v\n", srcRel, err)
+			}
+			// A stale row at the destination (from a previously deleted
+			// path) must not carry its eviction deadline onto the renamed file.
+			if err := store.DeleteVirtualMaterializedPrefix(repository, dstRel); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: rimozione materializzato %s (rename): %v\n", dstRel, err)
+			}
+			if err := store.DeleteVirtualOnly(repository, srcRel); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: rimozione registro %s (rename): %v\n", srcRel, err)
+			}
+			if err := store.DeleteVirtualOnly(repository, dstRel); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: rimozione registro %s (rename): %v\n", dstRel, err)
 			}
 		},
 	})

@@ -88,5 +88,6 @@
   "ssh_multiplexing": true,
   "ssh_port": 22,
   "sync_mode": "bidirectional",
-  "tray_single_click": "menu"
+  "tray_single_click": "menu",
+  "virtual_auto_evict_hours": 24
 }

@@ -1,8 +1,9 @@
-// Package integration adds NASBox to the desktop's file managers: a context
-// menu entry "NASBox: versioni precedenti" (Thunar, Nautilus, Nemo, Dolphin,
-// Caja) and status emblems on the NASBox folder and on conflict copies.
-// Everything is per-user, reversible (Remove) and best-effort: a file
-// manager that is not installed is simply skipped.
+// Package integration adds NASBox to the desktop's file managers: a set of
+// context menu actions (versions, keep on this PC, online-only, open in
+// NASBox, rewind to a date) for Thunar, Nautilus, Nemo, Dolphin and Caja,
+// plus status emblems on the NASBox folder and on conflict copies.
+// Everything is per-user, reversible (Remove) and best-effort: a file manager
+// that is not installed is simply skipped.
 package integration
 
 import (
@@ -14,11 +15,71 @@ import (
 	"time"
 )
 
+// The original single-action identifiers are kept for compatibility with
+// existing installations and callers.
 const (
 	actionID   = "nasbox-go-versions"
 	actionName = "NASBox: versioni precedenti"
 	actionHelp = "Mostra e ripristina le versioni precedenti del file (su questo PC e sul NAS)"
 )
+
+// desktopAction describes one file-manager context menu entry.
+type desktopAction struct {
+	ID   string
+	Name string
+	Help string
+	Icon string
+	// Command is the nasbox-go invocation tail, with %F standing for the
+	// selected paths. Shell scripts replace %F with "$@".
+	Command string
+}
+
+var actions = []desktopAction{
+	{
+		ID:      actionID,
+		Name:    actionName,
+		Help:    actionHelp,
+		Icon:    "folder-sync",
+		Command: "versions %F",
+	},
+	{
+		ID:      "nasbox-go-pin",
+		Name:    "NASBox: tieni su questo PC",
+		Help:    "Scarica e tieni una copia disponibile anche offline su questo PC",
+		Icon:    "folder-download",
+		Command: "pin %F",
+	},
+	{
+		ID:      "nasbox-go-evict",
+		Name:    "NASBox: solo online (libera spazio)",
+		Help:    "Rimuove la copia locale mantenendo il file sul NAS",
+		Icon:    "folder-remote",
+		Command: "evict %F",
+	},
+	{
+		ID:      "nasbox-go-reveal",
+		Name:    "Apri in NASBox",
+		Help:    "Apri la cartella NASBox e seleziona l'elemento",
+		Icon:    "folder-open",
+		Command: "reveal %F",
+	},
+	{
+		ID:      "nasbox-go-rewind",
+		Name:    "NASBox: riporta a una data…",
+		Help:    "Ripristina questo file o cartella allo stato di una data passata",
+		Icon:    "view-history",
+		Command: "rewind --path %F",
+	},
+}
+
+func actionByID(id string) desktopAction {
+	for _, action := range actions {
+		if action.ID == id {
+			return action
+		}
+	}
+	return actions[0]
+}
 
 // Result reports what Install/Remove changed, per file manager.
 type Result struct {
@@ -57,6 +118,19 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
 }
 
+// desktopExecQuote quotes one argument for a .desktop / .nemo_action Exec
+// line. The Desktop Entry specification uses double quotes and escapes
+// backslash, backtick, dollar sign and double quote with a backslash.
+func desktopExecQuote(value string) string {
+	escaped := strings.NewReplacer(
+		`\`, `\\`,
+		`"`, `\"`,
+		"`", "\\`",
+		`$`, `\$`,
+	).Replace(value)
+	return `"` + escaped + `"`
+}
+
 func writeFile(path, content string, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -68,7 +142,7 @@ func writeFile(path, content string, mode os.FileMode) error {
 	return os.Rename(tmp, path)
 }
 
-// Install adds the context-menu entry to every installed file manager.
+// Install adds the context-menu entries to every installed file manager.
 // binary is the absolute path of the nasbox-go executable.
 func Install(binary string) (Result, error) {
 	result := Result{}
@@ -103,13 +177,26 @@ func Remove() (Result, error) {
 	} else if changed {
 		result.Changed = append(result.Changed, "Thunar")
 	}
-	for name, path := range map[string]string{
-		"Nautilus": nautilusScript(), "Nemo": nemoAction(), "Dolphin": dolphinMenu(), "Caja": cajaScript(),
-	} {
-		if err := os.Remove(path); err == nil {
-			result.Changed = append(result.Changed, name)
-		} else if !os.IsNotExist(err) {
-			return result, fmt.Errorf("%s: %w", name, err)
+	managers := []struct {
+		name  string
+		paths []string
+	}{
+		{"Nautilus", nautilusScripts()},
+		{"Nemo", nemoActions()},
+		{"Dolphin", []string{dolphinMenu()}},
+		{"Caja", cajaScripts()},
+	}
+	for _, manager := range managers {
+		changed := false
+		for _, path := range manager.paths {
+			if err := os.Remove(path); err == nil {
+				changed = true
+			} else if !os.IsNotExist(err) {
+				return result, fmt.Errorf("%s: %w", manager.name, err)
+			}
+		}
+		if changed {
+			result.Changed = append(result.Changed, manager.name)
 		}
 	}
 	return result, nil
@@ -117,23 +204,59 @@ func Remove() (Result, error) {
 
 // Installed reports whether at least one entry is installed.
 func Installed() bool {
-	for _, path := range []string{nautilusScript(), nemoAction(), dolphinMenu(), cajaScript()} {
-		if _, err := os.Stat(path); err == nil {
-			return true
+	for _, paths := range [][]string{nautilusScripts(), cajaScripts(), nemoActions()} {
+		for _, path := range paths {
+			if _, err := os.Stat(path); err == nil {
+				return true
+			}
 		}
 	}
+	if _, err := os.Stat(dolphinMenu()); err == nil {
+		return true
+	}
 	content, err := os.ReadFile(thunarFile())
-	return err == nil && strings.Contains(string(content), "<unique-id>"+actionID+"</unique-id>")
+	return err == nil && thunarHasOurs(string(content))
+}
+
+func thunarHasOurs(text string) bool {
+	for {
+		start := strings.Index(text, "<unique-id>")
+		if start < 0 {
+			return false
+		}
+		rest := text[start+len("<unique-id>"):]
+		end := strings.Index(rest, "</unique-id>")
+		if end < 0 {
+			return false
+		}
+		if strings.HasPrefix(strings.TrimSpace(rest[:end]), "nasbox-go-") {
+			return true
+		}
+		text = rest[end+len("</unique-id>"):]
+	}
 }
 
 // ---------------------------------------------------------------- Thunar
 
 func thunarFile() string { return filepath.Join(configHome(), "Thunar", "uca.xml") }
 
-// withoutOurThunarAction removes every <action> block carrying our
-// unique-id, leaving the user's own actions byte-for-byte untouched.
+func thunarBlockIsOurs(block string) bool {
+	start := strings.Index(block, "<unique-id>")
+	if start < 0 {
+		return false
+	}
+	rest := block[start+len("<unique-id>"):]
+	end := strings.Index(rest, "</unique-id>")
+	if end < 0 {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimSpace(rest[:end]), "nasbox-go-")
+}
+
+// withoutOurThunarAction removes every <action> block carrying one of our
+// unique-ids (the nasbox-go- prefix), leaving the user's own actions
+// byte-for-byte untouched.
 func withoutOurThunarAction(text string) string {
-	marker := "<unique-id>" + actionID + "</unique-id>"
 	var out strings.Builder
 	rest := text
 	for {
@@ -149,14 +272,40 @@ func withoutOurThunarAction(text string) string {
 		}
 		end += start + len("</action>")
 		block := rest[start:end]
-		if strings.Contains(block, marker) {
-			out.WriteString(strings.TrimRight(rest[:start], " \t"))
-			rest = strings.TrimPrefix(rest[end:], "\n")
+		if thunarBlockIsOurs(block) {
+			// Keep the user's whitespace before the block untouched (it may
+			// belong to the indentation of </actions>); drop only the block
+			// and the single newline that was generated after it.
+			out.WriteString(rest[:start])
+			rest = rest[end:]
+			if strings.HasPrefix(rest, "\n") {
+				rest = rest[1:]
+			}
 			continue
 		}
 		out.WriteString(rest[:end])
 		rest = rest[end:]
 	}
+}
+
+func thunarBlock(action desktopAction, binary string) string {
+	command := fmt.Sprintf("%s %s", shellQuote(binary), action.Command)
+	return fmt.Sprintf(`<action>
+	<icon>%s</icon>
+	<name>%s</name>
+	<submenu></submenu>
+	<unique-id>%s</unique-id>
+	<command>%s</command>
+	<description>%s</description>
+	<range>*</range>
+	<patterns>*</patterns>
+	<other-files/>
+	<text-files/>
+	<image-files/>
+	<audio-files/>
+	<video-files/>
+</action>
+`, action.Icon, xmlEscape(action.Name), action.ID, xmlEscape(command), xmlEscape(action.Help))
 }
 
 func installThunar(binary string) error {
@@ -179,23 +328,11 @@ func installThunar(binary string) error {
 	if end < 0 {
 		return fmt.Errorf("uca.xml non riconosciuto")
 	}
-	action := fmt.Sprintf(`<action>
-	<icon>folder-sync</icon>
-	<name>%s</name>
-	<submenu></submenu>
-	<unique-id>%s</unique-id>
-	<command>%s versions %%f</command>
-	<description>%s</description>
-	<range>*</range>
-	<patterns>*</patterns>
-	<other-files/>
-	<text-files/>
-	<image-files/>
-	<audio-files/>
-	<video-files/>
-</action>
-`, actionName, actionID, xmlEscape(shellQuote(binary)), actionHelp)
-	text = text[:end] + action + text[end:]
+	var blocks strings.Builder
+	for _, action := range actions {
+		blocks.WriteString(thunarBlock(action, binary))
+	}
+	text = text[:end] + blocks.String() + text[end:]
 	return writeFile(path, text, 0o644)
 }
 
@@ -221,40 +358,154 @@ func xmlEscape(value string) string {
 
 // ------------------------------------------------- Nautilus / Caja scripts
 
-func nautilusScript() string {
-	return filepath.Join(dataHome(), "nautilus", "scripts", actionName)
+// managedScriptName prefixes generated Nautilus/Caja script filenames so they
+// can never collide with (or be removed as if they were) a user script.
+func managedScriptName(action desktopAction) string {
+	return "nasbox-go-" + action.Name
 }
 
-func cajaScript() string { return filepath.Join(configHome(), "caja", "scripts", actionName) }
+func nautilusScriptPath(action desktopAction) string {
+	return filepath.Join(dataHome(), "nautilus", "scripts", managedScriptName(action))
+}
 
-func scriptBody(binary, variable string) string {
-	return fmt.Sprintf("#!/bin/sh\n# %s (installato da NASBox)\nfirst=$(printf '%%s\\n' \"$%s\" | head -n 1)\n[ -n \"$first\" ] || first=\"$1\"\nexec %s versions \"$first\"\n",
-		actionHelp, variable, shellQuote(binary))
+func nautilusScripts() []string {
+	paths := make([]string, 0, len(actions))
+	for _, action := range actions {
+		paths = append(paths, nautilusScriptPath(action))
+	}
+	return paths
+}
+
+func nautilusScript() string { return nautilusScriptPath(actions[0]) }
+
+func cajaScriptPath(action desktopAction) string {
+	return filepath.Join(configHome(), "caja", "scripts", managedScriptName(action))
+}
+
+func cajaScripts() []string {
+	paths := make([]string, 0, len(actions))
+	for _, action := range actions {
+		paths = append(paths, cajaScriptPath(action))
+	}
+	return paths
+}
+
+func cajaScript() string { return cajaScriptPath(actions[0]) }
+
+const percentDecodeShellFunc = `# Decode %XX bytes in a URI path (a literal % not followed by two hex
+# digits is kept). Works byte-wise so UTF-8 sequences survive.
+_percent_decode() {
+  _dec_s=$1
+  _dec_out=
+  while [ -n "$_dec_s" ]; do
+    case "$_dec_s" in
+      %[0-9A-Fa-f][0-9A-Fa-f]*)
+        _dec_tail=${_dec_s#%}
+        _dec_hex=${_dec_tail%"${_dec_tail#??}"}
+        _dec_oct=$(printf '%03o' "$((0x$_dec_hex))")
+        _dec_ch=$(printf "\\$_dec_oct"x)
+        _dec_out=$_dec_out${_dec_ch%x}
+        _dec_s=${_dec_s#%??}
+        ;;
+      *)
+        _dec_out=$_dec_out${_dec_s%"${_dec_s#?}"}
+        _dec_s=${_dec_s#?}
+        ;;
+    esac
+  done
+  printf '%sx' "$_dec_out"
+}
+`
+
+// scriptBody writes a POSIX sh script that reads every selected path from the
+// file manager's newline-separated environment variable (or its URI list),
+// percent-decodes only the URI fallback, keeps spaces intact and forwards all
+// paths as separate arguments to the CLI. The decode loop runs in the right
+// side of a pipeline and execs there, so positional arguments accumulate
+// inside the same subshell.
+func scriptBody(action desktopAction, binary, pathsVar, urisVar string) string {
+	shellArgs := strings.TrimSuffix(action.Command, " %F")
+	var b strings.Builder
+	fmt.Fprintf(&b, "#!/bin/sh\n# %s (installato da NASBox)\n", action.Help)
+	b.WriteString("# nasbox-go-managed-script\n")
+	b.WriteString(percentDecodeShellFunc)
+	fmt.Fprintf(&b, "_list=\n_is_uri=0\nif [ -n \"${%s:-}\" ]; then\n  _list=$%s\nelif [ -n \"${%s:-}\" ]; then\n  _list=$%s\n  _is_uri=1\nfi\n",
+		pathsVar, pathsVar, urisVar, urisVar)
+	b.WriteString(`printf '%s\n' "$_list" | {
+  set --
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if [ "$_is_uri" -eq 1 ]; then
+      case "$p" in
+        file://*) p=${p#file://} ;;
+      esac
+      p=$(_percent_decode "$p")
+      p=${p%x}
+    fi
+    [ -n "$p" ] || continue
+    set -- "$@" "$p"
+  done
+  if [ "$#" -eq 0 ]; then
+    echo "Nessun file selezionato" >&2
+    exit 1
+  fi
+`)
+	fmt.Fprintf(&b, "  exec %s %s \"$@\"\n", shellQuote(binary), shellArgs)
+	b.WriteString("}\n")
+	return b.String()
 }
 
 func installNautilus(binary string) error {
-	return writeFile(nautilusScript(), scriptBody(binary, "NAUTILUS_SCRIPT_SELECTED_FILE_PATHS"), 0o755)
+	for _, action := range actions {
+		body := scriptBody(action, binary, "NAUTILUS_SCRIPT_SELECTED_FILE_PATHS", "NAUTILUS_SCRIPT_SELECTED_URIS")
+		if err := writeFile(nautilusScriptPath(action), body, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func installCaja(binary string) error {
-	return writeFile(cajaScript(), scriptBody(binary, "CAJA_SCRIPT_SELECTED_FILE_PATHS"), 0o755)
+	for _, action := range actions {
+		body := scriptBody(action, binary, "CAJA_SCRIPT_SELECTED_FILE_PATHS", "CAJA_SCRIPT_SELECTED_URIS")
+		if err := writeFile(cajaScriptPath(action), body, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // --------------------------------------------------------------- Nemo
 
-func nemoAction() string {
-	return filepath.Join(dataHome(), "nemo", "actions", actionID+".nemo_action")
+func nemoActionPath(action desktopAction) string {
+	return filepath.Join(dataHome(), "nemo", "actions", action.ID+".nemo_action")
 }
 
+func nemoActions() []string {
+	paths := make([]string, 0, len(actions))
+	for _, action := range actions {
+		paths = append(paths, nemoActionPath(action))
+	}
+	return paths
+}
+
+func nemoAction() string { return nemoActionPath(actions[0]) }
+
 func installNemo(binary string) error {
-	return writeFile(nemoAction(), fmt.Sprintf(`[Nemo Action]
+	for _, action := range actions {
+		content := fmt.Sprintf(`[Nemo Action]
 Name=%s
 Comment=%s
-Exec=%s versions %%F
-Icon-Name=folder-sync
-Selection=s
+Exec=%s %s
+Icon-Name=%s
+Selection=m
 Extensions=any;
-`, actionName, actionHelp, shellQuote(binary)), 0o644)
+`, action.Name, action.Help, desktopExecQuote(binary), action.Command, action.Icon)
+		if err := writeFile(nemoActionPath(action), content, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ------------------------------------------------------------- Dolphin
@@ -264,17 +515,27 @@ func dolphinMenu() string {
 }
 
 func installDolphin(binary string) error {
-	return writeFile(dolphinMenu(), fmt.Sprintf(`[Desktop Entry]
-Type=Service
-MimeType=application/octet-stream;all/allfiles;
-X-KDE-ServiceTypes=KonqPopupMenu/Plugin
-Actions=nasboxVersions
+	var b strings.Builder
+	b.WriteString("[Desktop Entry]\n")
+	b.WriteString("Type=Service\n")
+	b.WriteString("MimeType=application/octet-stream;all/allfiles;inode/directory;\n")
+	b.WriteString("X-KDE-ServiceTypes=KonqPopupMenu/Plugin\n")
+	names := make([]string, 0, len(actions))
+	for _, action := range actions {
+		names = append(names, dolphinActionKey(action))
+	}
+	fmt.Fprintf(&b, "Actions=%s;\n", strings.Join(names, ";"))
+	for _, action := range actions {
+		fmt.Fprintf(&b, "\n[Desktop Action %s]\n", dolphinActionKey(action))
+		fmt.Fprintf(&b, "Name=%s\n", action.Name)
+		fmt.Fprintf(&b, "Icon=%s\n", action.Icon)
+		fmt.Fprintf(&b, "Exec=%s %s\n", desktopExecQuote(binary), action.Command)
+	}
+	return writeFile(dolphinMenu(), b.String(), 0o755)
+}
 
-[Desktop Action nasboxVersions]
-Name=%s
-Icon=folder-sync
-Exec=%s versions %%f
-`, actionName, shellQuote(binary)), 0o755)
+func dolphinActionKey(action desktopAction) string {
+	return strings.TrimPrefix(action.ID, "nasbox-go-")
 }
 
 // ------------------------------------------------------------- Emblems

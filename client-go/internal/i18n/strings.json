@@ -6247,6 +6247,22 @@
     "en": "Uploaded",
     "it": "Caricato"
   },
+  "ui.search.loading": {
+    "en": "searching the NAS too…",
+    "it": "cerco anche sul NAS…"
+  },
+  "ui.search.nas_unreachable": {
+    "en": "NAS unreachable: showing local files only",
+    "it": "NAS non raggiungibile: mostro solo i file locali"
+  },
+  "ui.search.remote_failed": {
+    "en": "NAS search failed: {detail}",
+    "it": "Ricerca sul NAS non riuscita: {detail}"
+  },
+  "ui.search.unsupported": {
+    "en": "NAS search not supported: showing local files only",
+    "it": "ricerca sul NAS non supportata: mostro solo i file locali"
+  },
   "ui.rewind.applied": {
     "en": "Rewind applied: {restored} restored, {deleted} deleted, {unavailable} unavailable, {failed} errors.",
     "it": "Rewind applicato: {restored} ripristinati, {deleted} eliminati, {unavailable} non disponibili, {failed} errori."
@@ -6804,16 +6820,16 @@
     "it": "Integrazione con il desktop"
   },
   "ui.desktop.subtitle": {
-    "en": "\"NASBox: previous versions\" entry in the file manager menu and status emblems on the NASBox folder.",
-    "it": "Voce \"NASBox: versioni precedenti\" nel menu del file manager ed emblemi di stato sulla cartella NASBox."
+    "en": "NASBox actions (versions, keep on this PC, online-only, open in NASBox, rewind) in the file manager menu, with multi-file selection, and status emblems on the NASBox folder.",
+    "it": "Azioni NASBox (versioni, tieni su questo PC, solo online, apri in NASBox, riavvolgi) nel menu del file manager, anche su più file, ed emblemi di stato sulla cartella NASBox."
   },
   "ui.desktop.menu_on": {
-    "en": "The NASBox entry is in the file manager context menu (right-click a file).",
-    "it": "La voce NASBox è nel menu contestuale del file manager (clic destro su un file)."
+    "en": "The NASBox actions are in the file manager context menu (right-click one or more files).",
+    "it": "Le azioni NASBox sono nel menu contestuale del file manager (clic destro su uno o più file)."
   },
   "ui.desktop.menu_off": {
-    "en": "Add \"NASBox: previous versions\" to the right-click menu of Thunar, Nautilus, Nemo, Dolphin or Caja.",
-    "it": "Aggiungi \"NASBox: versioni precedenti\" al clic destro di Thunar, Nautilus, Nemo, Dolphin o Caja."
+    "en": "Add NASBox actions (versions, keep on this PC, online-only, open in NASBox, rewind) to the right-click menu of Thunar, Nautilus, Nemo, Dolphin or Caja, with multi-file selection.",
+    "it": "Aggiungi le azioni NASBox (versioni, tieni su questo PC, solo online, apri in NASBox, riavvolgi) al clic destro di Thunar, Nautilus, Nemo, Dolphin o Caja, anche su più file."
   },
   "ui.desktop.menu_add": {
     "en": "Add to file manager",

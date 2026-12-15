@@ -1,12 +1,12 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"nasbox-go/internal/osx"
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +17,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nasbox-go/internal/pathsearch"
 	"nasbox-go/internal/remote"
 	"nasbox-go/internal/state"
 )
@@ -32,68 +33,33 @@ type searchHit struct {
 	score int
 }
 
-var accentFold = strings.NewReplacer(
-	"à", "a", "á", "a", "â", "a", "ä", "a", "ã", "a", "è", "e", "é", "e", "ê", "e", "ë", "e",
-	"ì", "i", "í", "i", "î", "i", "ï", "i", "ò", "o", "ó", "o", "ô", "o", "ö", "o", "õ", "o",
-	"ù", "u", "ú", "u", "û", "u", "ü", "u", "ç", "c", "ñ", "n",
-)
-
 // normalizeSearch lowercases and folds accents, so "perche" finds "Perché".
 func normalizeSearch(text string) string {
-	return accentFold.Replace(strings.ToLower(text))
+	return pathsearch.Fold(text)
 }
 
 // searchEntries returns up to limit tracked files whose path contains every
 // word of query. Matches in the file name rank above matches in a folder name;
 // ties go to the most recently modified file.
 func searchEntries(entries map[string]state.EntryState, query string, limit int) []searchHit {
-	words := strings.Fields(normalizeSearch(query))
-	if len(words) == 0 {
-		return nil
-	}
-	hits := make([]searchHit, 0, 64)
+	candidates := make([]pathsearch.Candidate[state.EntryState], 0, len(entries))
 	for rel, entry := range entries {
 		if entry.Digest == "" {
 			continue // deleted: only a tombstone is left
 		}
-		full := normalizeSearch(rel)
-		name := path.Base(full)
-		score := 0
-		matched := true
-		for _, word := range words {
-			switch {
-			case strings.HasPrefix(name, word):
-				score += 6
-			case strings.Contains(name, word):
-				score += 4
-			case strings.Contains(full, word):
-				score++
-			default:
-				matched = false
-			}
-			if !matched {
-				break
-			}
-		}
-		if !matched {
-			continue
-		}
-		if name == strings.Join(words, " ") {
-			score += 10
-		}
-		hits = append(hits, searchHit{Path: rel, Size: entry.Size, MTime: entry.MTimeNS, score: score})
+		candidates = append(candidates, pathsearch.Candidate[state.EntryState]{
+			Item: entry, Path: rel, MTime: entry.MTimeNS,
+		})
 	}
-	sort.Slice(hits, func(i, j int) bool {
-		if hits[i].score != hits[j].score {
-			return hits[i].score > hits[j].score
-		}
-		if hits[i].MTime != hits[j].MTime {
-			return hits[i].MTime > hits[j].MTime
-		}
-		return hits[i].Path < hits[j].Path
-	})
-	if limit > 0 && len(hits) > limit {
-		hits = hits[:limit]
+	matches := pathsearch.Rank(candidates, query, limit)
+	if matches == nil && len(pathsearch.Normalize(query)) == 0 {
+		return nil
+	}
+	hits := make([]searchHit, 0, len(matches))
+	for _, match := range matches {
+		hits = append(hits, searchHit{
+			Path: match.Path, Size: match.Item.Size, MTime: match.MTime, score: match.Score,
+		})
 	}
 	return hits
 }
@@ -108,6 +74,18 @@ type searchIndex struct {
 	err       error
 	failures  int
 	nextRetry time.Time
+
+	// Coalescing state for remote manifest searches: at most one SSH search
+	// is in flight and only the latest queued query is kept for the next run.
+	serverMu      sync.Mutex
+	serverBusy    bool
+	serverPending *serverSearchRequest
+}
+
+type serverSearchRequest struct {
+	generation uint64
+	query      string
+	localText  string
 }
 
 const searchIndexTTL = 45 * time.Second
@@ -309,40 +287,194 @@ func (c *clientApp) updateSearchButtons() {
 	}
 }
 
-// runSearch recomputes the result list from the current text.
+const searchResultLimit = 300
+
+type searchOutcome struct {
+	generation uint64
+	hits       []searchHit
+	err        error
+}
+
+type searchApplyResult int
+
+const (
+	searchApplied searchApplyResult = iota
+	searchStale
+	searchFailed
+)
+
+func searchHitsFromRemote(entries []remote.SearchEntry) []searchHit {
+	hits := make([]searchHit, 0, len(entries))
+	for _, entry := range entries {
+		hits = append(hits, searchHit{
+			Path: entry.Path, Size: entry.Size, MTime: entry.MTimeNS,
+		})
+	}
+	return hits
+}
+
+// applySearchOutcome decides whether an asynchronous server result may replace
+// the local results. Only the newest successful query generation wins.
+func applySearchOutcome(currentGeneration uint64, localHits []searchHit, outcome searchOutcome) ([]searchHit, searchApplyResult) {
+	if outcome.generation != currentGeneration {
+		return localHits, searchStale
+	}
+	if outcome.err != nil {
+		return localHits, searchFailed
+	}
+	return outcome.hits, searchApplied
+}
+
+func searchLocalInfo(count int) string {
+	switch {
+	case count == 0:
+		return lt("Nessun file trovato. Prova con meno parole o controlla l'ortografia.", "No file found. Try fewer words or check the spelling.")
+	case count == searchResultLimit:
+		return lt("Mostro i primi 300 risultati: aggiungi una parola per restringere.", "Showing the first 300 results: add a word to narrow down.")
+	default:
+		return lt(fmt.Sprintf("%s risultati", formatCount(count)), fmt.Sprintf("%s results", formatCount(count)))
+	}
+}
+
+func searchFailureSuffix(err error) string {
+	if errors.Is(err, remote.ErrSearchUnsupported) {
+		return tr("ui.search.unsupported", nil)
+	}
+	return tr("ui.search.nas_unreachable", nil)
+}
+
+// runSearch recomputes the result list from the current text and asks the NAS
+// manifest in the background, keeping the local index as an instant fallback.
 func (c *clientApp) runSearch() {
 	if c.searchEntry == nil {
 		return
 	}
+	c.searchGen++
+	generation := c.searchGen
 	entries, total, indexErr := c.currentSearchIndex()
 	query := strings.TrimSpace(c.searchEntry.Text)
+	refreshErrorText := lt("Non riesco ad aggiornare l'elenco dei file. Riprovo tra poco.", "Could not refresh the file list. Retrying shortly.")
+	preparingText := lt("Preparo l'elenco dei file…", "Preparing the file list…")
 	c.searchSelected = ""
 	c.updateSearchButtons()
-	switch {
-	case indexErr != nil:
-		c.searchHits = nil
-		c.searchInfo.SetText(lt("Non riesco ad aggiornare l'elenco dei file. Riprovo tra poco.", "Could not refresh the file list. Retrying shortly."))
-	case entries == nil:
-		c.searchHits = nil
-		c.searchInfo.SetText(lt("Preparo l'elenco dei file…", "Preparing the file list…"))
-	case query == "":
-		c.searchHits = nil
-		c.searchInfo.SetText(lt(fmt.Sprintf("Scrivi per cercare tra %s file.", formatCount(total)),
-			fmt.Sprintf("Type to search among %s files.", formatCount(total))))
-	default:
-		c.searchHits = searchEntries(entries, query, 300)
+	if query != "" {
+		localText := ""
 		switch {
-		case len(c.searchHits) == 0:
-			c.searchInfo.SetText(lt("Nessun file trovato. Prova con meno parole o controlla l'ortografia.", "No file found. Try fewer words or check the spelling."))
-		case len(c.searchHits) == 300:
-			c.searchInfo.SetText(lt("Mostro i primi 300 risultati: aggiungi una parola per restringere.", "Showing the first 300 results: add a word to narrow down."))
+		case indexErr != nil:
+			c.searchHits = nil
+			localText = refreshErrorText
+		case entries == nil:
+			c.searchHits = nil
+			localText = preparingText
 		default:
-			c.searchInfo.SetText(lt(fmt.Sprintf("%s risultati", formatCount(len(c.searchHits))), fmt.Sprintf("%s results", formatCount(len(c.searchHits)))))
+			c.searchHits = searchEntries(entries, query, searchResultLimit)
+			localText = searchLocalInfo(len(c.searchHits))
+		}
+		if c.client == nil || disableBackgroundLoads {
+			c.cancelPendingServerSearch()
+			c.searchInfo.SetText(localText)
+		} else {
+			c.searchInfo.SetText(localText + " · " + tr("ui.search.loading", nil))
+			c.launchServerSearch(generation, query, localText)
+		}
+	} else {
+		c.cancelPendingServerSearch()
+		switch {
+		case indexErr != nil:
+			c.searchHits = nil
+			c.searchInfo.SetText(refreshErrorText)
+		case entries == nil:
+			c.searchHits = nil
+			c.searchInfo.SetText(preparingText)
+		default:
+			c.searchHits = nil
+			c.searchInfo.SetText(lt(fmt.Sprintf("Scrivi per cercare tra %s file.", formatCount(total)),
+				fmt.Sprintf("Type to search among %s files.", formatCount(total))))
 		}
 	}
 	if c.searchList != nil {
 		c.searchList.UnselectAll()
 		c.searchList.Refresh()
+	}
+}
+
+// searchClientSearch and searchDispatch are seams for tests to exercise the
+// server-search coalescing path without real SSH or a running Fyne loop.
+var searchClientSearch = func(client *remote.Client, query string, limit int) ([]remote.SearchEntry, error) {
+	return client.Search(query, "", limit)
+}
+
+var searchDispatch = fyne.Do
+
+func (c *clientApp) cancelPendingServerSearch() {
+	c.searchIdx.serverMu.Lock()
+	c.searchIdx.serverPending = nil
+	c.searchIdx.serverMu.Unlock()
+}
+
+func (c *clientApp) launchServerSearch(generation uint64, query, localText string) {
+	client := c.client
+	if client == nil {
+		return
+	}
+	req := serverSearchRequest{generation: generation, query: query, localText: localText}
+	c.searchIdx.serverMu.Lock()
+	if c.searchIdx.serverBusy {
+		// Remember only the newest query; when the in-flight search finishes
+		// this one is launched and the intermediate ones are skipped.
+		c.searchIdx.serverPending = &req
+		c.searchIdx.serverMu.Unlock()
+		return
+	}
+	c.searchIdx.serverBusy = true
+	c.searchIdx.serverMu.Unlock()
+	go c.runServerSearch(client, req)
+}
+
+func (c *clientApp) runServerSearch(client *remote.Client, req serverSearchRequest) {
+	entries, err := searchClientSearch(client, req.query, searchResultLimit)
+	outcome := searchOutcome{generation: req.generation, err: err}
+	if err == nil {
+		outcome.hits = searchHitsFromRemote(entries)
+	}
+	searchDispatch(func() {
+		if c.searchEntry == nil {
+			return
+		}
+		hits, status := applySearchOutcome(c.searchGen, c.searchHits, outcome)
+		switch status {
+		case searchStale:
+			return
+		case searchFailed:
+			c.searchHits = hits
+			c.searchInfo.SetText(req.localText + " · " + searchFailureSuffix(outcome.err))
+			if !c.searchRemoteLogged && !errors.Is(outcome.err, remote.ErrSearchUnsupported) {
+				c.searchRemoteLogged = true
+				c.appendLog(tr("ui.search.remote_failed", map[string]any{"detail": outcome.err}))
+			}
+		default:
+			c.searchHits = hits
+			c.searchSelected = ""
+			c.updateSearchButtons()
+			c.searchInfo.SetText(searchLocalInfo(len(hits)))
+			if c.searchList != nil {
+				c.searchList.UnselectAll()
+				c.searchList.Refresh()
+			}
+		}
+	})
+	c.searchIdx.serverMu.Lock()
+	var next *serverSearchRequest
+	if c.searchIdx.serverPending != nil {
+		pending := *c.searchIdx.serverPending
+		next = &pending
+		c.searchIdx.serverPending = nil
+	} else {
+		c.searchIdx.serverBusy = false
+	}
+	c.searchIdx.serverMu.Unlock()
+	if next != nil {
+		go c.runServerSearch(client, *next)
 	}
 }
 

@@ -1,6 +1,7 @@
 package serverd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -424,8 +425,8 @@ func (c *Context) renameEntryLocked(device, runTS, src, dst string) (webRenameRe
 }
 
 func (c *Context) handleWebEntry(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "metodo non consentito", http.StatusMethodNotAllowed)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		methodNotAllowed(w, "GET, HEAD")
 		return
 	}
 	relative := r.URL.Query().Get("path")
@@ -443,7 +444,7 @@ func (c *Context) handleWebEntry(w http.ResponseWriter, r *http.Request) {
 
 func (c *Context) handleWebDelete(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "metodo non consentito", http.StatusMethodNotAllowed)
+		methodNotAllowed(w, "POST")
 		return
 	}
 	if !c.webWritable() {
@@ -470,7 +471,7 @@ func (c *Context) handleWebDelete(w http.ResponseWriter, r *http.Request) {
 
 func (c *Context) handleWebRename(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "metodo non consentito", http.StatusMethodNotAllowed)
+		methodNotAllowed(w, "POST")
 		return
 	}
 	if !c.webWritable() {
@@ -500,7 +501,7 @@ func (c *Context) handleWebRename(w http.ResponseWriter, r *http.Request) {
 
 func (c *Context) handleWebMkdir(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "metodo non consentito", http.StatusMethodNotAllowed)
+		methodNotAllowed(w, "POST")
 		return
 	}
 	if !c.webWritable() {
@@ -564,6 +565,102 @@ func writeWebMutationError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errWebBusy):
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	default:
-		http.Error(w, "operazione non riuscita: "+err.Error(), http.StatusInternalServerError)
+		logWebError("mutazione web", err)
+		http.Error(w, "operazione non riuscita", http.StatusInternalServerError)
+	}
+}
+
+// --- restore --------------------------------------------------------------
+
+type webRestoreRequest struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+}
+
+// restoreWebVersion restores one history version (a trash timestamp suffix or
+// "latest") into the live share using the same lease, intent and journal
+// primitives as the client's --restore-batch. It mirrors cmdRestoreBatch but
+// with inline inputs instead of the NUL stdin/stdout protocol.
+func (c *Context) restoreWebVersion(relative, version string) (string, error) {
+	item := restoreRequest{path: relative, version: version}
+	if !validRelative(item.path) || !validRestoreVersion(item.version) {
+		return "", errInvalidPath
+	}
+	if err := c.verifyRestorePaths(item); err != nil {
+		return "", errInvalidPath
+	}
+	status := ""
+	err := c.withWebLease(webLeaseTimeout, func() error {
+		return c.withJournalLock(func() error {
+			if err := c.recoverMutationIntentsLocked(webDevice); err != nil {
+				return err
+			}
+			if err := c.verifyRestorePaths(item); err != nil {
+				return errInvalidPath
+			}
+			source, err := c.findRestoreSource(item)
+			if err != nil {
+				if errors.Is(err, errInvalidPath) {
+					return errInvalidPath
+				}
+				return err
+			}
+			plan := restorePlan{request: item, source: source}
+			rows, err := c.renderManifestLegacy()
+			if err != nil {
+				return err
+			}
+			manifest := restoreManifestSnapshot(rows)
+			entry, found := manifest[item.path]
+			st, _, _, err := c.restoreOne(webDevice, plan, entry, found, 0, time.Now().UTC())
+			if err != nil {
+				return err
+			}
+			status = st
+			return nil
+		})
+	})
+	if err != nil {
+		return "", err
+	}
+	return status, nil
+}
+
+func (c *Context) handleWebRestore(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, "POST")
+		return
+	}
+	if !c.webWritable() {
+		http.Error(w, "operazione disabilitata: imposta WEB_PASSWORD in server.conf", http.StatusForbidden)
+		return
+	}
+	var req webRestoreRequest
+	if r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	if req.Path == "" {
+		req.Path = r.URL.Query().Get("path")
+	}
+	if req.Version == "" {
+		req.Version = r.URL.Query().Get("version")
+	}
+	if !validRelative(req.Path) || !validRestoreVersion(req.Version) {
+		http.Error(w, "percorso o versione non validi", http.StatusBadRequest)
+		return
+	}
+	status, err := c.restoreWebVersion(req.Path, req.Version)
+	if err != nil {
+		writeWebMutationError(w, err)
+		return
+	}
+	switch status {
+	case "RESTORED":
+		writeJSON(w, map[string]string{"status": status, "path": req.Path, "version": req.Version})
+	case "NO_VERSION":
+		writeJSONError(w, http.StatusNotFound, "versione non trovata")
+	default:
+		writeJSONError(w, http.StatusInternalServerError, "ripristino non riuscito")
 	}
 }

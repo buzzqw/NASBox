@@ -19,6 +19,70 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.0 - 2026-12-15
+
+Client 1.44.0, daemon 3.45.0.
+
+- **Ricerca lato NAS.** La ricerca in *Files* ora chiede prima il manifest
+  del NAS (nuovo verbo server `--search QUERY [--limit N] [--path PREFIX]`,
+  capability `manifest_search_v1`, indice SQLite con fallback): trova
+  anche i file che non sono mai stati scaricati su questo PC. I risultati
+  locali appaiono subito e vengono sostituiti da quelli del NAS appena
+  arrivano; se il NAS non risponde o è più vecchio si resta sui risultati
+  locali. Le risposte vecchie vengono scartate e le ricerche server in
+  volo sono una sola alla volta. Le query che iniziano con `--` funzionano.
+- **Auto-eviction dei file materializzati.** Nuova tabella
+  `virtual_materialized` (pinned/modified/evict_after) e hook del mount:
+  un file scaricato automaticamente perché aperto online-only **resta
+  locale finché non lo modifichi**; se lo modifichi, dopo la
+  sincronizzazione torna online-only entro al massimo 24 ore
+  (`virtual_auto_evict_hours`, default 24; `0` disattiva). I file con
+  modifiche non sincronizzate non vengono mai toccati, i file fissati con
+  «Tieni su questo PC» nemmeno, e i file aperti in un programma vengono
+  saltati e ritentati (flock condiviso). Nomi con `..` (es. `report..pdf`)
+  ora sono gestiti correttamente; niente resurrezione di placeholder se
+  il file locale manca; righe stale ripulite su delete/rename.
+- **Menu contestuale dei file manager molto più completo.** `nasbox-go
+  integrate` installa 5 azioni multi-selezione in Thunar, Nautilus, Caja,
+  Nemo e Dolphin: *Versioni precedenti*, *Tieni su questo PC* (nuovo
+  comando `pin`), *Solo online* (`evict`, alias `virtual-evict`), *Apri in
+  NASBox* (`reveal`) e *Riavvolgi a una data…*. Quando la GUI è aperta le
+  richieste passano da IPC (con coda per pin multipli); altrimenti
+  `pin`/`evict` agiscono direttamente e `versions`/`reveal`/`rewind`
+  avviano l'app con una coda di richieste. URI con accenti/caratteri
+  speciali decodificati, percorsi con spazi preservati, errori mostrati
+  con la notifica di sistema, ghost rispettato da configurazione, e
+  `--config` personalizzato mai instradato alla GUI sbagliata.
+- **Web UI ricostruita da zero.** App embedded (`go:embed`, nessun CDN,
+  CSP severa senza `unsafe-inline`) in stile Dropbox: **File** (con
+  vista *Eliminati e versioni* e **Ripristina**), **Recenti**,
+  **Condivisi**, **Cerca**, **Stato**; login in pagina con sessione
+  `NASBOX_SESSION` (cookie HttpOnly/SameSite/Strict/Secure e CSRF legato
+  alla sessione, logout, niente prompt Basic nativo; Basic resta per gli
+  script su `/api/*`), layout mobile, anteprime browser-side (immagini
+  ≤10 MB, testo via Range 64 KiB, PDF, audio/video — nessuna miniatura
+  sul NAS), upload per-file in streaming con progresso/annulla/riprova e
+  trascinamento di **cartelle intere**, creazione/modifica/eliminazione
+  con conferma e statistiche, versioni e ripristino, gestione link
+  condivisi (scadenza personalizzata, copia, revoca), contatori
+  deduplicati per richiedente/giorno.
+- **Sicurezza web.** Quota chunk verificata *prima* di ingerire (niente
+  upload oltre quota né chunk orfani; staging multipart/share limitato,
+  rollback su errore), semaforo separato per gli upload pubblici e
+  scadenza massima 30 minuti (un link upload non può più bloccare gli
+  upload dell'admin), cache asset versionata con hash, `WEB_PUBLIC_URL` e
+  `Host` validati, errori interni non più esposti, `sameOrigin` controlla
+  schema/porta/userinfo/path, sessione precedente revocata al re-login,
+  hash PBKDF2/SHA-256 a lunghezza fissa, `share-links.json` corrotto
+  messo da parte con backup, dedupe contatori limitato, storico filtrato,
+  405 espliciti, `WEB_TRUST_PROXY` per `X-Forwarded-For`/`Proto`.
+- **Correzioni dalla review.** Parsing di `rewind` manuale (flag in
+  qualsiasi posizione, nessun allargamento silenzioso a tutto l'albero,
+  root `.` coerente), baseline registrata al pin, pin della radice,
+  serializzazione pin/evict con i pass di sync, `--config` propagato a
+  GUI/systemd con `ExecStart` quotato, ghost da configurazione rifiutato
+  anche da `virtual-setup`.
+
 ## 1.43.3 - 2026-12-15
 
 Client 1.43.3, daemon 3.44.0.

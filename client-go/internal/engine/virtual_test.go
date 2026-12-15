@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -226,5 +228,295 @@ func TestVirtualOnlyUnlinkPropagatesDelete(t *testing.T) {
 	}
 	if result.Deleted != 1 || len(nas.deleted) != 1 {
 		t.Fatalf("unlink must propagate exactly one deletion: %+v %v", result, nas.deleted)
+	}
+}
+
+func TestEvictMissingMaterializedFileNotResurrected(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	repo := cfg.LocalRepositoryID()
+	mtime := int64(1700000000000000000)
+	if err := store.RecordEntry(repo, "gone.txt", state.EntryState{Digest: digest("data"), Size: 4, MTimeNS: mtime, Causal: "dev-a:1"}); err != nil {
+		t.Fatal(err)
+	}
+	done, failures := EvictVirtualFiles(cfg, store, []string{"gone.txt"})
+	if len(done) != 0 {
+		t.Fatalf("missing backing must not be reported as evicted: done=%v", done)
+	}
+	if failures["gone.txt"] != errBackingMissing.Error() {
+		t.Fatalf("missing backing must report %q, got %q", errBackingMissing.Error(), failures["gone.txt"])
+	}
+	if _, err := os.Stat(filepath.Join(root, "gone.txt")); !os.IsNotExist(err) {
+		t.Fatalf("missing backing must stay absent: %v", err)
+	}
+	virtual, err := store.VirtualOnlySnapshot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := virtual["gone.txt"]; ok {
+		t.Fatalf("missing backing must not be resurrected as virtual_only: %+v", virtual)
+	}
+}
+
+func TestEvictAlreadyVirtualOnlyIsNoOpSuccess(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	repo := cfg.LocalRepositoryID()
+	mtime := int64(1700000000000000000)
+	entry := state.EntryState{Digest: digest("data"), Size: 4, MTimeNS: mtime, Causal: "dev-a:1"}
+	if err := store.RecordEntry(repo, "online.txt", entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetVirtualOnly(repo, "online.txt", entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkVirtualMaterialized(repo, "online.txt", time.Unix(0, mtime)); err != nil {
+		t.Fatal(err)
+	}
+	done, failures := EvictVirtualFiles(cfg, store, []string{"online.txt"})
+	if len(done) != 1 || done[0] != "online.txt" || len(failures) != 0 {
+		t.Fatalf("already online-only must be a no-op success: done=%v failures=%v", done, failures)
+	}
+	if _, err := os.Stat(filepath.Join(root, "online.txt")); !os.IsNotExist(err) {
+		t.Fatalf("online-only backing must stay absent: %v", err)
+	}
+	virtual, _ := store.VirtualOnlySnapshot(repo)
+	if got, ok := virtual["online.txt"]; !ok || got != entry {
+		t.Fatalf("existing placeholder must be preserved: %+v", virtual)
+	}
+	if snapshot, _ := store.VirtualMaterializedSnapshot(repo); len(snapshot) != 0 {
+		t.Fatalf("stale materialized row must be cleaned on no-op evict: %+v", snapshot)
+	}
+}
+
+func TestEvictNilGuards(t *testing.T) {
+	if done, failures := EvictVirtualFiles(nil, nil, []string{"a.txt"}); len(done) != 0 || failures["a.txt"] == "" {
+		t.Fatalf("nil cfg/store must fail cleanly: done=%v failures=%v", done, failures)
+	}
+}
+
+func TestEvictAndExpandPathsWithDotDotSubstring(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	repo := cfg.LocalRepositoryID()
+	mtime := int64(1700000000000000000)
+	for _, name := range []string{"a..b.txt", "report..pdf"} {
+		if err := store.RecordEntry(repo, name, state.EntryState{Digest: digest(name), Size: int64(len(name)), MTimeNS: mtime, Causal: "dev-a:1"}); err != nil {
+			t.Fatal(err)
+		}
+		backing := filepath.Join(root, name)
+		if err := os.WriteFile(backing, []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		when := time.Unix(0, mtime)
+		if err := os.Chtimes(backing, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := store.EntrySnapshot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ExpandEvictTargets(entries, []string{"a..b.txt"}); !reflect.DeepEqual(got, []string{"a..b.txt"}) {
+		t.Fatalf("ExpandEvictTargets(a..b.txt) = %v", got)
+	}
+	if got := ExpandEvictTargets(entries, []string{"../escape"}); len(got) != 0 {
+		t.Fatalf("parent traversal must still be refused: %v", got)
+	}
+	done, failures := EvictVirtualFiles(cfg, store, []string{"a..b.txt", "report..pdf"})
+	if len(failures) != 0 || !reflect.DeepEqual(done, []string{"a..b.txt", "report..pdf"}) {
+		t.Fatalf("dot-dot substring names must evict: done=%v failures=%v", done, failures)
+	}
+}
+
+func TestPinVirtualFilesRecordsBaselineAndClearsPlaceholder(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("virtual_files", true, false)
+	repo := cfg.LocalRepositoryID()
+	old := state.EntryState{Digest: digest("old"), Size: 3, MTimeNS: 1700000000000000000, Causal: "dev-a:9"}
+	if err := store.RecordEntry(repo, "a.txt", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetVirtualOnly(repo, "a.txt", old); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Unix(1700000100, 123)
+	backing := filepath.Join(root, "a.txt")
+	if err := os.WriteFile(backing, []byte("newdata"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(backing, when, when); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1700000200, 0)
+	pinned, failures := PinVirtualFiles(cfg, store, []string{"a.txt"}, now)
+	if len(failures) != 0 || len(pinned) != 1 || pinned[0] != "a.txt" {
+		t.Fatalf("pinned=%v failures=%v", pinned, failures)
+	}
+	entries, err := store.EntrySnapshot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := entries["a.txt"]
+	if got.Digest != digest("newdata") || got.Size != 7 || got.MTimeNS != when.UnixNano() {
+		t.Fatalf("baseline must match downloaded backing: %+v", got)
+	}
+	if got.Causal != old.Causal {
+		t.Fatalf("existing causal must be preserved: %q want %q", got.Causal, old.Causal)
+	}
+	virtual, _ := store.VirtualOnlySnapshot(repo)
+	if _, ok := virtual["a.txt"]; ok {
+		t.Fatalf("pinned file must leave virtual_only: %+v", virtual)
+	}
+	rows, _ := store.VirtualMaterializedSnapshot(repo)
+	if row, ok := rows["a.txt"]; !ok || !row.Pinned {
+		t.Fatalf("pinned materialized row missing: %+v", rows)
+	}
+
+	// Missing backing fails without clearing virtual_only or baseline.
+	if err := store.RecordEntry(repo, "missing.txt", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetVirtualOnly(repo, "missing.txt", old); err != nil {
+		t.Fatal(err)
+	}
+	pinned, failures = PinVirtualFiles(cfg, store, []string{"missing.txt"}, now)
+	if len(pinned) != 0 || failures["missing.txt"] == "" {
+		t.Fatalf("missing backing must fail: pinned=%v failures=%v", pinned, failures)
+	}
+	virtual, _ = store.VirtualOnlySnapshot(repo)
+	if _, ok := virtual["missing.txt"]; !ok {
+		t.Fatalf("failed pin must keep virtual_only: %+v", virtual)
+	}
+	entries, _ = store.EntrySnapshot(repo)
+	if entries["missing.txt"].Digest != old.Digest {
+		t.Fatalf("failed pin must not change baseline: %+v", entries["missing.txt"])
+	}
+}
+
+func TestPinVirtualFilesWaitsForVirtualPassLock(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("virtual_files", true, false)
+	repo := cfg.LocalRepositoryID()
+	if err := store.RecordEntry(repo, "a.txt", state.EntryState{Digest: digest("aaaa"), Size: 4, MTimeNS: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetVirtualOnly(repo, "a.txt", state.EntryState{Digest: digest("aaaa"), Size: 4, MTimeNS: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("aaaa"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	virtualPassMu.Lock()
+	result := make(chan map[string]string, 1)
+	go func() {
+		_, failures := PinVirtualFiles(cfg, store, []string{"a.txt"}, time.Now())
+		result <- failures
+	}()
+	select {
+	case failures := <-result:
+		virtualPassMu.Unlock()
+		t.Fatalf("PinVirtualFiles must wait for virtualPassMu, returned early: %v", failures)
+	case <-time.After(100 * time.Millisecond):
+	}
+	virtualPassMu.Unlock()
+	select {
+	case failures := <-result:
+		if len(failures) != 0 {
+			t.Fatalf("pin after unlock failed: %v", failures)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("PinVirtualFiles did not complete after unlock")
+	}
+}
+
+func TestPinTargetsRootExpandsLiveFilesAndSkipsLocal(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("virtual_files", true, false)
+	repo := cfg.LocalRepositoryID()
+	old := state.EntryState{Digest: digest("old"), Size: 3, MTimeNS: 1700000000000000000, Causal: "dev-a:3"}
+	for _, rel := range []string{"a.txt", "dir/b.txt"} {
+		if err := store.RecordEntry(repo, rel, old); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetVirtualOnly(repo, rel, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// dir/b.txt is already materialized locally and must not be downloaded.
+	localB := filepath.Join(root, "dir", "b.txt")
+	if err := os.MkdirAll(filepath.Dir(localB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localB, []byte("bbbb"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	download := func(rel string) error {
+		calls = append(calls, rel)
+		dst := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(dst, []byte("newa"), 0o600)
+	}
+	done, failures := PinTargets(cfg, store, []string{"."}, download, time.Now())
+	if len(failures) != 0 || len(done) != 1 || done[0] != "." {
+		t.Fatalf("done=%v failures=%v", done, failures)
+	}
+	if !reflect.DeepEqual(calls, []string{"a.txt"}) {
+		t.Fatalf("root pin must download only missing files: calls=%v", calls)
+	}
+	entries, _ := store.EntrySnapshot(repo)
+	if entries["a.txt"].Digest != digest("newa") || entries["a.txt"].Causal != old.Causal {
+		t.Fatalf("a.txt baseline wrong: %+v", entries["a.txt"])
+	}
+	if entries["dir/b.txt"].Digest != digest("bbbb") {
+		t.Fatalf("dir/b.txt baseline must match local backing: %+v", entries["dir/b.txt"])
+	}
+	virtual, _ := store.VirtualOnlySnapshot(repo)
+	if len(virtual) != 0 {
+		t.Fatalf("all pinned files must clear virtual_only: %+v", virtual)
+	}
+	rows, _ := store.VirtualMaterializedSnapshot(repo)
+	for _, rel := range []string{"a.txt", "dir/b.txt"} {
+		if row, ok := rows[rel]; !ok || !row.Pinned {
+			t.Fatalf("%s row must be pinned: %+v", rel, rows)
+		}
+	}
+}
+
+func TestRecordMaterializedBaselineMissingFile(t *testing.T) {
+	cfg, store, _ := setupTest(t)
+	if _, err := RecordMaterializedBaseline(cfg, store, "missing.txt"); !errors.Is(err, errBackingMissing) {
+		t.Fatalf("missing backing must wrap errBackingMissing, got %v", err)
+	}
+}
+
+func TestDetectMaterializedCleansStaleMissingBackingRows(t *testing.T) {
+	cfg, store, _ := setupTest(t)
+	cfg.Set("virtual_files", true, false)
+	repo := cfg.LocalRepositoryID()
+	when := time.Unix(1700000000, 0)
+	entry := state.EntryState{Digest: digest("data"), Size: 4, MTimeNS: when.UnixNano(), Causal: "dev-a:1"}
+	for _, rel := range []string{"gone.txt", "online.txt"} {
+		if err := store.RecordEntry(repo, rel, entry); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.MarkVirtualMaterialized(repo, rel, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SetVirtualOnly(repo, "online.txt", entry); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := store.EntrySnapshot(repo)
+	if err := detectVirtualMaterializedModifications(cfg, store, entries); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := store.VirtualMaterializedSnapshot(repo)
+	if len(rows) != 0 {
+		t.Fatalf("stale rows for missing backing must be deleted: %+v", rows)
+	}
+	virtual, _ := store.VirtualOnlySnapshot(repo)
+	if _, ok := virtual["online.txt"]; !ok {
+		t.Fatalf("placeholder registry must not be touched by row cleanup: %+v", virtual)
 	}
 }

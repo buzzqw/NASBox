@@ -65,6 +65,7 @@ type Runner struct {
 	cancelTransfer context.CancelFunc
 	lastPrune      time.Time
 	lastFullSync   time.Time
+	lastAutoEvict  time.Time
 	localSnapshot  *LocalSnapshot
 	watchReliable  func() bool
 	lastActivity   time.Time
@@ -698,6 +699,11 @@ func (r *Runner) Run(ctx context.Context) error {
 			(result.Uploaded+result.Downloads+result.Deleted > 0) {
 			r.emitCounts("notify", summary, counts)
 		}
+		// Auto-evict auto-materialized files whose post-sync grace period
+		// expired. Throttled: the candidate query is cheap, but there is no
+		// reason to run it on every pass. Runs after SyncPass returned, so
+		// virtualPassMu is free.
+		r.maybeAutoEvictVirtualFiles()
 		// A successful sync is the natural point for the rare full audit. It
 		// runs in its own goroutine so the UI and the next sync never block.
 		r.maybeAudit()
@@ -821,6 +827,27 @@ func (r *Runner) loadFullManifest() (map[string]classify.RemoteState, error) {
 	r.manifestRevision = revision
 	r.saveManifestRevision()
 	return copyRemoteManifest(manifest), nil
+}
+
+const autoEvictInterval = 5 * time.Minute
+
+// maybeAutoEvictVirtualFiles runs auto-eviction at most every five minutes
+// after a successful sync pass. No-op unless virtual-files mode is enabled
+// outside ghost mode and the store is available.
+func (r *Runner) maybeAutoEvictVirtualFiles() {
+	if r == nil || r.cfg == nil || r.store == nil ||
+		!r.cfg.Bool("virtual_files") || r.cfg.Ghost() {
+		return
+	}
+	now := time.Now()
+	r.mu.Lock()
+	if !r.lastAutoEvict.IsZero() && now.Sub(r.lastAutoEvict) < autoEvictInterval {
+		r.mu.Unlock()
+		return
+	}
+	r.lastAutoEvict = now
+	r.mu.Unlock()
+	_, _, _ = AutoEvictVirtualFiles(r.cfg, r.store, now)
 }
 
 // maybeAudit starts the scheduled integrity audit after a successful sync.

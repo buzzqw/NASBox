@@ -769,6 +769,42 @@ func (i *metadataIndex) manifestRows(changedOnly bool, since, current int64, ttl
 	return result, rows.Err()
 }
 
+// searchEntries iterates the live file rows without rendering or parsing the
+// full manifest. It applies the same tombstone cutoff predicate as manifestRows
+// and skips tombstones and internal paths, mirroring the rendered manifest.
+func (i *metadataIndex) searchEntries(ttlConfig string) ([]metadataEntry, error) {
+	cutoff := tombstoneCutoff(ttlConfig)
+	rows, err := i.db.Query(`
+		SELECT path, digest, size, mtime_ns, deleted, event_ts
+		FROM entry
+		WHERE (? = 0 OR deleted = 0 OR event_ts >= ?)
+		ORDER BY path`, cutoff, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]metadataEntry, 0, 256)
+	for rows.Next() {
+		var entry metadataEntry
+		var deleted int
+		if err := rows.Scan(
+			&entry.Path, &entry.Digest, &entry.Size, &entry.MTimeNS,
+			&deleted, &entry.EventTS,
+		); err != nil {
+			return nil, err
+		}
+		entry.Deleted = deleted != 0
+		if entry.Deleted || entry.Digest == "" || entry.Path == "" {
+			continue
+		}
+		if internalPath.MatchString(entry.Path) {
+			continue
+		}
+		result = append(result, entry)
+	}
+	return result, rows.Err()
+}
+
 func formatManifestEntry(entry metadataEntry) string {
 	fields := []string{
 		encodeField(entry.Path), encodeField(entry.Digest),

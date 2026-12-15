@@ -275,6 +275,11 @@ func syncPass(
 	if err != nil {
 		return result, err
 	}
+	// Auto-eviction tracking: record local edits of auto-materialized files
+	// before planning, so even a pass held by guards knows they are dirty.
+	if err := detectVirtualMaterializedModifications(cfg, store, entries); err != nil {
+		return result, err
+	}
 
 	mode := strings.ToLower(cfg.String("sync_mode"))
 	allowUpload := mode == "" || mode == "bidirectional" || mode == "push_only" || mode == "archive"
@@ -1003,6 +1008,13 @@ func syncPass(
 			// of immediate passes.
 			PendingDeletes.Set(nil)
 			result.DeletesLeft = len(deletions) - attempted
+		}
+	}
+	// Successful, unblocked pass: local edits whose new baseline now matches
+	// the backing file completed their sync and start the eviction timer.
+	if result.Blocked == "" {
+		if err := markVirtualMaterializedSynced(cfg, store, time.Now()); err != nil {
+			return result, err
 		}
 	}
 	return result, nil

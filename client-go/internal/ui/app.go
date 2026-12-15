@@ -284,6 +284,8 @@ type clientApp struct {
 	searchHits          []searchHit
 	searchSelected      string
 	searchTimer         *time.Timer
+	searchGen           uint64
+	searchRemoteLogged  bool
 	searchOpenBtn       *tipButton
 	searchFolderBtn     *tipButton
 	searchVersionsBtn   *tipButton
@@ -341,6 +343,9 @@ type clientApp struct {
 	selectedGroup    string
 	selectedVersion  string
 	selectedBrowse   string
+	// pendingReveal is the synced relative path a file-manager "reveal"
+	// request wants selected once its parent folder listing arrives.
+	pendingReveal string
 
 	// Redesigned shell (0.19): sidebar status, hero, live transfers, tray.
 	statusDot        *canvas.Circle
@@ -1700,6 +1705,7 @@ func (c *clientApp) refreshBrowse() {
 			if c.browseList != nil {
 				c.browseList.Refresh()
 			}
+			c.applyPendingReveal()
 		})
 	}()
 }
@@ -2522,6 +2528,7 @@ func (c *clientApp) finishDownload() {
 			}
 		}
 	}
+	c.drainPinQueue()
 }
 
 // browseEntryFor returns the listing entry of the folder being browsed, when

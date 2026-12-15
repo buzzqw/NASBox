@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -55,10 +57,58 @@ func (c *clientApp) onBrowseFolderPin() {
 	c.pinPath(relative)
 }
 
+// pinQueues holds pinPath requests that arrived while a transfer was
+// already running (for example a multi-file selection from the file
+// manager): each finishes before the next starts, so no selection is lost.
+var pinQueues = struct {
+	sync.Mutex
+	pending map[*clientApp][]string
+}{pending: map[*clientApp][]string{}}
+
+func (c *clientApp) queuePin(relative string) {
+	pinQueues.Lock()
+	pinQueues.pending[c] = append(pinQueues.pending[c], relative)
+	pinQueues.Unlock()
+}
+
+func (c *clientApp) dequeuePin() (string, bool) {
+	pinQueues.Lock()
+	defer pinQueues.Unlock()
+	queue := pinQueues.pending[c]
+	if len(queue) == 0 {
+		return "", false
+	}
+	next := queue[0]
+	if len(queue) == 1 {
+		delete(pinQueues.pending, c)
+	} else {
+		pinQueues.pending[c] = queue[1:]
+	}
+	return next, true
+}
+
+func (c *clientApp) drainPinQueue() {
+	if next, ok := c.dequeuePin(); ok {
+		c.pinPath(next)
+	}
+}
+
 func (c *clientApp) pinPath(relative string) {
+	if c.cfg == nil || !c.cfg.Bool("virtual_files") {
+		c.showDownloadNotice(tr("ui.virtual.not_enabled", nil))
+		c.appendLog(tr("ui.virtual.not_enabled", nil))
+		return
+	}
+	if c.ghostMode() {
+		msg := "modalità ghost: il pin non è consentito"
+		c.showDownloadNotice(msg)
+		c.appendLog(msg)
+		return
+	}
 	c.downloadMu.Lock()
 	if c.downloadBusy {
 		c.downloadMu.Unlock()
+		c.queuePin(relative)
 		return
 	}
 	c.downloadBusy, c.downloadPath = true, relative
@@ -67,15 +117,18 @@ func (c *clientApp) pinPath(relative string) {
 		c.browsePinBtn.Disable()
 	}
 	go func() {
-		err := transfer.DownloadRemotePath(c.client, c.syncTransfers(), relative)
-		if err == nil && c.store != nil {
-			// Registry rows must go only AFTER the files are safely in
-			// the backing tree; dropping them earlier would let a
-			// concurrent pass read the absence as a deletion.
-			if entries, snapErr := c.store.EntrySnapshot(c.cfg.LocalRepositoryID()); snapErr == nil {
-				for _, target := range engine.ExpandEvictTargets(entries, []string{relative}) {
-					_ = c.store.DeleteVirtualOnly(c.cfg.LocalRepositoryID(), target)
-				}
+		var err error
+		if c.store == nil {
+			err = fmt.Errorf("stato locale non disponibile")
+		} else {
+			// Download (expanding root/folders to individual live files),
+			// then record baselines and update the registry under the engine
+			// lock. Failures must not be reported as pin_done.
+			_, failures := engine.PinTargets(c.cfg, c.store, []string{relative}, func(rel string) error {
+				return transfer.DownloadRemotePath(c.client, c.syncTransfers(), rel)
+			}, time.Now())
+			if len(failures) > 0 {
+				err = fmt.Errorf("%s", formatPinFailures(relative, failures))
 			}
 		}
 		fyne.Do(func() {
@@ -85,14 +138,109 @@ func (c *clientApp) pinPath(relative string) {
 				c.appendLog(fmt.Sprintf("pin %s: %v", relative, err))
 				return
 			}
-			c.showDownloadNotice(tr("ui.virtual.pin_done", map[string]any{"path": relative}))
-			c.appendAction(tr("ui.virtual.pin_done", map[string]any{"path": relative}))
+			shown := relative
+			if shown == "" {
+				shown = "."
+			}
+			c.showDownloadNotice(tr("ui.virtual.pin_done", map[string]any{"path": shown}))
+			c.appendAction(tr("ui.virtual.pin_done", map[string]any{"path": shown}))
 			c.refreshBrowse()
 			if c.runner != nil {
 				c.runner.SyncNow()
 			}
 		})
 	}()
+}
+
+// formatPinFailures renders PinTargets failures deterministically for the
+// download notice/log.
+func formatPinFailures(relative string, failures map[string]string) string {
+	keys := make([]string, 0, len(failures))
+	for key := range failures {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if key == relative || (relative == "" && key == ".") {
+			parts = append(parts, failures[key])
+		} else {
+			parts = append(parts, key+": "+failures[key])
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+// splitRevealPath splits a synced relative path into its parent folder and
+// base name (the item to select in the Browse listing).
+func splitRevealPath(relative string) (dir, base string) {
+	relative = strings.Trim(strings.TrimSpace(relative), "/")
+	if index := strings.LastIndex(relative, "/"); index >= 0 {
+		return relative[:index], relative[index+1:]
+	}
+	return "", relative
+}
+
+// findBrowseEntry locates a name in a Browse listing.
+func findBrowseEntry(entries []remote.BrowseEntry, name string) (int, remote.BrowseEntry, bool) {
+	for index, entry := range entries {
+		if entry.Name == name {
+			return index, entry, true
+		}
+	}
+	return -1, remote.BrowseEntry{}, false
+}
+
+// revealInBrowse opens the Files area on the parent folder of relative and
+// selects the item (scrolling to it); a folder is entered instead.
+func (c *clientApp) revealInBrowse(relative string) {
+	relative = strings.Trim(strings.TrimSpace(relative), "/")
+	if relative == "" {
+		return
+	}
+	dir, _ := splitRevealPath(relative)
+	c.navigate(sectionFiles, filesTabBrowse)
+	c.pendingReveal = relative
+	if c.browsePath == dir && len(c.browseEntries) > 0 && !c.browseLoading {
+		c.applyPendingReveal()
+		return
+	}
+	c.browseTo(dir)
+}
+
+// applyPendingReveal completes a reveal once the target folder listing has
+// arrived: it selects and scrolls to the file, or enters it when it is a
+// folder. If the item is not in the listing the request is logged and dropped.
+func (c *clientApp) applyPendingReveal() {
+	if c.pendingReveal == "" {
+		return
+	}
+	relative := c.pendingReveal
+	dir, base := splitRevealPath(relative)
+	if dir != c.browsePath {
+		return
+	}
+	index, entry, ok := findBrowseEntry(c.browseEntries, base)
+	if !ok {
+		c.pendingReveal = ""
+		c.appendLog(fmt.Sprintf("reveal: %s non trovato in %s", base, valueOrDash(c.browsePath)))
+		return
+	}
+	if entry.Kind == "DIR" {
+		c.pendingReveal = ""
+		c.browseTo(relative)
+		return
+	}
+	c.pendingReveal = ""
+	c.selectedBrowse = entry.Name
+	c.downloadNotice = ""
+	if c.browseList != nil {
+		id := widget.ListItemID(index)
+		c.browseList.Select(id)
+		c.browseList.ScrollTo(id)
+	} else {
+		c.updateBrowseSelection()
+	}
 }
 
 // onBrowseEvict makes the selected file/folder online-only: removes the
@@ -119,9 +267,15 @@ func (c *clientApp) onBrowseFolderEvict() {
 }
 
 func (c *clientApp) evictPath(relative string) {
-	if !c.cfg.Bool("virtual_files") {
+	if c.cfg == nil || !c.cfg.Bool("virtual_files") {
 		c.showDownloadNotice(tr("ui.virtual.not_enabled", nil))
 		c.appendLog(tr("ui.virtual.not_enabled", nil))
+		return
+	}
+	if c.ghostMode() {
+		msg := "modalità ghost: evict non consentito"
+		c.showDownloadNotice(msg)
+		c.appendLog(msg)
 		return
 	}
 	if c.store == nil {
@@ -189,6 +343,10 @@ func (c *clientApp) fileRowMenu(relative string, isDir bool) []*fyne.MenuItem {
 // the preview for onlyPath, and only a successful preview enables the
 // destructive restore (after confirmation).
 func (c *clientApp) showPathRewindDialog(relative string) {
+	if c.ghostMode() {
+		c.appendLog("rewind: modalità ghost, operazione non consentita")
+		return
+	}
 	relative = strings.Trim(relative, "/")
 	if relative == "" || relative == "." {
 		// An empty scope here would silently widen to a whole-tree
@@ -279,6 +437,11 @@ func (c *clientApp) showPathRewindDialog(relative string) {
 	}
 	previewBtn = widget.NewButtonWithIcon(tr("ui.rewind.preview", nil), theme.SearchIcon(), preview)
 	executeBtn = widget.NewButtonWithIcon(tr("ui.rewind.restore", nil), theme.HistoryIcon(), func() {
+		if c.ghostMode() {
+			result.SetText("modalità ghost: rewind non consentito")
+			c.appendLog("rewind: modalità ghost, operazione non consentita")
+			return
+		}
 		if !ready {
 			result.SetText(tr("ui.rewind.preview_first", nil))
 			return

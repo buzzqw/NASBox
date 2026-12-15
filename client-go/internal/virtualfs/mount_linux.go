@@ -213,7 +213,15 @@ func (n *vnode) Open(ctx context.Context, flags uint32) (vfs.FileHandle, uint32,
 	if err != nil {
 		return nil, 0, vfs.ToErrno(err)
 	}
+	// Advisory shared lock while the file is open: the engine's evictor
+	// takes an exclusive non-blocking lock before removing a backing file
+	// and skips files that are currently open. Filesystems without flock
+	// support must not make opens fail, so errors are ignored.
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
 	n.fs.MarkOpen(n.rel)
+	if n.fs.onAccess != nil {
+		n.fs.onAccess(n.rel)
+	}
 	// O_APPEND is handled in Write (the backing fd is opened without it:
 	// os.File.WriteAt refuses append-mode files).
 	return &fileHandle{File: f, fs: n.fs, rel: n.rel, append: flags&syscall.O_APPEND != 0}, 0, 0
@@ -238,6 +246,9 @@ func (n *vnode) Create(ctx context.Context, name string, flags uint32, mode uint
 	if err != nil {
 		return nil, nil, 0, vfs.ToErrno(err)
 	}
+	// Advisory shared lock while the new file is open, like Open: the
+	// engine's evictor must not remove an open handle.
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
 	if !n.fillAttr(&out.Attr, rel) {
 		// Just created in backing; fill from the fresh stat.
 		if info, err := os.Lstat(backing); err == nil {
@@ -427,6 +438,9 @@ func (n *vnode) Rename(ctx context.Context, name string, newParent vfs.InodeEmbe
 	}
 	n.fs.MarkDeletedTree(srcRel)
 	n.fs.ClearDeleted(dstRel)
+	if n.fs.onRename != nil {
+		n.fs.onRename(srcRel, dstRel)
+	}
 	return 0
 }
 
@@ -542,6 +556,7 @@ func (h *fileHandle) Flush(ctx context.Context) syscall.Errno {
 
 func (h *fileHandle) Release(ctx context.Context) syscall.Errno {
 	h.fs.MarkClose(h.rel)
+	_ = syscall.Flock(int(h.Fd()), syscall.LOCK_UN)
 	if err := h.Close(); err != nil {
 		return syscall.EIO
 	}

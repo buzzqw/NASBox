@@ -41,13 +41,27 @@ func TestPrepareVirtualMountpoint(t *testing.T) {
 func TestVirtualSystemdUnit(t *testing.T) {
 	unit := virtualSystemdUnit("/home/user/.local/bin/nasbox-go")
 	for _, want := range []string{
-		"ExecStart=/home/user/.local/bin/nasbox-go mount",
+		`ExecStart="/home/user/.local/bin/nasbox-go" mount`,
 		"Restart=always",
 		"WantedBy=default.target",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("unit missing %q:\n%s", want, unit)
 		}
+	}
+}
+
+func TestVirtualSystemdUnitCustomConfigQuotingAndEscaping(t *testing.T) {
+	unit := virtualSystemdUnitWithConfig(`/opt/my app/nasbox%go`, `/home/u/my config/client%$"q\x.json`)
+	want := `ExecStart="/opt/my app/nasbox%%go" mount --config "/home/u/my config/client%%$$\"q\\x.json"`
+	if !strings.Contains(unit, want) {
+		t.Fatalf("unit missing quoted/escaped config command %q:\n%s", want, unit)
+	}
+	if got := virtualGUIRestartArgs("/tmp/custom client.json"); !reflect.DeepEqual(got, []string{"gui", "--config", "/tmp/custom client.json"}) {
+		t.Fatalf("restart GUI args = %v", got)
+	}
+	if got := virtualGUIRestartArgs(""); !reflect.DeepEqual(got, []string{"gui"}) {
+		t.Fatalf("default restart GUI args = %v", got)
 	}
 }
 
@@ -112,6 +126,7 @@ func TestExpandEvictTargets(t *testing.T) {
 		"dir/b.txt":      {Digest: "d2"},
 		"dir/sub/c.txt":  {Digest: "d3"},
 		"dir2/d.txt":     {Digest: "d4"},
+		"a..b.txt":       {Digest: "d5"},
 		"ghost.txt":      {Digest: ""}, // tombstone: never evicted
 		"untracked-note": {},           // no digest: skipped everywhere
 	}
@@ -121,11 +136,12 @@ func TestExpandEvictTargets(t *testing.T) {
 	}{
 		{[]string{"a.txt"}, []string{"a.txt"}},
 		{[]string{"dir"}, []string{"dir/b.txt", "dir/sub/c.txt"}},
-		{[]string{"."}, []string{"a.txt", "dir/b.txt", "dir/sub/c.txt", "dir2/d.txt"}},
+		{[]string{"."}, []string{"a..b.txt", "a.txt", "dir/b.txt", "dir/sub/c.txt", "dir2/d.txt"}},
 		{[]string{"nope"}, nil},
 		{[]string{"ghost.txt"}, nil},
 		{[]string{"a.txt", "dir2"}, []string{"a.txt", "dir2/d.txt"}},
 		{[]string{"../escape"}, nil},
+		{[]string{"a..b.txt"}, []string{"a..b.txt"}},
 	}
 	for _, tc := range cases {
 		got := expandEvictTargets(entries, tc.args)

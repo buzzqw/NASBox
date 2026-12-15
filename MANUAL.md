@@ -287,6 +287,24 @@ the download finishes in the background), and if the mountpoint ever stops
 responding the mount process exits and the service restarts it — a file
 manager must never be left hanging on the folder.
 
+**Automatic cleanup of materialized files.** A file downloaded automatically
+because you opened it online-only stays on this PC as long as you do not
+change it. If you edit it locally, once the edit is synchronized it becomes
+eligible and returns online-only after at most 24 hours
+(`virtual_auto_evict_hours`, default 24; `0` disables). Unsynced edits are
+never evicted, files pinned with **Keep on this PC** are never touched by
+this automatic cleanup, and files currently open in a program are skipped
+and retried later. Explicit **Make online-only** still works as before.
+
+**File-manager integration.** `nasbox-go integrate` installs the NASBox
+actions in Thunar, Nautilus/Caja, Nemo and Dolphin (context menu, multi-file
+selection): *Previous versions*, *Keep on this PC* (`nasbox-go pin`),
+*Make online-only* (`nasbox-go evict`, alias `virtual-evict`), *Open in
+NASBox* (`nasbox-go reveal`) and *Rewind to a date…*. When NASBox is
+already open the actions are routed to it over IPC; otherwise `pin`/`evict`
+run directly and `versions`/`reveal`/`rewind` start the app with the request.
+Errors are reported with the desktop notification if available.
+
 ## 9. Consultation mode (ghost)
 
 A PC can be used only to look at what is on the NAS and to transfer individual
@@ -316,10 +334,17 @@ The default mode is `normal`: an existing client keeps syncing exactly as before
 
 ## 10. The web interface
 
-The NAS daemon serves a web page so you can use your files from any browser, including
-your phone: browse, search, preview (images, PDF, audio, video, text), download, see
-previous versions, **upload** files by dragging them in, **rename** files and folders,
-**delete** them to the NAS trash, and **create folders**.
+The NAS daemon serves a complete web app so you can use your files from any
+browser, including your phone. It is Files-first like the desktop client:
+**File** (browse with sort and multi-select; a *Eliminati e versioni* view for
+the trash and previous versions, with **Ripristina**), **Recenti** (recently
+changed files), **Condivisi** (link management), **Cerca** and **Stato**.
+In *File* you can preview images (up to 10 MB, rendered by the browser — no
+thumbnails are generated on the NAS), text (first 64 KiB), PDF, audio and
+video; download; upload by dragging files **or whole folders** (each file is
+streamed with its own progress, cancel and retry, never overwriting: a name
+collision becomes `name (1).ext`); create folders; rename; delete to the NAS
+trash; and share.
 
 Turn it on in `server.conf` on the NAS:
 
@@ -331,29 +356,44 @@ WEB_PASSWORD=a-long-password
 
 then restart the daemon (`--restart`) and open `http://your-nas:8080`.
 
+- **Login**: the page shows its own login form (no browser password prompt).
+  After login a `NASBOX_SESSION` cookie keeps the session (HttpOnly,
+  SameSite=Strict, Secure on HTTPS); mutations also carry a session-bound
+  CSRF token and a same-origin check. *Esci* ends the session. The cookie
+  expires after 12 hours of inactivity or 7 days; changing `WEB_PASSWORD`
+  invalidates all sessions. Scripts can still use HTTP Basic on `/api/*`.
 - Without `WEB_PASSWORD` the page is **read-only** and only reachable from the NAS
   itself.
-- Files uploaded from the web reach all your PCs like any other file. If the name
-  already exists, the new file becomes `name (1).ext`: nothing is ever overwritten.
-- **Rename**, **Delete** and **New folder** appear when a password is configured.
-  Rename never overwrites: a name collision is refused. Delete moves files and
-  folders to the NAS trash and asks for confirmation, showing the number of files
-  for a folder; deleted files remain recoverable from history, while a deleted
-  folder is kept as a snapshot under the trash. An empty folder created from the
-  web appears on the other PCs once it contains at least one file.
-- **Share links**: the *Share* button creates a link (1, 7 or 30 days, or no
-  expiry) of three kinds: **download a file**, **browse/download a folder**
-  (you can navigate its subfolders from the link page), or **receive-only**
-  (anyone with the link gets an upload form that drops files into that
-  folder, named uniquely). An optional password protects any kind (the
-  browser prompts for it; only a salted hash is stored on the NAS).
-  *Shared links* lists, copies and **revokes** them, with download/upload
-  counters. Every served download and upload is appended to
+- Files uploaded from the web reach all your PCs like any other file. An empty
+  folder created from the web appears on the other PCs once it contains at
+  least one file.
+- **Delete** moves files and folders to the NAS trash after a confirmation
+  showing the size and file count; deleted files remain restorable, while a
+  deleted folder is kept as a snapshot under the trash. **Versions** lists the
+  previous copies of a file with download and restore.
+- **Share links**: the *Condividi* button (or the *Condivisi* page) creates a
+  link (1, 7 or 30 days, a custom date, or no expiry) of three kinds:
+  **download a file**, **browse/download a folder** (you can navigate its
+  subfolders from the link page; internal directories are never listed), or
+  **receive-only** (anyone with the link gets an upload page that drops files
+  into that folder, named uniquely). An optional password (at least 4
+  characters) protects any kind; only a PBKDF2 hash is stored on the NAS, and
+  older links are upgraded automatically on first successful use.
+  *Condivisi* lists, copies and **revokes** them, with download/upload
+  counters (complete downloads only, deduplicated per requester per day).
+  Every served download and upload is appended to
   `state/share-downloads.log` on the NAS (timestamp, link id, path, IP, size —
   never the token itself). `WEB_PUBLIC_URL` sets the address written into
   the links.
-- Other options: `WEB_MAX_UPLOAD_MB` (default 4096) and `WEB_TLS_CERT` / `WEB_TLS_KEY`
-  for HTTPS.
+- Other options: `WEB_MAX_UPLOAD_MB` (default 4096, per file; the browser
+  streams one file at a time with at most two concurrent uploads),
+  `WEB_TRUST_PROXY=true` (trust `X-Forwarded-For`/`X-Real-IP` from the
+  immediate peer — enable only behind a reverse proxy), and `WEB_TLS_CERT` /
+  `WEB_TLS_KEY` for HTTPS.
+- The web app itself is embedded in the daemon (no external CDN, no npm,
+  works offline) with a strict Content-Security-Policy and responsive
+  mobile layout. Status metrics are polled only while the *Stato* page is
+  visible (every 15 seconds).
 
 > **Important**: the page uses plain HTTP. Use it at home, or behind a VPN or an HTTPS
 > *reverse proxy*. **Do not open port 8080 to the Internet** without HTTPS: passwords
@@ -510,7 +550,7 @@ nasbox-go sync                     one sync pass
 nasbox-go doctor [--json]          diagnostics (read-only)
 nasbox-go diagnostics-bundle       support bundle for bug reports
 nasbox-go status | show            status / bring the window to the front
-nasbox-go versions <file>          previous versions of a file
+nasbox-go versions <file...>       previous versions of a file (first path opens)
 nasbox-go preview --manifest <f>   classify a manifest snapshot locally
 nasbox-go undo                     restore locally deleted files from trash
 nasbox-go confirm-delete           approve held-back mass deletions
@@ -521,8 +561,11 @@ nasbox-go remote-history           history entries stored on the NAS
 nasbox-go remote-restore <p> <sfx> restore a NAS history version locally
 nasbox-go prune-trash              empty the local trash
 nasbox-go prune-tombstones         forget old deletion markers
-nasbox-go mount [--mountpoint D]   online-only virtual mount (read-only)
+nasbox-go mount [--mountpoint D]   online-only virtual mount (read-write, read-only in ghost)
 nasbox-go unmount [D]              unmount the virtual mount
+nasbox-go pin <path...>            keep on this PC (download + pin in virtual mode)
+nasbox-go evict <path...>          make online-only (alias: virtual-evict)
+nasbox-go reveal <path...>         show the file in the NASBox Files view
 nasbox-go rewind --to <data> [--path <item>] [--execute]  preview/apply a rewind to a past date (one item only with --path)
 nasbox-go audit                    consistency audit against the NAS
 nasbox-go find-nas                 locate the NAS on the network
@@ -530,7 +573,7 @@ nasbox-go server-check             probe the NAS daemon
 nasbox-go bootstrap-check          check repository binding
 nasbox-go update-check | update-install
 nasbox-go server-update-check | server-update-install <ver>
-nasbox-go integrate [--remove]     file-manager menu entry
+nasbox-go integrate [--remove]     file-manager menu entries (5 actions, multi-select)
 ```
 
 Prefix any command with `-ghost` for browse-only mode (no automatic sync,
@@ -540,7 +583,11 @@ download or upload; some mutating commands are refused).
 |---|---|
 | PC configuration | `~/.config/sync-daemon/client.json` |
 | PC state, log and trash | `~/.local/state/sync-daemon/` |
+| Auto-eviction grace (virtual mode) | `virtual_auto_evict_hours` in `client.json` (default 24; `0` disables) |
 | NAS configuration | `server.conf` (next to the program) |
 
 On the NAS the useful commands are `--status`, `--print-config`, `--self-check`, `--restart`, `--stop`
-and `--run-once` (runs maintenance right now).
+and `--run-once` (runs maintenance right now). `--search QUERY [--limit N] [--path PREFIX]`
+searches the live NAS manifest (all files on the NAS, not only those synced on this
+PC); the desktop client uses it automatically when the daemon advertises the
+`manifest_search_v1` capability and falls back to the local index otherwise.

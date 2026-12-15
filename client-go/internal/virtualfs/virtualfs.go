@@ -71,6 +71,14 @@ type Options struct {
 	// mount (engine-integrated virtual mode: drop the virtual-only
 	// registry row so the engine reads the absence as a deletion).
 	OnUnlink func(rel string)
+	// OnRename, if set, is called after a successful rename with the old
+	// and new relative paths (engine-integrated virtual mode: clear stale
+	// materialized rows for the source subtree and the destination path).
+	OnRename func(srcRel, dstRel string)
+	// OnAccess, if set, is called after a successful Open of a backing
+	// file (virtual-only just materialized, or already materialized; also
+	// write opens). Used to update last-access metadata.
+	OnAccess func(rel string)
 	// Excluded, if set, reports paths the sync engine excludes. Mutating
 	// operations under excluded paths are refused (the engine would
 	// never propagate them, and renames across the boundary could strand
@@ -101,6 +109,8 @@ type FS struct {
 	fetch          FetchFunc
 	onMaterialized func(rel string, e Entry)
 	onUnlink       func(rel string)
+	onRename       func(srcRel, dstRel string)
+	onAccess       func(rel string)
 
 	mu         sync.Mutex
 	files      map[string]meta
@@ -137,6 +147,8 @@ func New(entries []Entry, opts Options) (*FS, error) {
 		fetch:          opts.Fetch,
 		onMaterialized: opts.OnMaterialized,
 		onUnlink:       opts.OnUnlink,
+		onRename:       opts.OnRename,
+		onAccess:       opts.OnAccess,
 		files:          map[string]meta{},
 		children:       map[string][]string{},
 		inoByPath:      map[string]uint64{".": 1},

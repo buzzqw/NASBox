@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>NASBox</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <section id="loginScreen" class="login-screen" hidden aria-label="Accesso">
+    <form id="loginForm" class="login-card" novalidate>
+      <div class="login-brand"><span class="brand-mark" aria-hidden="true"></span><span>NASBox</span></div>
+      <h1>Accedi</h1>
+      <p class="muted">Inserisci le credenziali configurate sul NAS.</p>
+      <label class="field" for="loginUser"><span>Utente</span>
+        <input id="loginUser" name="user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
+      </label>
+      <label class="field" for="loginPass"><span>Password</span>
+        <input id="loginPass" name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="loginError" class="form-error" role="alert" hidden></p>
+      <button id="loginSubmit" class="btn primary block" type="submit">Accedi</button>
+      <p class="muted small">Lascia vuoto il campo utente se sul server non è configurato <code>WEB_USER</code>.</p>
+    </form>
+  </section>
+
+  <div id="shell" class="app-shell" hidden>
+    <aside class="sidebar" aria-label="Navigazione">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>NASBox</span></div>
+      <nav class="side-nav" aria-label="Sezioni principali">
+        <button type="button" class="nav-item" data-page="files">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/></svg>
+          <span>File</span>
+        </button>
+        <button type="button" class="nav-item" data-page="recent">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3v6l5 2.6 1-1.7-4-2.1V7h-2z"/></svg>
+          <span>Recenti</span>
+        </button>
+        <button type="button" class="nav-item" data-page="shared">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M10.6 13.4a1 1 0 0 1 0-1.4l2.4-2.4a3 3 0 1 1 4.2 4.2l-1.8 1.8-1.4-1.4 1.8-1.8a1 1 0 0 0-1.4-1.4l-2.4 2.4a1 1 0 0 1-1.4 0zm2.8-2.8a1 1 0 0 1 0 1.4l-2.4 2.4a3 3 0 1 1-4.2-4.2l1.8-1.8 1.4 1.4-1.8 1.8a1 1 0 0 0 1.4 1.4l2.4-2.4a1 1 0 0 1 1.4 0z"/></svg>
+          <span>Condivisi</span>
+        </button>
+        <button type="button" class="nav-item" data-page="search">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M10 4a6 6 0 1 0 3.5 10.9l4.3 4.3 1.4-1.4-4.3-4.3A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+          <span>Cerca</span>
+        </button>
+      </nav>
+      <div class="side-foot">
+        <button type="button" class="nav-item" data-page="stato">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 13h4l3-7 4 12 3-5h4v2h-2.6l-4.1 6.8L9.9 10 8 14H3v-1z"/></svg>
+          <span>Stato</span>
+        </button>
+        <div class="side-meta">
+          <span id="versionBadge" class="muted small"></span>
+          <span id="modeBadge" class="badge warn" hidden>Sola lettura</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <form id="searchForm" class="topsearch" role="search">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M10 4a6 6 0 1 0 3.5 10.9l4.3 4.3 1.4-1.4-4.3-4.3A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+          <label class="visually-hidden" for="globalSearch">Filtra o cerca file</label>
+          <input id="globalSearch" type="search" placeholder="Filtra o cerca…" autocomplete="off" enterkeyhint="search">
+        </form>
+        <div class="top-actions">
+          <button id="btnUpload" type="button" class="btn primary">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M11 16V7.8L8.4 10.4 7 9l5-5 5 5-1.4 1.4L13 7.8V16h-2zM5 18h14v2H5z"/></svg>
+            <span>Carica</span>
+          </button>
+          <button id="btnNewFolder" type="button" class="btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6zm8 3v3H8v2h3v3h2v-3h3v-2h-3V9h-2z"/></svg>
+            <span>Nuova cartella</span>
+          </button>
+          <button id="btnRefresh" type="button" class="icon-btn" aria-label="Aggiorna" title="Aggiorna">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 5a7 7 0 0 1 6.3 4H16v2h5V6h-2v1.3A9 9 0 1 0 21 12h-2a7 7 0 1 1-7-7z"/></svg>
+          </button>
+          <button id="btnLogout" type="button" class="icon-btn" aria-label="Esci" title="Esci">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v-2H5V6h5V4zm5.6 3.6L17.4 9.4 15.8 11H20v2h-4.2l1.6 1.6-1.8 1.8L12 12l3.6-4.4z"/></svg>
+          </button>
+        </div>
+      </header>
+      <main id="view" class="view" tabindex="-1"></main>
+
+      <section id="statusPage" class="view status-page" hidden aria-label="Stato">
+        <div class="page-head">
+          <div><h1>Stato</h1><p class="muted">Salute del NAS e dello store chunk.</p></div>
+          <button id="btnStatusRefresh" type="button" class="btn">Aggiorna</button>
+        </div>
+        <div class="status-grid">
+          <article class="card">
+            <h2>NAS</h2>
+            <p class="big" id="stVersion">—</p>
+            <p class="muted" id="stRun">—</p>
+            <p class="muted" id="stRecovery">—</p>
+            <p class="muted" id="stTrash">—</p>
+          </article>
+          <article class="card">
+            <h2>Store chunk</h2>
+            <p class="big" id="stChunk">—</p>
+            <progress id="stChunkBar" max="100" value="0"></progress>
+            <p class="muted" id="stChunkMeta">—</p>
+            <p class="muted" id="stDedup">—</p>
+            <p class="muted" id="stFsck">—</p>
+          </article>
+          <article class="card">
+            <h2>Accesso web</h2>
+            <p class="big" id="stWeb">—</p>
+            <p class="muted" id="stMode">—</p>
+            <p class="muted" id="stLog">—</p>
+            <p class="muted" id="stData">—</p>
+          </article>
+          <article class="card">
+            <h2>Sistema</h2>
+            <p class="big" id="stUptime">—</p>
+            <p class="muted" id="stLoad">—</p>
+            <p class="muted" id="stMem">—</p>
+            <p class="muted" id="stDisk">—</p>
+            <p class="muted" id="stQueue">—</p>
+          </article>
+        </div>
+      </section>
+    </div>
+
+    <nav id="tabs" class="bottom-nav" aria-label="Sezioni">
+      <button type="button" class="tab-item" data-page="files">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/></svg>
+        <span>File</span>
+      </button>
+      <button type="button" class="tab-item" data-page="recent">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3v6l5 2.6 1-1.7-4-2.1V7h-2z"/></svg>
+        <span>Recenti</span>
+      </button>
+      <button type="button" class="tab-item" data-page="shared">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M10.6 13.4a1 1 0 0 1 0-1.4l2.4-2.4a3 3 0 1 1 4.2 4.2l-1.8 1.8-1.4-1.4 1.8-1.8a1 1 0 0 0-1.4-1.4l-2.4 2.4a1 1 0 0 1-1.4 0zm2.8-2.8a1 1 0 0 1 0 1.4l-2.4 2.4a3 3 0 1 1-4.2-4.2l1.8-1.8 1.4 1.4-1.8 1.8a1 1 0 0 0 1.4 1.4l2.4-2.4a1 1 0 0 1 1.4 0z"/></svg>
+        <span>Condivisi</span>
+      </button>
+      <button type="button" class="tab-item" data-page="search">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M10 4a6 6 0 1 0 3.5 10.9l4.3 4.3 1.4-1.4-4.3-4.3A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+        <span>Cerca</span>
+      </button>
+      <button type="button" class="tab-item" data-page="stato">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3 13h4l3-7 4 12 3-5h4v2h-2.6l-4.1 6.8L9.9 10 8 14H3v-1z"/></svg>
+        <span>Stato</span>
+      </button>
+    </nav>
+  </div>
+
+  <input id="fileInput" type="file" multiple hidden>
+  <div id="dropOverlay" class="drop-overlay" hidden>
+    <div class="drop-box"><strong>Rilascia per caricare</strong><span>I file e le cartelle verranno caricati nella cartella corrente.</span></div>
+  </div>
+  <section id="uploadTray" class="upload-tray" hidden aria-label="Caricamenti"></section>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="modalRoot"></div>
+</body>
+</html>

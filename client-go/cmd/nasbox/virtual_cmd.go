@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"strings"
 	"time"
 
 	"nasbox-go/internal/config"
@@ -263,74 +263,52 @@ func virtualDemigrate(args []string) {
 	fmt.Println("Avvia la GUI: il motore ripartira dalla cartella fisica.")
 }
 
-// virtualEvict makes tracked local files online-only: removes the backing
-// copy and registers the placeholder, without touching the NAS copy. The
-// engine then treats the file as present-remotely (no deletion, no
-// re-download) until it is opened again.
+// virtualEvict makes tracked local files online-only ("solo online"): the
+// GUI-routed path schedules the eviction inside the running app (store and
+// engine locks held there); with no GUI it falls back to the local engine.
+// The legacy command name "virtual-evict" is kept as an alias of "evict".
 func virtualEvict(args []string) {
-	cfgPath, rest := splitConfigFlag(args)
-	cfg, err := loadConfigFrom(cfgPath)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	if !cfg.Bool("virtual_files") {
-		fmt.Fprintln(os.Stderr, "virtual_files non attivo: esegui prima 'nasbox-go virtual-migrate'")
-		os.Exit(1)
-	}
-	// Bulk eviction must not race engine passes: a pass that snapshots
-	// the backing tree mid-evict could read a just-removed backing file
-	// (whose registry row is not in its snapshot yet) as a local
-	// deletion and propagate it to the NAS. The GUI button path pauses
-	// the runner instead; from the CLI, quit the GUI first.
-	if _, err := ipc.Send("status", ""); err == nil {
-		fmt.Fprintln(os.Stderr, "virtual-evict: GUI in esecuzione — chiudila prima (l'evict di massa deve avvenire a motore fermo)")
-		os.Exit(1)
-	}
-	if len(rest) == 0 {
-		fmt.Fprintln(os.Stderr, "uso: nasbox-go virtual-evict <percorso> [...]")
+	cfgPath, raw := splitConfigFlag(args)
+	if len(raw) == 0 {
+		fmt.Fprintln(os.Stderr, "uso: nasbox evict <percorso> [...]")
 		os.Exit(2)
 	}
-	store, err := state.Open(cfg)
+	cfg, err := loadConfigFrom(cfgPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		notifyActionErrors("evict", []string{err.Error()})
 		os.Exit(1)
 	}
-	defer store.Close()
-	repositoryID := cfg.LocalRepositoryID()
-	entries, err := store.EntrySnapshot(repositoryID)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	if err := checkEvictConfig(cfg); err != nil {
+		notifyActionError("evict", err.Error())
 		os.Exit(1)
 	}
-	// Arguments expand to tracked files: a file path evicts itself, a
-	// directory evicts every tracked file under it, "." evicts the whole
-	// tree. Untracked local-only files are never touched (they may not
-	// exist on the NAS at all).
-	targets := expandEvictTargets(entries, rest)
-	if len(targets) == 0 {
-		fmt.Fprintln(os.Stderr, "virtual-evict: nessun file tracciato corrisponde agli argomenti")
+	valid, pathErrors := parseActionPaths(cfg, raw, true)
+	failures := append([]string{}, pathErrors...)
+	if len(valid) == 0 {
+		notifyActionErrors("evict", failures)
 		os.Exit(1)
 	}
-	done, failures := engine.EvictVirtualFiles(cfg, store, targets)
-	for _, rel := range done {
-		if len(targets) <= 50 {
-			fmt.Printf("online-only: %s\n", rel)
+	accepted, ipcFailures, pending := routeOrLocalAction("evict", cfgPath, valid)
+	failures = append(failures, ipcFailures...)
+	done := accepted
+	if len(pending) > 0 {
+		localDone, localFailures := evictLocalPaths(cfg, pending)
+		done = append(done, localDone...)
+		for _, path := range pending {
+			if reason, ok := localFailures[path]; ok {
+				failures = append(failures, fmt.Sprintf("%s: %s", path, reason))
+			}
 		}
 	}
-	if len(targets) > 50 {
+	if len(done) <= 50 {
+		for _, rel := range done {
+			fmt.Printf("online-only: %s\n", rel)
+		}
+	} else {
 		fmt.Printf("online-only: %d file\n", len(done))
 	}
-	// Deterministic failure order for readable output.
-	failedPaths := make([]string, 0, len(failures))
-	for rel := range failures {
-		failedPaths = append(failedPaths, rel)
-	}
-	sort.Strings(failedPaths)
-	for _, rel := range failedPaths {
-		fmt.Fprintf(os.Stderr, "virtual-evict: %s: %s\n", rel, failures[rel])
-	}
 	if len(failures) > 0 {
+		notifyActionErrors("evict", failures)
 		os.Exit(1)
 	}
 }
@@ -341,10 +319,36 @@ func expandEvictTargets(entries map[string]state.EntryState, args []string) []st
 	return engine.ExpandEvictTargets(entries, args)
 }
 
+// systemdQuoteArg quotes one ExecStart argument and escapes systemd
+// specifier (%) and environment ($) expansion plus backslash/double-quote.
+func systemdQuoteArg(value string) string {
+	value = strings.ReplaceAll(value, "%", "%%")
+	value = strings.ReplaceAll(value, "$", "$$")
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `"`, `\"`)
+	return `"` + value + `"`
+}
+
+// systemdExecStart builds the ExecStart command line for the mount unit,
+// adding --config when a custom config file is in use.
+func systemdExecStart(exe, cfgPath string) string {
+	parts := []string{systemdQuoteArg(exe), "mount"}
+	if cfgPath != "" {
+		parts = append(parts, "--config", systemdQuoteArg(cfgPath))
+	}
+	return strings.Join(parts, " ")
+}
+
 // virtualSystemdUnit is the user unit that keeps the mount alive across
 // logins (same content as packaging/nasbox-virtual.service, with the
 // running binary's absolute path baked in).
 func virtualSystemdUnit(exe string) string {
+	return virtualSystemdUnitWithConfig(exe, "")
+}
+
+// virtualSystemdUnitWithConfig is virtualSystemdUnit with an optional custom
+// config path forwarded to the mount process.
+func virtualSystemdUnitWithConfig(exe, cfgPath string) string {
 	return fmt.Sprintf(`[Unit]
 Description=NASBox virtual (online-only) mount
 After=network-online.target
@@ -352,14 +356,24 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%s mount
+ExecStart=%s
 Restart=always
 RestartSec=10
 TimeoutStopSec=15s
 
 [Install]
 WantedBy=default.target
-`, exe)
+`, systemdExecStart(exe, cfgPath))
+}
+
+// virtualGUIRestartArgs builds the argv used to relaunch the GUI after
+// virtual-setup, forwarding a custom --config when one was given.
+func virtualGUIRestartArgs(cfgPath string) []string {
+	args := []string{"gui"}
+	if cfgPath != "" {
+		args = append(args, "--config", cfgPath)
+	}
+	return args
 }
 
 // virtualSetup is the one-shot path to a virtual-files PC: quit the GUI
@@ -437,7 +451,7 @@ func virtualSetup(args []string) {
 		unitDir := filepath.Join(home, ".config", "systemd", "user")
 		if err := os.MkdirAll(unitDir, 0o755); err == nil {
 			unitPath := filepath.Join(unitDir, "nasbox-virtual.service")
-			if err := os.WriteFile(unitPath, []byte(virtualSystemdUnit(exe)), 0o644); err == nil {
+			if err := os.WriteFile(unitPath, []byte(virtualSystemdUnitWithConfig(exe, cfgPath)), 0o644); err == nil {
 				_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
 				if err := exec.Command("systemctl", "--user", "enable", "--now", "nasbox-virtual.service").Run(); err != nil {
 					fmt.Fprintf(os.Stderr, "virtual-setup: avviso: systemctl enable --now: %v (avvia a mano con: nasbox-go mount)\n", err)
@@ -451,11 +465,12 @@ func virtualSetup(args []string) {
 	}
 	if guiWasRunning {
 		fmt.Println("virtual-setup: riavvio la GUI…")
+		guiArgs := virtualGUIRestartArgs(cfgPath)
 		var cmd *exec.Cmd
 		if setsidPath, lookErr := exec.LookPath("setsid"); lookErr == nil {
-			cmd = exec.Command(setsidPath, exe, "gui")
+			cmd = exec.Command(setsidPath, append([]string{exe}, guiArgs...)...)
 		} else {
-			cmd = exec.Command(exe, "gui")
+			cmd = exec.Command(exe, guiArgs...)
 		}
 		cmd.Stdout = nil
 		cmd.Stderr = nil

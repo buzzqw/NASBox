@@ -199,6 +199,16 @@ var schemaTableStatements = []string{
 		digest TEXT, size INTEGER, mtime_ns INTEGER, causal TEXT,
 		updated_at REAL NOT NULL, PRIMARY KEY (repository, path)
 	)`,
+	// Auto-materialized files opened through the virtual mount: tracks
+	// local edits and the auto-eviction deadline. Additive table: older
+	// clients opening the DB simply ignore it.
+	`CREATE TABLE IF NOT EXISTS virtual_materialized (
+		repository TEXT NOT NULL, path TEXT NOT NULL,
+		materialized_at REAL NOT NULL, last_access_at REAL NOT NULL,
+		pinned INTEGER NOT NULL DEFAULT 0, modified INTEGER NOT NULL DEFAULT 0,
+		evict_after REAL NOT NULL DEFAULT 0,
+		PRIMARY KEY (repository, path)
+	)`,
 }
 
 var schemaTableExpectations = []tableExpectation{
@@ -261,6 +271,11 @@ var schemaTableExpectations = []tableExpectation{
 		columns:    []string{"repository", "path", "digest", "size", "mtime_ns", "causal", "updated_at"},
 		primaryKey: []string{"repository", "path"},
 	},
+	{
+		name:       "virtual_materialized",
+		columns:    []string{"repository", "path", "materialized_at", "last_access_at", "pinned", "modified", "evict_after"},
+		primaryKey: []string{"repository", "path"},
+	},
 }
 
 var schemaIndexStatements = []string{
@@ -280,6 +295,9 @@ var schemaIndexStatements = []string{
 	// The Conflicts tab lists only open groups, ordered by original path.
 	`CREATE INDEX IF NOT EXISTS idx_conflict_group_open
 		ON conflict_group(repository, status, original_path)`,
+	// Auto-eviction candidate scan.
+	`CREATE INDEX IF NOT EXISTS idx_virtual_materialized_evict
+		ON virtual_materialized(repository, evict_after)`,
 }
 
 func (s *Store) init() error {
@@ -661,6 +679,9 @@ func (s *Store) ForgetPaths(repository string, paths []string) error {
 		if _, err := tx.Exec(`DELETE FROM virtual_only WHERE repository = ? AND path = ?`, repository, path); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`DELETE FROM virtual_materialized WHERE repository = ? AND path = ?`, repository, path); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -1021,7 +1042,7 @@ func (s *Store) PruneTombstones(repository, root string, cutoff time.Time) (int,
 		for _, path := range chunk {
 			args = append(args, path)
 		}
-		for _, table := range []string{"entry", "local_observation", "file_identity"} {
+		for _, table := range []string{"entry", "local_observation", "file_identity", "virtual_only", "virtual_materialized"} {
 			if _, execErr := tx.Exec(
 				`DELETE FROM `+table+` WHERE repository = ? AND path IN (`+placeholders+`)`, args...,
 			); execErr != nil {
@@ -1104,7 +1125,7 @@ func (s *Store) PruneExcluded(repository string, excluded func(string) bool) (in
 		for _, path := range chunk {
 			args = append(args, path)
 		}
-		for _, table := range []string{"entry", "local_observation", "file_identity", "pending", "virtual_only"} {
+		for _, table := range []string{"entry", "local_observation", "file_identity", "pending", "virtual_only", "virtual_materialized"} {
 			if _, execErr := tx.Exec(
 				`DELETE FROM `+table+` WHERE repository = ? AND path IN (`+placeholders+`)`, args...,
 			); execErr != nil {

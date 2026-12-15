@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var version = "3.44.0"
+var version = "3.45.0"
 
 // LoadVersion allows a versioned binary to report its own version through a
 // small sidecar file next to the executable. This is how --server-update-install
@@ -257,6 +257,8 @@ func Dispatch(ctx *Context, verb string, args []string) error {
 		return cmdManifestExport(ctx, args)
 	case "--manifest-get":
 		return cmdManifestGet(ctx, args)
+	case "--search":
+		return cmdManifestSearch(ctx, args)
 	case "--browse-list":
 		return cmdBrowseList(ctx, args)
 	case "--history-list":
@@ -365,6 +367,7 @@ Uso:
   nasbox-server -c FILE --self-check [--quick]
   nasbox-server -c FILE --manifest-export [SINCE]
   nasbox-server -c FILE --manifest-get PATH
+  nasbox-server -c FILE --search QUERY [--limit N] [--path PREFIX]
   nasbox-server -c FILE --file-states
   nasbox-server -c FILE --history-list
   nasbox-server -c FILE --restore-batch
