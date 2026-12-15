@@ -46,6 +46,13 @@ func newTestClient(t *testing.T) *clientApp {
 	c.bannerGo = func() {}
 	a.Settings().SetTheme(c.uiTheme)
 	c.window.SetContent(c.buildRoot())
+	// A debounced search left pending at the end of a test would fire during
+	// the next one (tests share the searchClientSearch seam), so stop it.
+	t.Cleanup(func() {
+		if c.searchTimer != nil {
+			c.searchTimer.Stop()
+		}
+	})
 	return c
 }
 

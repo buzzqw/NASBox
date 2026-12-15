@@ -93,7 +93,12 @@ func TestRunSearchCoalescesServerQueriesAndIgnoresStale(t *testing.T) {
 
 	oldDisable := disableBackgroundLoads
 	disableBackgroundLoads = false
-	t.Cleanup(func() { disableBackgroundLoads = oldDisable })
+	t.Cleanup(func() {
+		if c.searchTimer != nil {
+			c.searchTimer.Stop()
+		}
+		disableBackgroundLoads = oldDisable
+	})
 	oldSearch := searchClientSearch
 	t.Cleanup(func() { searchClientSearch = oldSearch })
 	oldDispatch := searchDispatch
@@ -208,7 +213,12 @@ func TestRunSearchClearsQueuedServerSearchWhenQueryCleared(t *testing.T) {
 
 	oldDisable := disableBackgroundLoads
 	disableBackgroundLoads = false
-	t.Cleanup(func() { disableBackgroundLoads = oldDisable })
+	t.Cleanup(func() {
+		if c.searchTimer != nil {
+			c.searchTimer.Stop()
+		}
+		disableBackgroundLoads = oldDisable
+	})
 	oldSearch := searchClientSearch
 	t.Cleanup(func() { searchClientSearch = oldSearch })
 	oldDispatch := searchDispatch
