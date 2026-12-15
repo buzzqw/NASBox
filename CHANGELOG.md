@@ -19,6 +19,17 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.36.1 - 2026-12-15
+
+Client 1.36.1, daemon 3.42.0 (unchanged). Patch del mount virtuale:
+
+- **File modificati dopo il mount leggibili.** Se un file cambia sul NAS
+  dopo la fotografia dell'indice, il download già verificato dal backend
+  viene accettato e la voce d'indice aggiornata (dimensione/mtime), invece
+  di fallire ogni apertura con EIO.
+- **Ownership corretta nel mount.** Listing e file mostrano uid/gid
+  dell'utente che ha montato, non root.
+
 ## 1.36.0 - 2026-12-15
 
 Client 1.36.0, daemon 3.42.0.

@@ -82,6 +82,32 @@ func TestEnsureCachedFetchesOnce(t *testing.T) {
 	}
 }
 
+func TestEnsureCachedAcceptsChangedRemoteContent(t *testing.T) {
+	// Index says 3 bytes, the NAS now has 7: a successful fetch is
+	// trusted (the backend verified it) and the index entry is refreshed
+	// instead of failing every open with EIO.
+	fetch := &fakeFetch{contents: map[string]string{"root.txt": "changed"}, calls: map[string]int{}}
+	fsys := newTestFS(t, fetch, 0)
+	p, err := fsys.EnsureCached("root.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(p)
+	if err != nil || string(content) != "changed" {
+		t.Fatalf("content: %q err=%v", content, err)
+	}
+	if size, _, _, _ := fsys.LookupMeta("root.txt"); size != 7 {
+		t.Fatalf("index size must be refreshed to 7, got %d", size)
+	}
+	// Second open is a cache hit with the refreshed size (no refetch).
+	if _, err := fsys.EnsureCached("root.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if fetch.calls["root.txt"] != 1 {
+		t.Fatalf("calls=%d, want 1", fetch.calls["root.txt"])
+	}
+}
+
 func TestEnsureCachedRefetchesOnSizeMismatch(t *testing.T) {
 	fetch := &fakeFetch{contents: map[string]string{"root.txt": "abc"}, calls: map[string]int{}}
 	fsys := newTestFS(t, fetch, 0)

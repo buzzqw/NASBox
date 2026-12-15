@@ -59,6 +59,7 @@ type FS struct {
 	pathLocks  map[string]*sync.Mutex
 	openCount  map[string]int
 	lastAccess map[string]time.Time
+	uid, gid   uint32 // set by Mount on Linux (display ownership)
 }
 
 // New builds the filesystem over the given remote entries. Directories are
@@ -188,8 +189,20 @@ func (f *FS) EnsureCached(rel string) (string, error) {
 		return "", fmt.Errorf("virtualfs: download %s: %w", rel, err)
 	}
 	info, err := os.Stat(dst)
-	if err != nil || !info.Mode().IsRegular() || info.Size() != m.size {
-		return "", fmt.Errorf("virtualfs: download %s incompleto (attesi %d byte)", rel, m.size)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("virtualfs: download %s non ha prodotto un file", rel)
+	}
+	if info.Size() != m.size {
+		// The file changed on the NAS after the mount-time snapshot. The
+		// fetch backend verified the downloaded bytes against the NAS's
+		// current state, so trust them and refresh the index entry
+		// instead of failing every open of a changed file.
+		f.mu.Lock()
+		cur := f.files[rel]
+		cur.size = info.Size()
+		cur.mtime = info.ModTime()
+		f.files[rel] = cur
+		f.mu.Unlock()
 	}
 	f.touch(rel)
 	f.evict()

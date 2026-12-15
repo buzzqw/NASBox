@@ -22,6 +22,8 @@ func (h *serverHandle) Unmount() error { return h.server.Unmount() }
 // Mount mounts the read-only virtual filesystem at mountpoint and serves
 // in the background (see go-fuse fs.Mount).
 func (f *FS) Mount(mountpoint string) (MountHandle, error) {
+	f.uid = uint32(os.Getuid())
+	f.gid = uint32(os.Getgid())
 	if err := os.MkdirAll(f.cacheDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -82,6 +84,8 @@ func (n *vnode) Getattr(ctx context.Context, fh vfs.FileHandle, out *fuse.AttrOu
 		return syscall.ENOENT
 	}
 	out.Ino = m.ino
+	out.Uid = n.fs.uid
+	out.Gid = n.fs.gid
 	out.Nlink = 1
 	out.Mtime = uint64(m.mtime.Unix())
 	out.Mtimensec = uint32(m.mtime.Nanosecond())
