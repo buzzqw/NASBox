@@ -34,7 +34,11 @@ func (f *FS) Mount(mountpoint string) (MountHandle, error) {
 		return nil, err
 	}
 	root := &vnode{fs: f, rel: "."}
-	mountOpts := fuse.MountOptions{FsName: "nasbox-virtual"}
+	// MaxBackground raises the kernel->daemon request queue far above the
+	// go-fuse default (12): file managers stat/open many files at once
+	// (thumbnails, scans) while fetches are in flight, and a shallow
+	// queue makes their threads block in fuse_chan_send behind downloads.
+	mountOpts := fuse.MountOptions{FsName: "nasbox-virtual", MaxBackground: 128}
 	if f.readOnly {
 		mountOpts.Options = []string{"ro"}
 	}

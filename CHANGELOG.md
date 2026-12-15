@@ -19,6 +19,16 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.41.1 - 2026-12-15
+
+Client 1.41.1, daemon 3.42.0 (unchanged).
+
+- **Mount FUSE: coda richieste molto più profonda** (`MaxBackground=128`
+  contro il default 12 di go-fuse). Con la coda bassa, un file manager che
+  enumera/apre molti file (thumbnail, scansioni) restava bloccato in
+  `fuse_chan_send` dietro ai download lunghi; ora listing e stat restano
+  reattivi anche mentre i fetch sono in corso.
+
 ## 1.41.0 - 2026-12-15
 
 Client 1.41.0, daemon 3.42.0 (unchanged).
