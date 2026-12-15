@@ -13,6 +13,31 @@ import (
 	"nasbox-go/internal/state"
 )
 
+func TestPrepareVirtualMountpoint(t *testing.T) {
+	mountpoint := filepath.Join(t.TempDir(), "mnt")
+	if err := prepareVirtualMountpoint(mountpoint); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(mountpoint, virtualMountMarker)); err != nil {
+		t.Fatalf("marker not created: %v", err)
+	}
+	// Idempotent on our own mountpoint.
+	if err := prepareVirtualMountpoint(mountpoint); err != nil {
+		t.Fatal(err)
+	}
+	// Refuses a non-empty foreign directory.
+	other := filepath.Join(t.TempDir(), "other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "file.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareVirtualMountpoint(other); err == nil {
+		t.Fatal("non-empty foreign mountpoint must be refused")
+	}
+}
+
 func TestVirtualSystemdUnit(t *testing.T) {
 	unit := virtualSystemdUnit("/home/user/.local/bin/nasbox-go")
 	for _, want := range []string{

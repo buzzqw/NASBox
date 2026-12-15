@@ -355,6 +355,7 @@ Type=simple
 ExecStart=%s mount
 Restart=on-failure
 RestartSec=10
+TimeoutStopSec=15s
 
 [Install]
 WantedBy=default.target

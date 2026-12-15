@@ -1443,27 +1443,52 @@ func canonicalDir(p string) string {
 	return abs
 }
 
+// lazyUnmountFuse detaches a (possibly dead) FUSE mount at mountpoint.
+func lazyUnmountFuse(mountpoint string) {
+	for _, tool := range []string{"fusermount3", "fusermount"} {
+		if path, lookErr := exec.LookPath(tool); lookErr == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = exec.CommandContext(ctx, path, "-uz", mountpoint).Run()
+			cancel()
+			break
+		}
+	}
+}
+
+// mountpointResponsive probes an existing mountpoint without ever
+// blocking forever: a mount left behind by a killed previous process
+// can hang stat/readdir indefinitely, so the probe runs behind a hard
+// timeout (same pattern as the GUI's mount state check).
+func mountpointResponsive(mountpoint string) bool {
+	done := make(chan bool, 1)
+	go func() {
+		_, err := os.ReadDir(mountpoint)
+		done <- err == nil
+	}()
+	select {
+	case ok := <-done:
+		return ok
+	case <-time.After(2 * time.Second):
+		return false
+	}
+}
+
 // prepareVirtualMountpoint creates the mountpoint if needed and refuses a
 // non-empty directory that is not one of our own (mounting would shadow
 // its contents).
 func prepareVirtualMountpoint(mountpoint string) error {
+	if _, err := os.Lstat(mountpoint); err == nil && !mountpointResponsive(mountpoint) {
+		// Dead mount from a killed previous process: detach it before
+		// any MkdirAll/ReadDir touches the path (those can block in the
+		// kernel on the dead connection).
+		lazyUnmountFuse(mountpoint)
+	}
 	if err := os.MkdirAll(mountpoint, 0o755); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(mountpoint)
 	if err != nil {
-		// A dead FUSE mount from an killed previous process answers
-		// stat/readdir with ENOTCONN ("transport endpoint not connected")
-		// and blocks remounting on the same path. Lazily detach it and
-		// start from the underlying empty directory again.
-		for _, tool := range []string{"fusermount3", "fusermount"} {
-			if path, lookErr := exec.LookPath(tool); lookErr == nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				_ = exec.CommandContext(ctx, path, "-uz", mountpoint).Run()
-				cancel()
-				break
-			}
-		}
+		lazyUnmountFuse(mountpoint)
 		if err := os.MkdirAll(mountpoint, 0o755); err != nil {
 			return err
 		}

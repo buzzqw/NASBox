@@ -19,6 +19,17 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.42.1 - 2026-12-15
+
+Client 1.42.1, daemon 3.42.0 (unchanged).
+
+- **Mount stantio: ripresa automatica.** Se il mountpoint punta a un
+  mount FUSE morto (processo precedente ucciso), la preparazione del
+  mount ora lo sonda con timeout prima di toccarlo e lo stacca in lazy
+  invece di restare appesa in una stat verso la connessione morta.
+  L'unità systemd del mount ha `TimeoutStopSec=15s` così uno stop non
+  resta appeso in attesa del keeper.
+
 ## 1.42.0 - 2026-12-15
 
 Client 1.42.0, daemon 3.42.0 (unchanged).
