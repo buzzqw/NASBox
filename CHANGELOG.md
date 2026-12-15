@@ -14,6 +14,22 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.34.2 - 2026-12-15
+
+Client 1.34.2, daemon 3.40.1 (unchanged).
+
+- **GUI: niente più 1 GB e più di RAM dopo giorni di attività.** Senza un
+  limite esplicito, il garbage collector di Go lascia crescere l'heap fino
+  al doppio dei dati vivi e restituisce le pagine libere al sistema
+  operativo con lentezza: una GUI aperta da più giorni arrivava a ~1,3 GB
+  di RSS (picco 2,1 GB) pur avendo poche centinaia di MB di dati vivi. Ora
+  il processo della GUI imposta un limite morbido di memoria
+  (`debug.SetMemoryLimit`, 384 MiB): vicino al limite il GC lavora di più e
+  restituisce memoria prima, ma le allocazioni oltre il limite riescono
+  comunque — un picco legittimo (manifest completo, trasferimento grande)
+  rallenta, non si blocca. Chi imposta `GOMEMLIMIT` nell'ambiente ha la
+  precedenza sul valore predefinito.
+
 ## 1.34.1 - 2026-12-08
 
 Client 1.34.1, daemon 3.40.1.

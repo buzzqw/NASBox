@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,27 @@ import (
 	"nasbox-go/internal/update"
 	"nasbox-go/internal/version"
 )
+
+// guiMemoryLimitBytes is the soft memory limit for the long-lived GUI
+// process. Without it the Go default (GOGC=100, no limit) lets the heap grow
+// to roughly twice the live set and returns freed pages to the OS only
+// lazily: after days of sync passes a GUI whose live data is a few hundred
+// MB was observed holding ~1.3 GB of RSS (2.1 GB at peak). The limit is
+// soft — allocations above it still succeed, the GC just works harder and
+// returns memory sooner — so a large legitimate burst (full manifest load,
+// big transfer) is slowed, never blocked. An explicit GOMEMLIMIT in the
+// environment always wins over this default.
+const guiMemoryLimitBytes = 384 << 20
+
+// applyGUIMemoryLimit sets the soft limit unless the user already chose one
+// through GOMEMLIMIT. It reports whether it applied the default.
+func applyGUIMemoryLimit() bool {
+	if _, set := os.LookupEnv("GOMEMLIMIT"); set {
+		return false
+	}
+	debug.SetMemoryLimit(guiMemoryLimitBytes)
+	return true
+}
 
 // ghostFlag is set by -ghost/--ghost anywhere on the command line. It lets a
 // normal installation start in consultation-only mode for one session without
@@ -1044,6 +1066,7 @@ func gui(args []string) {
 		os.Exit(1)
 	}
 	defer release()
+	applyGUIMemoryLimit()
 	if err := startupUpdateRecovery(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
