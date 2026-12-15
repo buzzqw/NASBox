@@ -493,8 +493,8 @@ func TestBinaryInsideSyncedTreeNeverWritesState(t *testing.T) {
 	}
 }
 
-// A binary in a directory the user cannot write (/usr/bin from the .deb) is
-// updated by the package manager: startup recovery must not try to open the
+// A binary in a directory the user cannot write (/usr/bin from the old .deb)
+// cannot be self-updated: startup recovery must not try to open the
 // state lock next to it ("permission denied" at every start) and Apply must
 // say how to update instead.
 func TestPackageManagedBinaryNeverTouchesState(t *testing.T) {

@@ -6884,8 +6884,8 @@
     "it": "Cartella esclusa dalla sync su questo PC: {path}"
   },
   "ui.update.package_managed": {
-    "en": "NASBox is installed by the package manager: update it with the package manager.",
-    "it": "NASBox è installato dal gestore pacchetti: aggiornalo con il gestore pacchetti."
+    "en": "NASBox is installed in a folder it cannot write (for example /usr/bin from the old .deb), so it cannot update itself. Reinstall it with install.sh from the release's tar.gz archive: it goes to ~/.local/bin and updates automatically from then on.",
+    "it": "NASBox è installato in una cartella che non può scrivere (per esempio /usr/bin del vecchio .deb), quindi non può aggiornarsi da solo. Reinstallalo con install.sh dall'archivio tar.gz della release: va in ~/.local/bin e da lì si aggiorna da solo."
   },
   "ui.settings.power_saving": {
     "en": "NAS power saving",

@@ -63,14 +63,18 @@ cp server.conf.example server.conf      # set SHARE_ROOT=/volume1/NASBox
 
 ## 3. Installing on a PC
 
-From the same release page download the `.deb` package or the `nasbox-go-<version>`
-program.
+From the same release page download `nasbox-go-<version>-linux-amd64.tar.gz`
+and run its installer. It needs no root and works on any distribution:
 
 ```bash
-sudo apt install ./nasbox-go_<version>_amd64.deb     # Debian / Ubuntu
-# or, for any distribution and without root:
-client-go/install.sh nasbox-go
+tar xzf nasbox-go-<version>-linux-amd64.tar.gz
+cd nasbox-go-<version>-linux-amd64
+./install.sh            # ./uninstall.sh removes it (settings and files stay)
 ```
+
+The program goes to `~/.local/bin`, with menu entries, icon and autostart, so it
+can update itself. If you still have the old `.deb` (up to 1.44.4), the installer
+tells you to remove it with `sudo apt remove nasbox-go`.
 
 Start **NASBox**. On first run a wizard asks for:
 
@@ -513,8 +517,8 @@ paths with parameters never end up in the file. It rotates by size:
 - **PC**: the app checks at startup and every few hours, verifies the detached
   Ed25519 signature of the manifest and the artifact hash, and goes back to the
   previous version by itself if the new one fails to start. A manifest without a
-  valid signature is refused. If you installed the `.deb` package, updates come
-  through your package manager. Manual check:
+  valid signature is refused. A copy in a folder you cannot write (such as
+  `/usr/bin` from the old `.deb`) cannot update itself: reinstall with `install.sh`. Manual check:
   *Settings → About → Check for updates*.
 - **NAS**: the daemon can be updated from the app (*Settings → About → Check for
   server update*) after you confirm.

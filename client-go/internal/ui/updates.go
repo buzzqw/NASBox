@@ -102,8 +102,9 @@ func (c *clientApp) installClientUpdate(manifest *update.Manifest, interactive b
 		c.appendAction(tr("ui.update.failed", map[string]any{"detail": err.Error()}))
 		return
 	}
-	// Installed by a package manager (e.g. /usr/bin from the .deb): the
-	// package manager updates it, not the built-in updater.
+	// Not writable (e.g. /usr/bin from the old .deb): the built-in updater
+	// cannot replace it; install.sh from the release archive moves it to
+	// ~/.local/bin.
 	if runtime.GOOS == "windows" || !osx.Writable(filepath.Dir(binary)) {
 		// On Windows a running .exe cannot be replaced in place: updates there
 		// are installed by hand until a dedicated installer exists.

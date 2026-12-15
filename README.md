@@ -127,7 +127,7 @@ automatic upload, download or delete.
 # Per-session consultation mode
 nasbox-go -ghost gui
 
-# Or use the launcher installed by the .deb / install.sh
+# Or use the launcher installed by install.sh
 nasbox-ghost
 ```
 
@@ -169,25 +169,26 @@ start it at boot with *Control Panel → Task Scheduler → Triggered Task → B
 
 ### 2. On each PC
 
-From the [latest release](https://github.com/buzzqw/NASBox/releases/latest), install
-the `.deb` package or use the standalone binary:
+From the [latest release](https://github.com/buzzqw/NASBox/releases/latest), download
+`nasbox-go-<version>-linux-amd64.tar.gz` and run its installer — no root needed:
 
 ```bash
-# Debian / Ubuntu
-sudo apt install ./nasbox-go_<version>_amd64.deb
-
-# Standalone Linux binary
-chmod +x nasbox-go-<version>
-mkdir -p ~/.local/bin
-cp nasbox-go-<version> ~/.local/bin/nasbox-go
-~/.local/bin/nasbox-go gui
+tar xzf nasbox-go-<version>-linux-amd64.tar.gz
+cd nasbox-go-<version>-linux-amd64
+./install.sh            # ./uninstall.sh removes it again
 ```
+
+It installs the program in `~/.local/bin/nasbox-go`, the menu entries
+(NASBox and NASBox GHOST), the icon and autostart at login. From there the app
+updates itself. Running `install.sh` again repairs or reinstalls; on a PC with
+the virtual folder it also repoints the mount service.
 
 The first-run wizard asks for the NAS address and SSH user, sets up the key and
 chooses the local folder. Drop a file into the folder: the other PCs follow.
 
-For menu entries, autostart and the `nasbox-ghost` launcher, run
-`client-go/install.sh ./nasbox-go-<version>` from a source checkout.
+Releases up to 1.44.4 also shipped a `.deb`. It installed into `/usr/bin`, where
+the app cannot update itself, so it is no longer built: run `install.sh` and then
+`sudo apt remove nasbox-go` (the installer reminds you).
 
 ### 3. From a browser
 
@@ -299,7 +300,8 @@ Run `nasbox-go` without arguments for the full client command list.
 
 The desktop app checks at startup and every few hours. It verifies the signed
 `go-stable` manifest and artifact hash, then rolls back automatically if the new
-version fails to start twice. `.deb` installations update through the package manager.
+version fails to start twice. A copy in a folder the user cannot write (such as
+`/usr/bin` from the old `.deb`) cannot update itself: reinstall it with `install.sh`.
 
 Manual checks:
 

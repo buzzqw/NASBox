@@ -96,7 +96,8 @@ nasbox-ghost version          # browse-only launcher mode
 5. Client update: `nasbox-go update-install` + GUI restart
    (122 and 134). Verify `nasbox-go version`.
 6. Tag `vX.Y.Z` and push it: the `package` workflow builds every asset
-   (client, `.deb`, daemon arm64/amd64 **with `.sha256` sidecars**) and
+   (client, Linux `tar.gz` with `install.sh` — tested by an install/uninstall
+   run in a scratch home — and daemon arm64/amd64 **with `.sha256` sidecars**) and
    creates the GitHub release. Verify the release exists before considering
    the version shipped, and check its changelog section is present (the
    workflow refuses a tag without one).

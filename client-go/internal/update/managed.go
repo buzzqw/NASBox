@@ -21,11 +21,12 @@ var ErrUnmanagedBinary = errors.New(
 		"installalo in ~/.local/bin/nasbox-go per abilitare gli aggiornamenti automatici")
 
 // ErrPackageManaged means the executable sits in a directory this user cannot
-// write, typically /usr/bin from the .deb: the package manager updates it,
+// write, typically /usr/bin from the old .deb: the updater cannot replace it,
 // and the update state/lock files cannot be created next to it.
 var ErrPackageManaged = errors.New(
-	"binario installato dal gestore di pacchetti (cartella non scrivibile): " +
-		"aggiornalo con il pacchetto, per esempio sudo apt install ./nasbox-go_<versione>_amd64.deb")
+	"binario in una cartella non scrivibile (es. /usr/bin del vecchio .deb): " +
+		"non puo' aggiornarsi da solo. Reinstallalo in ~/.local/bin con install.sh " +
+		"dall'archivio nasbox-go-<versione>-linux-amd64.tar.gz della release")
 
 // dirWritable is replaced in tests so they do not depend on file permissions
 // (a test running as root can write anywhere).

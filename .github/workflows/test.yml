@@ -58,3 +58,5 @@ jobs:
       - name: Test the shell-script daemon (pytest)
         run: python -m pytest -q
       - run: bash -n server/install.sh server/sync-daemon-server.sh server/uninstall.sh
+      - name: Shellcheck degli script di installazione del client
+        run: shellcheck client-go/install.sh client-go/uninstall.sh packaging/build-tarball-go.sh packaging/test-tarball-install.sh

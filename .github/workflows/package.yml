@@ -1,6 +1,7 @@
 name: Package NASBox
 
-# Every tag vX.Y.Z builds and attaches the desktop client, the Debian package,
+# Every tag vX.Y.Z builds and attaches the desktop client, the Linux install
+# archive (tar.gz with install.sh, user install in ~/.local),
 # the NAS daemon (arm64 and amd64) and, as an experimental extra, a Windows build.
 on:
   push:
@@ -72,14 +73,17 @@ jobs:
               > "../dist/nasbox-server-linux-$arch.sha256"
           done
           cp ../server/server.conf.example ../dist/server.conf.example
-      - name: Build Debian package
-        run: packaging/build-deb-go.sh "dist/nasbox-go-${{ steps.version.outputs.version }}"
+      - name: Build Linux install archive
+        # tar.gz con install.sh: installa in ~/.local, dove il client si
+        # aggiorna da solo (il vecchio .deb in /usr/bin non poteva).
+        run: packaging/build-tarball-go.sh "dist/nasbox-go-${{ steps.version.outputs.version }}"
+      - name: Test install/uninstall from the archive
+        run: packaging/test-tarball-install.sh "dist/nasbox-go-${{ steps.version.outputs.version }}-linux-amd64.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: nasbox-go
           path: |
             dist/nasbox-go-*
-            dist/nasbox-go_*.deb
             dist/nasbox-server-linux-*
             dist/server.conf.example
           if-no-files-found: error

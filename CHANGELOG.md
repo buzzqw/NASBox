@@ -19,6 +19,29 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.5 - 2026-12-15
+
+Client 1.44.5, daemon 3.45.0 (unchanged).
+
+- **Installazione Linux: archivio `tar.gz` con `install.sh` al posto del
+  `.deb`.** Il `.deb` metteva il binario in `/usr/bin`, dove il client non
+  può aggiornarsi da solo: ogni versione andava installata a mano con
+  `sudo`. Le release ora contengono `nasbox-go-<versione>-linux-amd64.tar.gz`
+  con binario, `install.sh`, `uninstall.sh`, launcher GHOST e icona.
+  `install.sh` (nessun root) installa in `~/.local/bin` con menu, icona e
+  avvio automatico, così il client si aggiorna da solo; rilanciato ripara
+  o reinstalla.
+- **`install.sh` gestisce il passaggio dal `.deb`.** Se trova il vecchio
+  pacchetto lo segnala e indica `sudo apt remove nasbox-go`; l'avvio
+  automatico utente sostituisce quello di sistema. Su un PC con la
+  cartella virtuale fa puntare `nasbox-virtual.service` al nuovo binario e
+  lo riavvia. `--uninstall` / `uninstall.sh` rimuove anche il servizio del
+  mount, lasciando configurazione, stato e file.
+- **CI:** l'archivio viene installato e disinstallato in una home
+  temporanea a ogni release; gli script passano `shellcheck`.
+- Il messaggio per un binario in una cartella non scrivibile ora spiega di
+  reinstallare con `install.sh` invece di rimandare al gestore pacchetti.
+
 ## 1.44.4 - 2026-12-15
 
 Client 1.44.4, daemon 3.45.0 (unchanged).
