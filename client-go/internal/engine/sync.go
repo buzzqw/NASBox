@@ -267,7 +267,12 @@ func syncPass(
 	// Virtual-only placeholders (phase 3): inject synthesized local
 	// entries for files present only on the NAS, so the planner does not
 	// read their absence from the backing tree as a local deletion.
-	if err := applyVirtualOnly(cfg, store, local, entries, manifest); err != nil {
+	// Serialize registry-sensitive work with in-process eviction for the
+	// rest of the pass (see EvictVirtualFiles).
+	virtualPassMu.Lock()
+	defer virtualPassMu.Unlock()
+	synthesizedVirtual, err := applyVirtualOnly(cfg, store, local, entries, manifest, identities)
+	if err != nil {
 		return result, err
 	}
 
@@ -522,7 +527,7 @@ func syncPass(
 	// stale row would "rename" it onto a path that is not on disk, and the
 	// next pass would then delete it from the NAS. The stored row is used
 	// only for the ctime hint on paths the scan actually found.
-	currentIdentities := renameCandidates(local, identities)
+	currentIdentities := renameCandidates(local, identities, synthesizedVirtual)
 	report := classify.Classify(missing, manifest, currentIdentities, ratio, minFiles)
 	report = dropRenamesOntoExistingFiles(client, report)
 	result.Missing = report.MissingTotal
@@ -1016,9 +1021,12 @@ func remoteDevice(causalText string) string {
 // Held). Stored identity rows for absent paths are deliberately dropped:
 // a rename target must exist on disk right now. The stored CtimeNS is kept
 // as a cosmetic reason hint ("digest+mtime") for paths in the scan.
-func renameCandidates(local map[string]localFile, stored map[string]state.Identity) map[string]classify.Identity {
+func renameCandidates(local map[string]localFile, stored map[string]state.Identity, synthesized map[string]bool) map[string]classify.Identity {
 	out := make(map[string]classify.Identity, len(local))
 	for path, current := range local {
+		if synthesized[path] {
+			continue // placeholder: no bytes on disk to rename onto
+		}
 		out[path] = classify.Identity{
 			Digest:  current.Digest,
 			Size:    current.Size,

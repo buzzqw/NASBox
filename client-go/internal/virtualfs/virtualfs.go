@@ -71,6 +71,15 @@ type Options struct {
 	// mount (engine-integrated virtual mode: drop the virtual-only
 	// registry row so the engine reads the absence as a deletion).
 	OnUnlink func(rel string)
+	// Excluded, if set, reports paths the sync engine excludes. Mutating
+	// operations under excluded paths are refused (the engine would
+	// never propagate them, and renames across the boundary could strand
+	// data locally while deleting the NAS source). Reads stay allowed.
+	Excluded func(rel string) bool
+}
+
+func (o Options) excluded(rel string) bool {
+	return o.Excluded != nil && o.Excluded(rel)
 }
 
 type meta struct {
@@ -86,6 +95,7 @@ type meta struct {
 type FS struct {
 	backingDir     string
 	readOnly       bool
+	excluded       func(rel string) bool
 	separateCache  bool
 	maxCacheBytes  int64
 	fetch          FetchFunc
@@ -121,6 +131,7 @@ func New(entries []Entry, opts Options) (*FS, error) {
 	f := &FS{
 		backingDir:     opts.BackingDir,
 		readOnly:       opts.ReadOnly,
+		excluded:       opts.Excluded,
 		separateCache:  opts.SeparateCache,
 		maxCacheBytes:  opts.MaxCacheBytes,
 		fetch:          opts.Fetch,
@@ -242,6 +253,12 @@ func (f *FS) Meta(rel string) (Entry, bool) {
 func (f *FS) isDeletedLocked(rel string) bool {
 	_, ok := f.deleted[rel]
 	return ok
+}
+
+// ExcludedPath reports whether mutating rel is refused because the sync
+// engine excludes it.
+func (f *FS) ExcludedPath(rel string) bool {
+	return f.excluded != nil && f.excluded(rel)
 }
 
 // IsDeleted reports a mount-local deletion tombstone.

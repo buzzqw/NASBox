@@ -181,6 +181,9 @@ func (n *vnode) Open(ctx context.Context, flags uint32) (vfs.FileHandle, uint32,
 	if n.fs.readOnly && acc != syscall.O_RDONLY {
 		return nil, 0, syscall.EROFS
 	}
+	if acc != syscall.O_RDONLY && n.fs.ExcludedPath(n.rel) {
+		return nil, 0, syscall.EACCES
+	}
 	if backing == nil {
 		// Virtual-only: materialize before serving (read or write).
 		if _, err := n.fs.EnsureCached(n.rel); err != nil {
@@ -214,6 +217,9 @@ func (n *vnode) Create(ctx context.Context, name string, flags uint32, mode uint
 		return nil, nil, 0, syscall.EROFS
 	}
 	rel := n.childRel(name)
+	if n.fs.ExcludedPath(rel) {
+		return nil, nil, 0, syscall.EACCES
+	}
 	if n.fs.IsDeleted(rel) {
 		n.fs.ClearDeleted(rel)
 	}
@@ -247,6 +253,9 @@ func (n *vnode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.E
 		return nil, syscall.EROFS
 	}
 	rel := n.childRel(name)
+	if n.fs.ExcludedPath(rel) {
+		return nil, syscall.EACCES
+	}
 	if _, _, _, exists := n.resolve(rel); exists {
 		if info, ok := n.fs.BackingStat(rel); ok && info.IsDir() {
 			return nil, syscall.EEXIST
@@ -284,6 +293,9 @@ func (n *vnode) Unlink(ctx context.Context, name string) syscall.Errno {
 		return syscall.EROFS
 	}
 	rel := n.childRel(name)
+	if n.fs.ExcludedPath(rel) {
+		return syscall.EACCES
+	}
 	_, backing, isDir, exists := n.resolve(rel)
 	if !exists {
 		return syscall.ENOENT
@@ -326,6 +338,9 @@ func (n *vnode) Rmdir(ctx context.Context, name string) syscall.Errno {
 		return syscall.EROFS
 	}
 	rel := n.childRel(name)
+	if n.fs.ExcludedPath(rel) {
+		return syscall.EACCES
+	}
 	if len(n.fs.Children(rel)) > 0 {
 		// Indexed or backing children remain.
 		if entries, err := os.ReadDir(n.fs.BackingPath(rel)); err != nil || len(entries) > 0 {
@@ -364,6 +379,12 @@ func (n *vnode) Rename(ctx context.Context, name string, newParent vfs.InodeEmbe
 	dstRel := dstParent.childRel(newName)
 	if srcRel == dstRel {
 		return 0
+	}
+	// Renames touching excluded paths are refused outright: the engine
+	// cannot see the destination, so an included->excluded rename would
+	// delete the NAS source and strand the data in an unsynced tree.
+	if n.fs.ExcludedPath(srcRel) || n.fs.ExcludedPath(dstRel) {
+		return syscall.EACCES
 	}
 	_, srcBacking, srcIsDir, srcExists := n.resolve(srcRel)
 	if !srcExists {
@@ -405,6 +426,9 @@ func (n *vnode) Rename(ctx context.Context, name string, newParent vfs.InodeEmbe
 func (n *vnode) Setattr(ctx context.Context, f vfs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	if n.fs.readOnly {
 		return syscall.EROFS
+	}
+	if n.fs.ExcludedPath(n.rel) {
+		return syscall.EACCES
 	}
 	applyToBacking := false
 	if info, ok := n.fs.BackingStat(n.rel); ok {

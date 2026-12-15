@@ -206,10 +206,11 @@ through the mount land in `~/NASBox` and sync through the normal engine
 with all its guards — exactly like editing the folder directly. The index
 refreshes itself whenever the NAS revision moves, so changes from other
 PCs appear without remounting. Two consequences to know: materialized
-files stay on disk (there is no evict-to-online-only yet — deleting a
-file from the backing folder is a normal local deletion), and in
-selectively-excluded folders writes affect only the local copy, as they
-would in the real folder.
+files stay on disk until you evict them (`virtual-evict`, below — deleting
+a file from the backing folder by hand is a normal local deletion and
+propagates), and in selectively-excluded folders writes affect only the
+local copy, as they would in the real folder. Mutations under excluded
+paths are refused by the mount itself (reads stay allowed).
 
 With `--read-only` you get the earlier phase-1 behavior instead: a
 separate bounded cache (`~/.local/state/sync-daemon/virtual-cache`, cap

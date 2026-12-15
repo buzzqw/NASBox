@@ -90,9 +90,23 @@ func virtualMigrate(args []string) {
 			os.Exit(1)
 		}
 	}
+	// Canonical disjointness before anything moves: backing and
+	// mountpoint must never overlap (mountpoint inside backing would
+	// nest the FUSE tree inside the synced tree).
+	if err := validateDisjointDirs(backing, mountpoint); err != nil {
+		fmt.Fprintln(os.Stderr, "virtual-migrate:", err)
+		os.Exit(1)
+	}
 	configFile := cfgPath
 	if configFile == "" {
 		configFile = config.DefaultPath()
+	}
+	// Backup BEFORE the rename: the recovery message below this point
+	// must always reference a backup that actually exists.
+	configBackup := ""
+	if content, err := os.ReadFile(configFile); err == nil {
+		configBackup = configFile + ".pre-virtual-" + time.Now().Format("20060102-150405")
+		_ = os.WriteFile(configBackup, content, 0o600)
 	}
 	if err := os.Rename(oldRoot, backing); err != nil {
 		fmt.Fprintf(os.Stderr, "spostamento %s -> %s fallito: %v\n", oldRoot, backing, err)
@@ -100,7 +114,7 @@ func virtualMigrate(args []string) {
 		os.Exit(1)
 	}
 	// Point of no return: from here, failures print recovery instructions.
-	recoverMsg := fmt.Sprintf("RECUPERO: rinomina %s in %s e ripristina il backup %s", backing, oldRoot, configFile+".pre-virtual-*")
+	recoverMsg := fmt.Sprintf("RECUPERO: rinomina %s in %s e ripristina il backup %s", backing, oldRoot, configBackup)
 	fail := func(err error) {
 		fmt.Fprintln(os.Stderr, "migrazione interrotta:", err)
 		fmt.Fprintln(os.Stderr, recoverMsg)
@@ -111,10 +125,6 @@ func virtualMigrate(args []string) {
 	}
 	if err := prepareVirtualMountpoint(mountpoint); err != nil {
 		fail(err)
-	}
-	if content, err := os.ReadFile(configFile); err == nil {
-		backup := configFile + ".pre-virtual-" + time.Now().Format("20060102-150405")
-		_ = os.WriteFile(backup, content, 0o600)
 	}
 	if err := cfg.Set("local_root", backing, true); err != nil {
 		fail(err)
@@ -145,6 +155,15 @@ func virtualEvict(args []string) {
 	}
 	if !cfg.Bool("virtual_files") {
 		fmt.Fprintln(os.Stderr, "virtual_files non attivo: esegui prima 'nasbox-go virtual-migrate'")
+		os.Exit(1)
+	}
+	// Bulk eviction must not race engine passes: a pass that snapshots
+	// the backing tree mid-evict could read a just-removed backing file
+	// (whose registry row is not in its snapshot yet) as a local
+	// deletion and propagate it to the NAS. The GUI button path pauses
+	// the runner instead; from the CLI, quit the GUI first.
+	if _, err := ipc.Send("status", ""); err == nil {
+		fmt.Fprintln(os.Stderr, "virtual-evict: GUI in esecuzione — chiudila prima (l'evict di massa deve avvenire a motore fermo)")
 		os.Exit(1)
 	}
 	if len(rest) == 0 {

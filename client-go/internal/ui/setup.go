@@ -96,11 +96,13 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 				return err
 			}
 		}
+		// Virtual keys persist unconditionally: apply() sets them false/""
+		// when the physical mode is chosen, and leaving a stale
+		// virtual_files=true from an earlier run would half-migrate the
+		// config on next launch.
 		keys := []string{
 			"local_root", "nas_lan", "nas_user", "ssh_port", "remote_prefix", "remote_server_script",
-		}
-		if virtualChosen {
-			keys = append(keys, "virtual_files", "virtual_mountpoint")
+			"virtual_files", "virtual_mountpoint",
 		}
 		for _, key := range keys {
 			if err := cfg.Set(key, cfg.Get(key), true); err != nil {

@@ -127,7 +127,7 @@ func TestApplyVirtualOnlyStaleCarryoverKeepsRegistry(t *testing.T) {
 	local := map[string]localFile{
 		"virt.txt": {Digest: "stale", Size: 999, MTimeNS: 1},
 	}
-	if err := applyVirtualOnly(cfg, store, local, entries, manifest); err != nil {
+	if _, err := applyVirtualOnly(cfg, store, local, entries, manifest, nil); err != nil {
 		t.Fatal(err)
 	}
 	virtual, err := store.VirtualOnlySnapshot(repo)
@@ -146,7 +146,7 @@ func TestApplyVirtualOnlyStaleCarryoverKeepsRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Correct the mtime to the remote one like a fetched file would have.
-	if err := applyVirtualOnly(cfg, store, local, entries, manifest); err != nil {
+	if _, err := applyVirtualOnly(cfg, store, local, entries, manifest, nil); err != nil {
 		t.Fatal(err)
 	}
 	virtual, err = store.VirtualOnlySnapshot(repo)

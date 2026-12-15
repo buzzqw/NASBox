@@ -19,6 +19,38 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.39.1 - 2026-12-15
+
+Client 1.39.1, daemon 3.42.0 (unchanged). Robustezza del modo virtuale:
+
+- **Evict serializzato con le passate del motore** (mutex di processo) e
+  in due fasi (prima i placeholder, poi la rimozione dei backing): niente
+  più finestre in cui un file evitto possa essere letto come cancellazione
+  locale. La CLI `virtual-evict` rifiuta di partire con la GUI attiva; la
+  GUI esegue l'evict sotto lo stesso lock. `ForgetPaths` e `PruneExcluded`
+  ripuliscono anche il registro `virtual_only`.
+- **Snapshot di scansione non più inquinato dai placeholder**: la mappa
+  trattenuta dal runner è una copia; i file sintetizzati non entrano nei
+  candidati rename e non mascherano scansioni incrementali successive. Se
+  un fetch atterra tra scansione e applicazione del registro, il file
+  viene improntato e inserito invece che rischiare una lettura come
+  cancellazione.
+- **Esclusioni applicate dal mount**: creazioni, scritture, rinomine,
+  cancellazioni e setattr sotto path esclusi dalla sync sono rifiutati
+  (`EACCES`) prima di qualsiasi materializzazione — niente più rename
+  incluso→escluso che cancella la sorgente sul NAS.
+- **Refresh indice riscritto sul modello del runner**: revisione letta
+  prima dell'export, reload completo su regressione/mismatch, cursore che
+  avanza solo a refresh riuscito. Lock del mount acquisito prima della
+  preparazione del mountpoint; secondo segnale = uscita forzata;
+  `unmount` di default punta alla cartella virtuale configurata in fase 3.
+- **Ghost**: `virtual-migrate`/`virtual-evict` sono rifiutati in modalità
+  ghost; la cache read-only deve stare fuori dal root sincronizzato
+  (validazione di disgiunzione). Backup della config scritto prima del
+  rename in migrazione.
+- Shippa `packaging/nasbox-virtual.service` (unità systemd utente per
+  l'avvio automatico del mount).
+
 ## 1.39.0 - 2026-12-15
 
 Client 1.39.0, daemon 3.42.0 (unchanged).

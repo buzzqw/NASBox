@@ -153,6 +153,18 @@ func incrementalConsistent(
 	return true
 }
 
+// cloneLocalFiles copies a scan map. The retained snapshot must never
+// alias the per-pass map: applyVirtualOnly injects synthesized
+// placeholder entries into the pass map, and those must not leak into
+// the snapshot the runner carries into later incremental scans.
+func cloneLocalFiles(in map[string]localFile) map[string]localFile {
+	out := make(map[string]localFile, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
 // localScan returns the local state for a pass and the snapshot to keep.
 func localScan(
 	cfg *config.Config, identities map[string]state.Identity, scope *ScanScope,
@@ -163,7 +175,7 @@ func localScan(
 		files, err := scanIncremental(cfg, identities, scope.Previous, scope.Dirty, &skipped)
 		if err == nil && incrementalConsistent(cfg, files, entries, manifest) {
 			return files, &LocalSnapshot{
-					files: files, FullAt: scope.Previous.FullAt, Complete: true, Skipped: skipped,
+					files: cloneLocalFiles(files), FullAt: scope.Previous.FullAt, Complete: true, Skipped: skipped,
 				},
 				fmt.Sprintf("incrementale(%d)", len(scope.Dirty)), nil
 		}
@@ -174,6 +186,6 @@ func localScan(
 		return nil, nil, "completa", err
 	}
 	return files, &LocalSnapshot{
-		files: files, FullAt: time.Now(), Complete: true, Skipped: skipped,
+		files: cloneLocalFiles(files), FullAt: time.Now(), Complete: true, Skipped: skipped,
 	}, "completa", nil
 }

@@ -1,0 +1,13 @@
+[Unit]
+Description=NASBox virtual (online-only) mount
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/nasbox-go mount
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

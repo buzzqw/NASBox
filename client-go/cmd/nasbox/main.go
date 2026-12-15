@@ -90,7 +90,7 @@ func extractGhostFlag(args []string) []string {
 // are not. A launcher must never turn "-ghost sync" into a full bidirectional pass.
 func ghostCommandAllowed(command string) bool {
 	switch command {
-	case "sync", "undo", "confirm-delete", "remote-restore", "prune-trash":
+	case "sync", "undo", "confirm-delete", "remote-restore", "prune-trash", "virtual-migrate", "virtual-evict":
 		return false
 	default:
 		return true
@@ -1418,6 +1418,27 @@ func virtualStateDir() string {
 
 const virtualMountMarker = ".nasbox-virtual-mount"
 
+// validateDisjointDirs refuses overlapping directory choices (equal or
+// nested either way), comparing canonical absolute paths.
+func validateDisjointDirs(a, b string) error {
+	ca, cb := canonicalDir(a), canonicalDir(b)
+	if ca == cb || strings.HasPrefix(ca, cb+string(filepath.Separator)) || strings.HasPrefix(cb, ca+string(filepath.Separator)) {
+		return fmt.Errorf("cartelle sovrapposte non ammesse: %s e %s", a, b)
+	}
+	return nil
+}
+
+func canonicalDir(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved
+	}
+	return abs
+}
+
 // prepareVirtualMountpoint creates the mountpoint if needed and refuses a
 // non-empty directory that is not one of our own (mounting would shadow
 // its contents).
@@ -1493,6 +1514,12 @@ func virtualMount(args []string) {
 		os.Exit(1)
 	}
 	client := remote.New(cfg)
+	// Read the revision BEFORE the full export (runner's rule): the
+	// cursor may lag the snapshot but must never jump ahead of it.
+	lastRev := 0
+	if status, statusErr := client.JournalStatus(); statusErr == nil {
+		lastRev, _ = strconv.Atoi(status["MANIFEST_REVISION"])
+	}
 	raw, err := client.ManifestExport("")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "manifest NAS non disponibile:", err)
@@ -1536,9 +1563,14 @@ func virtualMount(args []string) {
 			mountpoint = cfg.LocalRoot() + "-virtual"
 		}
 	}
-	if err := prepareVirtualMountpoint(mountpoint); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	if readOnly {
+		// The phase-1 cache must stay disjoint from the synced folder:
+		// fetch writes into it would otherwise land in the real tree
+		// while read-only mode promised they never would.
+		if err := validateDisjointDirs(backingDir, cfg.LocalRoot()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 	// Single-mount lock (separate from the GUI instance lock: the mount
 	// may run alongside the GUI).
@@ -1554,6 +1586,10 @@ func virtualMount(args []string) {
 	}
 	defer filelock.Unlock(lockFile)
 
+	if err := prepareVirtualMountpoint(mountpoint); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	maxCache := *cacheMBFlag
 	if maxCache < 0 {
 		maxCache = int64(cfg.Int("virtual_cache_max_mb"))
@@ -1593,6 +1629,9 @@ func virtualMount(args []string) {
 		ReadOnly:      readOnly,
 		SeparateCache: readOnly,
 		MaxCacheBytes: maxCacheBytes,
+		Excluded: func(rel string) bool {
+			return engine.ExcludedPath(cfg, rel)
+		},
 		Fetch: func(rel string) error {
 			return transfers.DownloadPath(rel)
 		},
@@ -1608,13 +1647,17 @@ func virtualMount(args []string) {
 			}
 			// Materialized: it is a real backing file now, no longer a
 			// placeholder (engine reads it from the backing scan).
-			_ = store.DeleteVirtualOnly(cfg.LocalRepositoryID(), rel)
+			if err := store.DeleteVirtualOnly(cfg.LocalRepositoryID(), rel); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: rimozione registro %s: %v\n", rel, err)
+			}
 		},
 		OnUnlink: func(rel string) {
 			if store == nil {
 				return
 			}
-			_ = store.DeleteVirtualOnly(cfg.LocalRepositoryID(), rel)
+			if err := store.DeleteVirtualOnly(cfg.LocalRepositoryID(), rel); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: rimozione registro %s (unlink): %v\n", rel, err)
+			}
 		},
 	})
 	if err != nil {
@@ -1635,17 +1678,46 @@ func virtualMount(args []string) {
 	fmt.Println("Ctrl+C o 'nasbox-go unmount' per smontare. L'indice si aggiorna da solo a ogni revisione NAS.")
 
 	// Index refresh: when the NAS manifest revision moves, replay the
-	// delta onto our manifest map and rebuild the FS index.
-	lastRev := 0
-	if status, statusErr := client.JournalStatus(); statusErr == nil {
-		lastRev, _ = strconv.Atoi(status["MANIFEST_REVISION"])
-	}
+	// delta onto our manifest map and rebuild the FS index. The cursor
+	// advances only after a successful Refresh; any mismatch (regressed
+	// revision, base mismatch, parse failure) falls back to a full reload
+	// read revision-first, exactly like the runner's loadManifest.
 	refreshSeconds := cfg.Int("virtual_refresh_seconds")
 	if refreshSeconds <= 0 {
 		refreshSeconds = 60
 	}
 	done := make(chan struct{})
 	defer close(done)
+	statusRev := func() (int, error) {
+		status, err := client.JournalStatus()
+		if err != nil {
+			return 0, err
+		}
+		return strconv.Atoi(status["MANIFEST_REVISION"])
+	}
+	reloadFull := func() {
+		revBefore, err := statusRev()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "virtualfs: refresh (stato): %v\n", err)
+			return
+		}
+		raw, err := client.ManifestExport("")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "virtualfs: refresh (export): %v\n", err)
+			return
+		}
+		parsed, err := remote.ParseManifest(raw)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "virtualfs: refresh (parse): %v\n", err)
+			return
+		}
+		if err := fsys.Refresh(entriesFromManifest(parsed)); err != nil {
+			fmt.Fprintf(os.Stderr, "virtualfs: refresh (indice): %v\n", err)
+			return
+		}
+		manifest = parsed
+		lastRev = revBefore
+	}
 	go func() {
 		ticker := time.NewTicker(time.Duration(refreshSeconds) * time.Second)
 		defer ticker.Stop()
@@ -1655,47 +1727,74 @@ func virtualMount(args []string) {
 				return
 			case <-ticker.C:
 			}
-			status, err := client.JournalStatus()
+			rev, err := statusRev()
 			if err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: refresh (stato): %v\n", err)
 				continue
 			}
-			rev, _ := strconv.Atoi(status["MANIFEST_REVISION"])
 			if rev == lastRev {
+				continue
+			}
+			if rev < lastRev {
+				reloadFull()
 				continue
 			}
 			raw, err := client.ManifestExport(strconv.Itoa(lastRev))
 			if err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: refresh (delta): %v\n", err)
 				continue
 			}
 			delta, err := remote.ParseManifestDelta(raw)
 			if err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: refresh (parse delta): %v\n", err)
+				reloadFull()
 				continue
 			}
-			if delta.FallbackFull || delta.BaseRevision != int64(lastRev) {
-				full, err := client.ManifestExport("")
-				if err != nil {
+			if delta.FallbackFull {
+				// The delta payload already is the complete replacement.
+				merged := remote.MergeDelta(nil, delta)
+				if err := fsys.Refresh(entriesFromManifest(merged)); err != nil {
+					fmt.Fprintf(os.Stderr, "virtualfs: refresh (indice): %v\n", err)
 					continue
 				}
-				parsed, err := remote.ParseManifest(full)
-				if err != nil {
-					continue
-				}
-				manifest = parsed
-			} else {
-				manifest = remote.MergeDelta(manifest, delta)
+				manifest = merged
+				lastRev = int(delta.CurrentRevision)
+				continue
 			}
+			if delta.BaseRevision != int64(lastRev) {
+				reloadFull()
+				continue
+			}
+			merged := remote.MergeDelta(manifest, delta)
+			if err := fsys.Refresh(entriesFromManifest(merged)); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: refresh (indice): %v\n", err)
+				continue
+			}
+			manifest = merged
 			lastRev = rev
-			_ = fsys.Refresh(entriesFromManifest(manifest))
 		}
 	}()
 
-	signals := make(chan os.Signal, 1)
+	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	waitDone := make(chan struct{})
 	go func() {
-		<-signals
-		_ = handle.Unmount()
+		handle.Wait()
+		close(waitDone)
 	}()
-	handle.Wait()
+	select {
+	case <-waitDone:
+	case <-signals:
+		_ = handle.Unmount()
+		select {
+		case <-waitDone:
+		case <-signals:
+			os.Exit(1)
+		case <-time.After(5 * time.Second):
+			os.Exit(1)
+		}
+	}
 }
 
 // virtualUnmount smonta il mount virtuale (default: <local_root>-virtual).
@@ -1718,7 +1817,13 @@ func virtualUnmount(args []string) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		target = cfg.LocalRoot() + "-virtual"
+		// Phase-3 installs mount the user's folder itself; transitional
+		// mode mounts beside the real folder.
+		if vm := cfg.String("virtual_mountpoint"); vm != "" {
+			target = vm
+		} else {
+			target = cfg.LocalRoot() + "-virtual"
+		}
 	}
 	for _, tool := range []string{"fusermount3", "fusermount"} {
 		path, err := exec.LookPath(tool)

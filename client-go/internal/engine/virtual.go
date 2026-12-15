@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"nasbox-go/internal/classify"
 	"nasbox-go/internal/config"
@@ -50,34 +51,61 @@ func ExpandEvictTargets(entries map[string]state.EntryState, args []string) []st
 	return out
 }
 
+// ExcludedPath reports whether the sync engine would exclude path
+// (user patterns, system rules, internal names). The FUSE layer uses it
+// to refuse mutations under excluded trees, whose backing changes the
+// engine would never propagate (see mount_linux.go guards).
+func ExcludedPath(cfg *config.Config, path string) bool {
+	return excluded(cfg, path)
+}
+
+// virtualPassMu serializes registry-sensitive engine work within this
+// process: a sync pass holds it from applyVirtualOnly to the end of the
+// pass, eviction holds it for the whole batch. Without it, an evict
+// landing between a pass's registry snapshot and its scan/planning
+// could make a just-evicted file read as a local deletion. Cross-process
+// (CLI evict vs running GUI) the CLI refuses to run with the GUI up, and
+// the mount process touches the registry only inside FUSE operations a
+// user drives explicitly.
+var virtualPassMu sync.Mutex
+
 // EvictVirtualFiles makes tracked files online-only: each backing copy
 // that still matches its baseline (size+mtime fast path, else digest) is
 // removed and the placeholder registered; anything else (untracked,
 // locally modified, unreadable) is left untouched and reported in
 // failures keyed by path. The NAS copy is never touched.
+//
+// Two-phase under virtualPassMu: verify + register everything first,
+// then remove backing files. A crash between phases leaves backing
+// files with registry rows (the next pass drops the rows as
+// materialized) — never a missing file without a placeholder.
 func EvictVirtualFiles(cfg *config.Config, store *state.Store, targets []string) (done []string, failures map[string]string) {
 	failures = map[string]string{}
+	virtualPassMu.Lock()
+	defer virtualPassMu.Unlock()
 	repository := cfg.LocalRepositoryID()
 	root := cfg.LocalRoot()
-	for _, rel := range targets {
-		baseline, ok := func() (state.EntryState, bool) {
-			entries, err := store.EntrySnapshot(repository)
-			if err != nil {
-				failures[rel] = err.Error()
-				return state.EntryState{}, false
-			}
-			e, ok := entries[rel]
-			return e, ok
-		}()
-		if _, failed := failures[rel]; failed {
-			continue
+	entries, err := store.EntrySnapshot(repository)
+	if err != nil {
+		for _, rel := range targets {
+			failures[rel] = err.Error()
 		}
+		return nil, failures
+	}
+	type pending struct {
+		rel      string
+		baseline state.EntryState
+		backing  string
+	}
+	var ready []pending
+	for _, rel := range targets {
+		baseline, ok := entries[rel]
 		if !ok || baseline.Digest == "" {
 			failures[rel] = "non tracciato da questo PC"
 			continue
 		}
 		backingFile := filepath.Join(root, filepath.FromSlash(rel))
-		if info, err := os.Stat(backingFile); err == nil {
+		if info, err := os.Lstat(backingFile); err == nil {
 			if !info.Mode().IsRegular() {
 				failures[rel] = "non e un file regolare"
 				continue
@@ -95,16 +123,30 @@ func EvictVirtualFiles(cfg *config.Config, store *state.Store, targets []string)
 				failures[rel] = "modificato in locale e non sincronizzato: sincronizza prima"
 				continue
 			}
-			if err := os.Remove(backingFile); err != nil {
-				failures[rel] = err.Error()
-				continue
-			}
-		}
-		if err := store.SetVirtualOnly(repository, rel, baseline); err != nil {
+		} else if !os.IsNotExist(err) {
 			failures[rel] = err.Error()
 			continue
 		}
-		done = append(done, rel)
+		ready = append(ready, pending{rel, baseline, backingFile})
+	}
+	for _, p := range ready {
+		if err := store.SetVirtualOnly(repository, p.rel, p.baseline); err != nil {
+			failures[p.rel] = err.Error()
+			continue
+		}
+		done = append(done, p.rel)
+	}
+	registered := make(map[string]bool, len(done))
+	for _, rel := range done {
+		registered[rel] = true
+	}
+	for _, p := range ready {
+		if !registered[p.rel] {
+			continue
+		}
+		if err := os.Remove(p.backing); err != nil && !os.IsNotExist(err) {
+			failures[p.rel] = err.Error()
+		}
 	}
 	return done, failures
 }
@@ -131,14 +173,16 @@ func applyVirtualOnly(
 	local map[string]localFile,
 	entries map[string]state.EntryState,
 	manifest map[string]classify.RemoteState,
-) error {
+	identities map[string]state.Identity,
+) (map[string]bool, error) {
+	synthesized := map[string]bool{}
 	if !cfg.Bool("virtual_files") {
-		return nil
+		return synthesized, nil
 	}
 	repository := cfg.LocalRepositoryID()
 	virtual, err := store.VirtualOnlySnapshot(repository)
 	if err != nil {
-		return err
+		return synthesized, err
 	}
 	for path, placeholder := range virtual {
 		// Materialized means a real regular file in the backing tree
@@ -148,15 +192,29 @@ func applyVirtualOnly(
 		// the following pass into a propagated deletion.
 		backingFile := filepath.Join(cfg.LocalRoot(), filepath.FromSlash(path))
 		if info, err := os.Lstat(backingFile); err == nil && info.Mode().IsRegular() {
-			if err := store.DeleteVirtualOnly(repository, path); err != nil {
-				return fmt.Errorf("virtual: rimozione registro %s: %w", path, err)
+			if _, inLocal := local[path]; !inLocal {
+				// Fetch landed between scan and now: fingerprint the
+				// real file so the planner sees the materialized copy
+				// instead of synthesizing (or worse, deleting) it.
+				if lf, scanErr := scanFile(backingFile, path, info, identities); scanErr == nil {
+					local[path] = lf
+					if err := store.DeleteVirtualOnly(repository, path); err != nil {
+						return synthesized, fmt.Errorf("virtual: rimozione registro %s: %w", path, err)
+					}
+					continue
+				}
+				// Unreadable right now: keep the row and synthesize below.
+			} else {
+				if err := store.DeleteVirtualOnly(repository, path); err != nil {
+					return synthesized, fmt.Errorf("virtual: rimozione registro %s: %w", path, err)
+				}
+				continue
 			}
-			continue
 		}
 		remoteState, ok := manifest[path]
 		if !ok || remoteState.Kind != "FILE" {
 			if err := store.DeleteVirtualOnly(repository, path); err != nil {
-				return fmt.Errorf("virtual: rimozione registro %s: %w", path, err)
+				return synthesized, fmt.Errorf("virtual: rimozione registro %s: %w", path, err)
 			}
 			continue
 		}
@@ -169,13 +227,13 @@ func applyVirtualOnly(
 		}
 		if placeholder != current {
 			if err := store.SetVirtualOnly(repository, path, current); err != nil {
-				return fmt.Errorf("virtual: aggiornamento registro %s: %w", path, err)
+				return synthesized, fmt.Errorf("virtual: aggiornamento registro %s: %w", path, err)
 			}
 			if err := store.RecordEntry(repository, path, current); err != nil {
-				return fmt.Errorf("virtual: baseline %s non aggiornata: %w", path, err)
+				return synthesized, fmt.Errorf("virtual: baseline %s non aggiornata: %w", path, err)
 			}
 			if err := store.RecordVirtualObservation(repository, path, current); err != nil {
-				return fmt.Errorf("virtual: osservazione %s non aggiornata: %w", path, err)
+				return synthesized, fmt.Errorf("virtual: osservazione %s non aggiornata: %w", path, err)
 			}
 			entries[path] = current
 			placeholder = current
@@ -183,6 +241,7 @@ func applyVirtualOnly(
 		local[path] = localFile{
 			Digest: placeholder.Digest, Size: placeholder.Size, MTimeNS: placeholder.MTimeNS,
 		}
+		synthesized[path] = true
 	}
-	return nil
+	return synthesized, nil
 }

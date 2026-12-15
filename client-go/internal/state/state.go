@@ -658,6 +658,9 @@ func (s *Store) ForgetPaths(repository string, paths []string) error {
 		if _, err := tx.Exec(`DELETE FROM local_observation WHERE repository = ? AND path = ?`, repository, path); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`DELETE FROM virtual_only WHERE repository = ? AND path = ?`, repository, path); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -1101,7 +1104,7 @@ func (s *Store) PruneExcluded(repository string, excluded func(string) bool) (in
 		for _, path := range chunk {
 			args = append(args, path)
 		}
-		for _, table := range []string{"entry", "local_observation", "file_identity", "pending"} {
+		for _, table := range []string{"entry", "local_observation", "file_identity", "pending", "virtual_only"} {
 			if _, execErr := tx.Exec(
 				`DELETE FROM `+table+` WHERE repository = ? AND path IN (`+placeholders+`)`, args...,
 			); execErr != nil {
