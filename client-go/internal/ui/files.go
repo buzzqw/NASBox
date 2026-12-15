@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -107,17 +108,50 @@ type browseFileStatus struct {
 	Warning bool
 }
 
-// Precomputed status icons (Dropbox-style overlays; no cloud icon exists
-// in fyne 2.7, Storage stands in for online-only).
-var (
-	browseIconSynced      = theme.NewSuccessThemedResource(theme.ConfirmIcon())
-	browseIconOnlineOnly  = theme.StorageIcon()
-	browseIconAvailable   = theme.ComputerIcon()
-	browseIconUploading   = theme.UploadIcon()
-	browseIconDownloading = theme.DownloadIcon()
-	browseIconConflict    = theme.NewWarningThemedResource(theme.WarningIcon())
-	browseIconError       = theme.NewErrorThemedResource(theme.ErrorIcon())
-)
+// Status icons are built lazily (sync.Once): themed resources touch the
+// current Fyne app, and package-level initialization would spam
+// "Attempt to access current Fyne app" errors from every CLI command
+// (the ui package is linked into the CLI binary too).
+var browseIcons struct {
+	once        sync.Once
+	synced      fyne.Resource
+	onlineOnly  fyne.Resource
+	available   fyne.Resource
+	uploading   fyne.Resource
+	downloading fyne.Resource
+	conflict    fyne.Resource
+	errorIcon   fyne.Resource
+}
+
+func browseIcon(kind browseStatusKind, uploading bool) fyne.Resource {
+	browseIcons.once.Do(func() {
+		browseIcons.synced = theme.NewSuccessThemedResource(theme.ConfirmIcon())
+		browseIcons.onlineOnly = theme.StorageIcon()
+		browseIcons.available = theme.ComputerIcon()
+		browseIcons.uploading = theme.UploadIcon()
+		browseIcons.downloading = theme.DownloadIcon()
+		browseIcons.conflict = theme.NewWarningThemedResource(theme.WarningIcon())
+		browseIcons.errorIcon = theme.NewErrorThemedResource(theme.ErrorIcon())
+	})
+	switch kind {
+	case browseStatusSynced:
+		return browseIcons.synced
+	case browseStatusOnlineOnly:
+		return browseIcons.onlineOnly
+	case browseStatusAvailable:
+		return browseIcons.available
+	case browseStatusSyncing:
+		if uploading {
+			return browseIcons.uploading
+		}
+		return browseIcons.downloading
+	case browseStatusConflict:
+		return browseIcons.conflict
+	case browseStatusError:
+		return browseIcons.errorIcon
+	}
+	return nil
+}
 
 func (c *clientApp) browseConflictStatus(relative string) bool {
 	for _, group := range c.confGroups {
@@ -152,39 +186,36 @@ func (c *clientApp) browseFileStatus(relative string, entry remote.BrowseEntry) 
 	}
 	if c.browseConflictStatus(relative) {
 		return browseFileStatus{
-			Kind: browseStatusConflict, Icon: browseIconConflict,
+			Kind: browseStatusConflict, Icon: browseIcon(browseStatusConflict, false),
 			Label:   tr("ui.file.status_conflict", nil),
 			Hint:    tr("ui.file.status_conflict_hint", nil),
 			Warning: true,
 		}
 	}
 	if active, uploading := c.browseTransferStatus(relative); active != "" {
-		icon := browseIconDownloading
-		if uploading {
-			icon = browseIconUploading
-		}
+		icon := browseIcon(browseStatusSyncing, uploading)
 		return browseFileStatus{Kind: browseStatusSyncing, Icon: icon, Label: active, Hint: tr("ui.file.status_transfer_hint", nil)}
 	}
 	root := strings.TrimSpace(c.cfg.LocalRoot())
 	if root == "" {
-		return browseFileStatus{Kind: browseStatusOnlineOnly, Icon: browseIconOnlineOnly, Label: tr("ui.file.status_remote_only", nil), Hint: tr("ui.file.status_remote_hint", nil)}
+		return browseFileStatus{Kind: browseStatusOnlineOnly, Icon: browseIcon(browseStatusOnlineOnly, false), Label: tr("ui.file.status_remote_only", nil), Hint: tr("ui.file.status_remote_hint", nil)}
 	}
 	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(relative)))
 	if err != nil || !info.Mode().IsRegular() {
-		return browseFileStatus{Kind: browseStatusOnlineOnly, Icon: browseIconOnlineOnly, Label: tr("ui.file.status_remote_only", nil), Hint: tr("ui.file.status_remote_hint", nil)}
+		return browseFileStatus{Kind: browseStatusOnlineOnly, Icon: browseIcon(browseStatusOnlineOnly, false), Label: tr("ui.file.status_remote_only", nil), Hint: tr("ui.file.status_remote_hint", nil)}
 	}
 	if info.Size() != entry.Size {
 		return browseFileStatus{
-			Kind: browseStatusError, Icon: browseIconError,
+			Kind: browseStatusError, Icon: browseIcon(browseStatusError, false),
 			Label:   tr("ui.file.status_not_synced", nil),
 			Hint:    tr("ui.file.status_not_synced_hint", nil),
 			Warning: true,
 		}
 	}
 	if c.ghost {
-		return browseFileStatus{Kind: browseStatusAvailable, Icon: browseIconAvailable, Label: tr("ui.file.status_available", nil), Hint: tr("ui.file.status_available_hint", nil)}
+		return browseFileStatus{Kind: browseStatusAvailable, Icon: browseIcon(browseStatusAvailable, false), Label: tr("ui.file.status_available", nil), Hint: tr("ui.file.status_available_hint", nil)}
 	}
-	return browseFileStatus{Kind: browseStatusSynced, Icon: browseIconSynced, Label: tr("ui.file.status_synced", nil), Hint: tr("ui.file.status_synced_hint", nil)}
+	return browseFileStatus{Kind: browseStatusSynced, Icon: browseIcon(browseStatusSynced, false), Label: tr("ui.file.status_synced", nil), Hint: tr("ui.file.status_synced_hint", nil)}
 }
 
 func (c *clientApp) browseEntryByName(name string) (remote.BrowseEntry, bool) {

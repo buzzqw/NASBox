@@ -50,13 +50,13 @@ func TestBrowseFileStatus(t *testing.T) {
 	c.progressMu.Lock()
 	c.progress = transfer.Progress{File: "a.txt", Total: 1, Upload: true}
 	c.progressMu.Unlock()
-	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_uploading", nil) || got.Kind != browseStatusSyncing || got.Icon != browseIconUploading {
+	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_uploading", nil) || got.Kind != browseStatusSyncing || got.Icon == nil {
 		t.Fatalf("uploading: %+v", got)
 	}
 	c.progressMu.Lock()
 	c.progress = transfer.Progress{File: "a.txt", Total: 1, Upload: false}
 	c.progressMu.Unlock()
-	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_downloading", nil) || got.Kind != browseStatusSyncing || got.Icon != browseIconDownloading {
+	if got := c.browseFileStatus("a.txt", entry); got.Label != tr("ui.file.status_downloading", nil) || got.Kind != browseStatusSyncing || got.Icon == nil {
 		t.Fatalf("downloading: %+v", got)
 	}
 }

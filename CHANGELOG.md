@@ -19,6 +19,16 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.40.2 - 2026-12-15
+
+Client 1.40.2, daemon 3.42.0 (unchanged).
+
+- **Niente più spam "Fyne error" dai comandi CLI.** Le icone di stato
+  themed erano variabili di pacchetto inizializzate prima che esistesse
+  un'app Fyne, così ogni comando (`version`, `status`, …) stampava errori
+  sullo stderr. Ora le icone sono costruite lazy alla prima richiesta
+  dalla GUI.
+
 ## 1.40.1 - 2026-12-15
 
 Client 1.40.1, daemon 3.42.0 (unchanged).
