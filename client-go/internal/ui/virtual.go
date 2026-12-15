@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/dialog"
 
 	"nasbox-go/internal/engine"
 	"nasbox-go/internal/transfer"
@@ -32,7 +33,25 @@ func (c *clientApp) onBrowsePin() {
 	if c.selectedBrowse == "" {
 		return
 	}
-	relative := c.joinBrowsePath(c.selectedBrowse)
+	c.pinPath(c.joinBrowsePath(c.selectedBrowse))
+}
+
+// onBrowseFolderPin pins the folder currently shown in Browse (the
+// navigation header buttons, as opposed to the selection buttons).
+func (c *clientApp) onBrowseFolderPin() {
+	relative := c.browsePath
+	if relative == "" {
+		dialog.ShowConfirm(tr("ui.virtual.pin_all_title", nil), tr("ui.virtual.pin_all_body", nil), func(ok bool) {
+			if ok {
+				c.pinPath("")
+			}
+		}, c.window)
+		return
+	}
+	c.pinPath(relative)
+}
+
+func (c *clientApp) pinPath(relative string) {
 	c.downloadMu.Lock()
 	if c.downloadBusy {
 		c.downloadMu.Unlock()
@@ -78,6 +97,24 @@ func (c *clientApp) onBrowseEvict() {
 	if c.selectedBrowse == "" {
 		return
 	}
+	c.evictPath(c.joinBrowsePath(c.selectedBrowse))
+}
+
+// onBrowseFolderEvict evicts the folder currently shown in Browse.
+func (c *clientApp) onBrowseFolderEvict() {
+	relative := c.browsePath
+	if relative == "" {
+		dialog.ShowConfirm(tr("ui.virtual.evict_all_title", nil), tr("ui.virtual.evict_all_body", nil), func(ok bool) {
+			if ok {
+				c.evictPath("")
+			}
+		}, c.window)
+		return
+	}
+	c.evictPath(relative)
+}
+
+func (c *clientApp) evictPath(relative string) {
 	if !c.cfg.Bool("virtual_files") {
 		c.showDownloadNotice(tr("ui.virtual.not_enabled", nil))
 		c.appendLog(tr("ui.virtual.not_enabled", nil))
@@ -86,7 +123,6 @@ func (c *clientApp) onBrowseEvict() {
 	if c.store == nil {
 		return
 	}
-	relative := c.joinBrowsePath(c.selectedBrowse)
 	go func() {
 		entries, err := c.store.EntrySnapshot(c.cfg.LocalRepositoryID())
 		if err != nil {

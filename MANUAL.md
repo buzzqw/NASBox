@@ -265,6 +265,10 @@ that applies to the backing tree as usual.
 On Linux the mount needs FUSE (`fusermount3`). Run it in a terminal, or
 detached with `setsid nasbox-go mount &` so it survives terminal closure;
 it stops at reboot unless you autostart it. `nasbox-go unmount` stops it.
+To go back to a plain physical folder, quit the GUI and run
+`nasbox-go virtual-demigrate`: it stops the mount service, renames the
+backing tree back to your folder and rewires the configuration (a backup
+of the config is written first).
 
 ## 9. Consultation mode (ghost)
 

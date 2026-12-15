@@ -1,10 +1,15 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"nasbox-go/internal/config"
+	"nasbox-go/internal/repository"
 	"nasbox-go/internal/state"
 )
 
@@ -18,6 +23,61 @@ func TestVirtualSystemdUnit(t *testing.T) {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("unit missing %q:\n%s", want, unit)
 		}
+	}
+}
+
+func TestDemigrateCoreRestoresPhysicalFolder(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(base, "state"))
+	backing := filepath.Join(base, "virtual-backing")
+	mountpoint := filepath.Join(base, "NASBox")
+	if err := os.MkdirAll(backing, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(backing, "file.txt"), []byte("contenuto"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(mountpoint, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mountpoint, ".nasbox-virtual-mount"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Initialize(backing, "repoXYZ"); err != nil {
+		t.Fatal(err)
+	}
+	cfgFile := filepath.Join(base, "client.json")
+	initial := map[string]any{
+		"local_root": backing, "virtual_files": true,
+		"virtual_mountpoint": mountpoint, "repository_id": "repoXYZ",
+	}
+	raw, _ := json.Marshal(initial)
+	if err := os.WriteFile(cfgFile, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadFrom(cfgFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := demigrateCore(cfg, backing, mountpoint); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(mountpoint, "file.txt"))
+	if err != nil || string(content) != "contenuto" {
+		t.Fatalf("restored file: %q err=%v", content, err)
+	}
+	if _, err := os.Stat(backing); !os.IsNotExist(err) {
+		t.Fatalf("backing must be gone (renamed), stat err=%v", err)
+	}
+	reloaded, err := config.LoadFrom(cfgFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.LocalRoot() != mountpoint || reloaded.Bool("virtual_files") {
+		t.Fatalf("config after demigrate: root=%s virtual=%v", reloaded.LocalRoot(), reloaded.Bool("virtual_files"))
+	}
+	if err := repository.Bind(mountpoint, "repoXYZ"); err != nil {
+		t.Fatalf("marker must bind to the restored root: %v", err)
 	}
 }
 

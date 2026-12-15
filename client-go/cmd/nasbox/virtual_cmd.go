@@ -144,6 +144,125 @@ func virtualMigrate(args []string) {
 	fmt.Println("Ora: avvia la GUI (il motore usera il backing) e poi: nasbox-go mount")
 }
 
+// demigrateCore performs the layout reversal itself (assumes the caller
+// already quiesced GUI and mount): empty the mountpoint, rename the
+// backing tree back to the user folder, rewrite the config to physical
+// mode and rebind the repository marker to the restored path.
+func demigrateCore(cfg *config.Config, backing, mountpoint string) error {
+	if err := validateDisjointDirs(backing, mountpoint); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(mountpoint)
+	if err != nil {
+		return fmt.Errorf("mountpoint non accessibile: %w", err)
+	}
+	for _, entry := range entries {
+		if entry.Name() != virtualMountMarker {
+			return fmt.Errorf("mountpoint %s non vuoto oltre al marker: contenuto inatteso (%s)", mountpoint, entry.Name())
+		}
+	}
+	if info, err := os.Stat(backing); err != nil || !info.IsDir() {
+		return fmt.Errorf("backing %s non trovata", backing)
+	}
+	_ = os.Remove(filepath.Join(mountpoint, virtualMountMarker))
+	if err := os.Remove(mountpoint); err != nil {
+		return fmt.Errorf("rimozione mountpoint: %w", err)
+	}
+	if err := os.Rename(backing, mountpoint); err != nil {
+		return fmt.Errorf("spostamento %s -> %s fallito: %w", backing, mountpoint, err)
+	}
+	recover := func(err error) error {
+		return fmt.Errorf("%w — RECUPERO: rinomina %s in %s e ripristina il backup in %s", err, mountpoint, backing, config.DefaultPath()+".pre-demigrate-*")
+	}
+	if err := cfg.Set("local_root", mountpoint, true); err != nil {
+		return recover(err)
+	}
+	if err := cfg.Set("virtual_files", false, true); err != nil {
+		return recover(err)
+	}
+	if err := cfg.Set("virtual_mountpoint", "", true); err != nil {
+		return recover(err)
+	}
+	if err := repository.RebindMovedRoot(mountpoint, cfg.RepositoryID()); err != nil {
+		return recover(err)
+	}
+	return nil
+}
+
+// virtualDemigrate returns a virtual-files PC to the physical layout:
+// stop the mount service, rename the hidden backing tree back to the
+// user folder, and repoint the config at it. Requires the GUI closed
+// and the mount stopped (it stops the systemd unit itself when present).
+func virtualDemigrate(args []string) {
+	cfgPath, rest := splitConfigFlag(args)
+	cfg, err := loadConfigFrom(cfgPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if !cfg.Bool("virtual_files") {
+		fmt.Fprintln(os.Stderr, "virtual_files non attivo su questo PC: niente da de-virtualizzare")
+		os.Exit(1)
+	}
+	flags := flag.NewFlagSet("virtual-demigrate", flag.ContinueOnError)
+	backingFlag := flags.String("backing-dir", "", "backing da ripristinare (default: local_root configurato)")
+	mountpointFlag := flags.String("mountpoint", "", "cartella utente (default: virtual_mountpoint configurato)")
+	if err := flags.Parse(rest); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if _, err := ipc.Send("status", ""); err == nil {
+		fmt.Fprintln(os.Stderr, "GUI in esecuzione: chiudila prima della de-virtualizzazione")
+		os.Exit(1)
+	}
+	// Stop the mount keeper first so its lock is free and nothing serves
+	// the mountpoint while we swap the directories underneath it.
+	if runtime.GOOS == "linux" {
+		_ = exec.Command("systemctl", "--user", "stop", "nasbox-virtual.service").Run()
+	}
+	stateDir := virtualStateDir()
+	lockFile, err := os.OpenFile(filepath.Join(stateDir, "virtual-mount.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer lockFile.Close()
+	if err := filelock.Lock(lockFile, true, true); err != nil {
+		fmt.Fprintln(os.Stderr, "mount virtuale ancora attivo: fermalo prima (systemctl --user stop nasbox-virtual.service)")
+		os.Exit(1)
+	}
+	defer filelock.Unlock(lockFile)
+
+	backing := *backingFlag
+	if backing == "" {
+		backing = cfg.LocalRoot()
+	}
+	mountpoint := *mountpointFlag
+	if mountpoint == "" {
+		mountpoint = cfg.String("virtual_mountpoint")
+	}
+	if mountpoint == "" {
+		fmt.Fprintln(os.Stderr, "virtual_mountpoint non configurato: usa --mountpoint")
+		os.Exit(1)
+	}
+	configFile := cfgPath
+	if configFile == "" {
+		configFile = config.DefaultPath()
+	}
+	if content, err := os.ReadFile(configFile); err == nil {
+		_ = os.WriteFile(configFile+".pre-demigrate-"+time.Now().Format("20060102-150405"), content, 0o600)
+	}
+	if err := demigrateCore(cfg, backing, mountpoint); err != nil {
+		fmt.Fprintln(os.Stderr, "virtual-demigrate:", err)
+		os.Exit(1)
+	}
+	if runtime.GOOS == "linux" {
+		_ = exec.Command("systemctl", "--user", "disable", "nasbox-virtual.service").Run()
+	}
+	fmt.Printf("De-virtualizzazione completata: %s e di nuovo la cartella fisica sincronizzata.\n", mountpoint)
+	fmt.Println("Avvia la GUI: il motore ripartira dalla cartella fisica.")
+}
+
 // virtualEvict makes tracked local files online-only: removes the backing
 // copy and registers the placeholder, without touching the NAS copy. The
 // engine then treats the file as present-remotely (no deletion, no

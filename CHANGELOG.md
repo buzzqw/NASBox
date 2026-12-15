@@ -19,6 +19,34 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.41.0 - 2026-12-15
+
+Client 1.41.0, daemon 3.42.0 (unchanged).
+
+- **Cartella virtuale gestibile dalla GUI.** Nella scheda Files, oltre ai
+  pulsanti sulla selezione, la riga di navigazione ha *Tieni su questo PC*
+  e *Libera spazio* per la cartella corrente (con conferma per l'intero
+  albero): virtualizzare/de-virtualizzare una cartella non richiede più
+  la CLI. La scheda NAS mostra lo stato del mount con riavvio a un
+  pulsante; la card "serve la tua attenzione" segnala il mount
+  inattivo/stantio con la stessa azione.
+- **`nasbox-go virtual-demigrate`**: il percorso inverso di
+  `virtual-migrate` — ferma GUI e mount, rinomina il backing nascosto
+  nella cartella utente (di nuovo fisica), ripristina la configurazione
+  (`local_root` fisico, `virtual_files` spento, marker riassociato),
+  backup della config scritto prima dello spostamento e istruzioni di
+  recupero in caso di errore a metà operazione.
+- Robustezza residua dall'audit di fase 3: i placeholder sintetizzati non
+  inquinano più la snapshot trattenuta dal runner né sono candidati
+  rename; un fetch che atterra tra scansione e applicazione del registro
+  viene improntato e inserito invece che letto come cancellazione; le
+  operazioni mutanti del mount sono rifiutate sotto i path esclusi
+  (niente più rename incluso→escluso che cancella la sorgente sul NAS);
+  il refresh dell'indice segue lo stesso protocollo di revisione del
+  runner; `unmount` senza argomenti usa `virtual_mountpoint`; in ghost
+  anche `virtual-migrate`/`virtual-evict`/`virtual-demigrate` sono
+  rifiutati e la cache read-only deve stare fuori dal root sincronizzato.
+
 ## 1.40.3 - 2026-12-15
 
 Client 1.40.3, daemon 3.42.0 (unchanged). Solo test/CI:

@@ -90,7 +90,7 @@ func extractGhostFlag(args []string) []string {
 // are not. A launcher must never turn "-ghost sync" into a full bidirectional pass.
 func ghostCommandAllowed(command string) bool {
 	switch command {
-	case "sync", "undo", "confirm-delete", "remote-restore", "prune-trash", "virtual-migrate", "virtual-evict":
+	case "sync", "undo", "confirm-delete", "remote-restore", "prune-trash", "virtual-migrate", "virtual-evict", "virtual-demigrate":
 		return false
 	default:
 		return true
@@ -171,6 +171,8 @@ func main() {
 		virtualMigrate(args)
 	case "virtual-setup":
 		virtualSetup(args)
+	case "virtual-demigrate":
+		virtualDemigrate(args)
 	case "virtual-evict":
 		virtualEvict(args)
 	case "unmount":
@@ -194,7 +196,7 @@ func usage() {
 	fmt.Println("  prune-trash, prune-tombstones, audit, find-nas, server-check, bootstrap-check, gui,")
 	fmt.Println("  update-install, server-update-check, server-update-install, versions, show,")
 	fmt.Println("  status, integrate, mount [--mountpoint DIR] [--read-only], unmount [DIR],")
-	fmt.Println("  virtual-migrate, virtual-setup, virtual-evict <percorso>..., rewind --to <data> [--execute]")
+	fmt.Println("  virtual-migrate, virtual-setup, virtual-demigrate, virtual-evict <percorso>..., rewind --to <data> [--execute]")
 	fmt.Println("-ghost avvia solo la consultazione del NAS: nessun sync, download o upload automatico.")
 }
 

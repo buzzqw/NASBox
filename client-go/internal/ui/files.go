@@ -336,13 +336,17 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 		}, c.setHint)
 	downloadFolderBtn := newHintButton("", theme.FolderOpenIcon(),
 		tr("ui.file.download_path_hint", nil), widget.LowImportance, c.onDownloadPath, c.setHint)
+	pinFolderBtn := newHintButton("", theme.DownloadIcon(),
+		tr("ui.virtual.pin_hint", nil), widget.LowImportance, c.onBrowseFolderPin, c.setHint)
+	evictFolderBtn := newHintButton("", theme.StorageIcon(),
+		tr("ui.virtual.evict_hint", nil), widget.LowImportance, c.onBrowseFolderEvict, c.setHint)
 
 	// Two rows: where am I (navigation) and what can I do with the selection.
 	// The text path and the "remote path" box duplicated the breadcrumbs, and
 	// the folder download is now one button; the entry stays as hidden state.
 	navigation := container.NewBorder(nil, nil, c.browseUpBtn,
 		container.NewHBox(minWidth(c.browseSortSelect(), 200), minWidth(c.browseGoEntry, 180),
-			downloadFolderBtn, refreshBtn), c.breadcrumbs)
+			downloadFolderBtn, pinFolderBtn, evictFolderBtn, refreshBtn), c.breadcrumbs)
 	selection := container.NewBorder(nil, nil, nil,
 		container.NewHBox(c.browseVersionsBtn, c.browseRenameBtn, c.browseDeleteBtn,
 			c.browseDownloadBtn, c.browseUploadBtn, c.browsePinBtn, c.browseEvictBtn),

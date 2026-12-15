@@ -247,7 +247,7 @@ type clientApp struct {
 	virtualMountBtn     *tipButton
 	// virtualMountState caches the last off-thread mount probe for the
 	// needs card: 0 ok/unknown, 1 inactive, 2 stale (mounted, unresponsive).
-	virtualMountState int
+	virtualMountState   int
 	diskValue           *widget.Label
 	diskBar             *widget.ProgressBar
 	loadValue           *widget.Label
