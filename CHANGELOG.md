@@ -19,6 +19,39 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.42.0 - 2026-12-15
+
+Client 1.42.0, daemon 3.42.0 (unchanged).
+
+- **Interfaccia semplificata stile Dropbox, senza perdere capacità.** La
+  sidebar di default mostra solo Home, File e Impostazioni; Attività e
+  NAS compaiono con il toggle "avanzate" o alla prima navigazione diretta
+  (card, palette, scorciatoie) — tutte le funzioni restano raggiungibili.
+  In Files, i pulsanti *Tieni su questo PC* / *Libera spazio* agiscono
+  anche sulla cartella corrente (non solo sulla selezione), con conferma
+  per l'intero albero. La scheda NAS segnala il mount virtuale inattivo o
+  stantio con riavvio a un click, e la stessa voce compare nella card
+  "serve la tua attenzione" in Home. La palette guadagna Riavvia mount,
+  Esporta configurazione e pin/evict sulla selezione. Icone di stato
+  per-file anche in Ricerca.
+- **`nasbox-go virtual-demigrate`**: il ritorno alla cartella fisica —
+  ferma il servizio di mount, rinomina il backing nella cartella utente,
+  riscrive la configurazione e riaggancia il marker (backup scritto prima
+  dello spostamento, istruzioni di recupero in caso di errore).
+- Robustezza dall'audit di fase 3: evict serializzato con le passate del
+  motore e in due fasi (placeholder prima, rimozione poi), snapshot di
+  scansione non più inquinato dai placeholder sintetizzati, predicato di
+  esclusione applicato dal FUSE a scritture/rinomine/cancellazioni,
+  refresh dell'indice riscritto sul protocollo del runner (revisione
+  prima dell'export, reload completo su mismatch, cursore che avanza
+  solo a refresh riuscito), lock del mount acquisito prima della
+  preparazione del mountpoint, secondo segnale = uscita forzata,
+  `unmount` con target corretto in fase 3, ghost che rifiuta anche
+  `virtual-migrate`/`virtual-evict`/`virtual-demigrate`, cache read-only
+  validata fuori dal root sincronizzato, invalidazione delle copie pulite
+  quando il digest remoto cambia, wizard con chiavi virtuali sempre
+  persistite in modo coerente.
+
 ## 1.41.1 - 2026-12-15
 
 Client 1.41.1, daemon 3.42.0 (unchanged).

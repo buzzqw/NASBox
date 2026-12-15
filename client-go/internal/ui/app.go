@@ -148,6 +148,8 @@ type clientApp struct {
 	content            *fyne.Container
 	views              map[sectionID]fyne.CanvasObject
 	navs               map[sectionID]*navButton
+	navActivityBtn     fyne.CanvasObject
+	navNASBtn          fyne.CanvasObject
 	active             sectionID
 
 	headerTitle  *widget.Label
@@ -792,6 +794,12 @@ func (c *clientApp) showSection(id sectionID) {
 	}
 	if c.ghost && id != sectionFiles && id != sectionSettings {
 		return
+	}
+	// Deep links (needs card, palette, tray) into the technical sections
+	// reveal their nav items for this session; the persisted simple view
+	// still applies from the next start.
+	if !c.advancedOn && (id == sectionActivity || id == sectionNAS) {
+		c.setAdvanced(true, false)
 	}
 	view, ok := c.views[id]
 	if !ok {

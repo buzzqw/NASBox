@@ -268,7 +268,10 @@ it stops at reboot unless you autostart it. `nasbox-go unmount` stops it.
 To go back to a plain physical folder, quit the GUI and run
 `nasbox-go virtual-demigrate`: it stops the mount service, renames the
 backing tree back to your folder and rewires the configuration (a backup
-of the config is written first).
+of the config is written first). In the app, the *Files* tab also has
+**Keep on this PC** and **Make online-only** buttons for the selected
+file/folder and for the folder you are browsing; the *NAS* tab shows the
+virtual mount state with a restart button when it is stuck.
 
 ## 9. Consultation mode (ghost)
 

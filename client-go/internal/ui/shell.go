@@ -232,11 +232,13 @@ func (c *clientApp) buildSidebar() fyne.CanvasObject {
 	tagline.TextSize = 11
 	brand := container.NewHBox(logo, container.NewVBox(name, tagline))
 
+	c.navActivityBtn = c.newNav(sectionActivity, tr("ui.nav.activity", nil), theme.HistoryIcon())
+	c.navNASBtn = c.newNav(sectionNAS, tr("ui.nav.nas", nil), theme.StorageIcon())
 	items := container.NewVBox(
 		c.newNav(sectionStatus, tr("main_window.tab_status", nil), theme.HomeIcon()),
-		c.newNav(sectionActivity, tr("ui.nav.activity", nil), theme.HistoryIcon()),
+		c.navActivityBtn,
 		c.newNav(sectionFiles, tr("ui.nav.files", nil), theme.FolderOpenIcon()),
-		c.newNav(sectionNAS, tr("ui.nav.nas", nil), theme.StorageIcon()),
+		c.navNASBtn,
 		c.newNav(sectionSettings, tr("main_window.tab_settings", nil), theme.SettingsIcon()),
 	)
 
@@ -364,11 +366,12 @@ func (c *clientApp) updateNavBadges() {
 
 // setAdvanced shows or hides the technical areas (Activity: queue and log;
 // NAS: monitor, devices, storage) and the counters/tools on the home page. The
-// simple view keeps what people use every day: Home, Files and Settings.
-// setAdvanced controls the density of the everyday pages, not the map of the
-// app: every section and every settings tab stays reachable. The old version
-// hid whole sections and silently re-enabled itself from internal links, so
-// the same click sequence led to different interfaces across sessions.
+// simple view keeps what people use every day: Home, Files and Settings
+// (Dropbox-like three-item navigation). Activity and NAS stay reachable
+// without the toggle: palette entries, needs-card actions and deep links
+// navigate there and reveal the nav item for the rest of the session
+// (showSection calls setAdvanced(true, false)); nothing is ever removed,
+// and ghost mode keeps its own hiding rules on top.
 func (c *clientApp) setAdvanced(on, persist bool) {
 	c.advancedOn = on
 	if persist {
@@ -376,6 +379,16 @@ func (c *clientApp) setAdvanced(on, persist bool) {
 	}
 	for _, object := range c.advancedHome {
 		if on {
+			object.Show()
+		} else {
+			object.Hide()
+		}
+	}
+	for _, object := range []fyne.CanvasObject{c.navActivityBtn, c.navNASBtn} {
+		if object == nil {
+			continue
+		}
+		if on && !c.ghost {
 			object.Show()
 		} else {
 			object.Hide()

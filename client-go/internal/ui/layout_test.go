@@ -385,14 +385,20 @@ func TestBackendSelectionSupportsX11AndWayland(t *testing.T) {
 	}
 }
 
-func TestSimpleModeKeepsEveryAreaReachable(t *testing.T) {
+func TestSimpleModeHidesTechnicalSectionsUntilNeeded(t *testing.T) {
 	c := newTestClient(t)
 	c.setAdvanced(false, false)
-	// The density switch hides the home counters, not the app map: Attività and
-	// NAS are everyday places and must stay one click away in every mode.
-	for _, id := range []sectionID{sectionStatus, sectionActivity, sectionFiles, sectionNAS, sectionSettings} {
+	// Dropbox-like simple mode: Home, Files and Settings stay in the
+	// sidebar; Activity and NAS are reachable on demand (deep links,
+	// palette, the advanced toggle) but not always visible.
+	for _, id := range []sectionID{sectionStatus, sectionFiles, sectionSettings} {
 		if !c.navs[id].Visible() {
-			t.Fatalf("sezione %v nascosta in modalità semplice", id)
+			t.Fatalf("sezione %v deve restare visibile in modalità semplice", id)
+		}
+	}
+	for _, id := range []sectionID{sectionActivity, sectionNAS} {
+		if c.navs[id].Visible() {
+			t.Fatalf("sezione tecnica %v deve essere nascosta in modalità semplice", id)
 		}
 	}
 	for _, object := range c.advancedHome {
@@ -400,9 +406,14 @@ func TestSimpleModeKeepsEveryAreaReachable(t *testing.T) {
 			t.Fatal("contatori e strumenti tecnici nascosti nella Home semplice")
 		}
 	}
+	// A deep link into a technical section reveals its nav item for the
+	// session (without persisting the advanced mode).
 	c.navigate(sectionActivity, activityLog)
-	if c.active != sectionActivity || c.advancedOn {
-		t.Fatal("un rimando non deve cambiare modalità")
+	if c.active != sectionActivity || !c.advancedOn {
+		t.Fatal("la navigazione a una sezione tecnica deve rivelarla")
+	}
+	if !c.navs[sectionActivity].Visible() {
+		t.Fatal("la voce Attività deve comparire dopo la navigazione")
 	}
 	c.setAdvanced(false, false)
 	if c.active != sectionActivity {
