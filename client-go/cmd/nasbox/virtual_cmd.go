@@ -1,18 +1,15 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"nasbox-go/internal/config"
+	"nasbox-go/internal/engine"
 	"nasbox-go/internal/filelock"
 	"nasbox-go/internal/ipc"
 	"nasbox-go/internal/repository"
@@ -175,104 +172,31 @@ func virtualEvict(args []string) {
 		fmt.Fprintln(os.Stderr, "virtual-evict: nessun file tracciato corrisponde agli argomenti")
 		os.Exit(1)
 	}
-	failed := 0
-	for _, rel := range targets {
-		baseline := entries[rel]
-		backingFile := filepath.Join(cfg.LocalRoot(), filepath.FromSlash(rel))
-		if info, err := os.Stat(backingFile); err == nil {
-			if !info.Mode().IsRegular() {
-				fmt.Fprintf(os.Stderr, "virtual-evict: %s non e un file regolare\n", rel)
-				failed++
-				continue
-			}
-			// Fast path: untouched materialized files keep the remote
-			// size+mtime, so only a real mismatch needs the hash. This
-			// keeps a whole-tree evict to stat-only speed.
-			unmodified := info.Size() == baseline.Size && info.ModTime().UnixNano() == baseline.MTimeNS
-			if !unmodified {
-				digest, err := hashFileHex(backingFile)
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "virtual-evict: %s: %v\n", rel, err)
-					failed++
-					continue
-				}
-				unmodified = digest == baseline.Digest
-			}
-			if !unmodified {
-				fmt.Fprintf(os.Stderr, "virtual-evict: %s ha modifiche locali non sincronizzate (digest diverso): sincronizza prima\n", rel)
-				failed++
-				continue
-			}
-			if err := os.Remove(backingFile); err != nil {
-				fmt.Fprintf(os.Stderr, "virtual-evict: %s: %v\n", rel, err)
-				failed++
-				continue
-			}
-		}
-		if err := store.SetVirtualOnly(repositoryID, rel, baseline); err != nil {
-			fmt.Fprintf(os.Stderr, "virtual-evict: %s: %v\n", rel, err)
-			failed++
-			continue
-		}
+	done, failures := engine.EvictVirtualFiles(cfg, store, targets)
+	for _, rel := range done {
 		if len(targets) <= 50 {
 			fmt.Printf("online-only: %s\n", rel)
 		}
 	}
 	if len(targets) > 50 {
-		fmt.Printf("online-only: %d file\n", len(targets)-failed)
+		fmt.Printf("online-only: %d file\n", len(done))
 	}
-	if failed > 0 {
+	// Deterministic failure order for readable output.
+	failedPaths := make([]string, 0, len(failures))
+	for rel := range failures {
+		failedPaths = append(failedPaths, rel)
+	}
+	sort.Strings(failedPaths)
+	for _, rel := range failedPaths {
+		fmt.Fprintf(os.Stderr, "virtual-evict: %s: %s\n", rel, failures[rel])
+	}
+	if len(failures) > 0 {
 		os.Exit(1)
 	}
 }
 
-// expandEvictTargets resolves evict arguments (files, directories, ".")
-// to the sorted set of tracked file paths they cover. Only entries with
-// a digest (live files) are included; tombstones and untracked paths are
-// skipped by construction.
+// expandEvictTargets delegates to the engine implementation (kept as a
+// thin wrapper for the existing tests).
 func expandEvictTargets(entries map[string]state.EntryState, args []string) []string {
-	set := map[string]bool{}
-	for _, arg := range args {
-		rel := strings.Trim(arg, "/")
-		if rel == "" || rel == "." {
-			for p, e := range entries {
-				if e.Digest != "" {
-					set[p] = true
-				}
-			}
-			continue
-		}
-		if strings.Contains(rel, "..") {
-			continue
-		}
-		if e, ok := entries[rel]; ok && e.Digest != "" {
-			set[rel] = true
-			continue
-		}
-		prefix := rel + "/"
-		for p, e := range entries {
-			if e.Digest != "" && strings.HasPrefix(p, prefix) {
-				set[p] = true
-			}
-		}
-	}
-	out := make([]string, 0, len(set))
-	for p := range set {
-		out = append(out, p)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func hashFileHex(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return engine.ExpandEvictTargets(entries, args)
 }

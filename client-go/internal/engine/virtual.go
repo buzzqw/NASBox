@@ -4,11 +4,110 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 
 	"nasbox-go/internal/classify"
 	"nasbox-go/internal/config"
 	"nasbox-go/internal/state"
 )
+
+// ExpandEvictTargets resolves evict arguments (files, directories, ".")
+// to the sorted set of tracked file paths they cover. Only entries with
+// a digest (live files) are included; tombstones and untracked paths are
+// skipped by construction.
+func ExpandEvictTargets(entries map[string]state.EntryState, args []string) []string {
+	set := map[string]bool{}
+	for _, arg := range args {
+		rel := strings.Trim(arg, "/")
+		if rel == "" || rel == "." {
+			for p, e := range entries {
+				if e.Digest != "" {
+					set[p] = true
+				}
+			}
+			continue
+		}
+		if strings.Contains(rel, "..") {
+			continue
+		}
+		if e, ok := entries[rel]; ok && e.Digest != "" {
+			set[rel] = true
+			continue
+		}
+		prefix := rel + "/"
+		for p, e := range entries {
+			if e.Digest != "" && strings.HasPrefix(p, prefix) {
+				set[p] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for p := range set {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// EvictVirtualFiles makes tracked files online-only: each backing copy
+// that still matches its baseline (size+mtime fast path, else digest) is
+// removed and the placeholder registered; anything else (untracked,
+// locally modified, unreadable) is left untouched and reported in
+// failures keyed by path. The NAS copy is never touched.
+func EvictVirtualFiles(cfg *config.Config, store *state.Store, targets []string) (done []string, failures map[string]string) {
+	failures = map[string]string{}
+	repository := cfg.LocalRepositoryID()
+	root := cfg.LocalRoot()
+	for _, rel := range targets {
+		baseline, ok := func() (state.EntryState, bool) {
+			entries, err := store.EntrySnapshot(repository)
+			if err != nil {
+				failures[rel] = err.Error()
+				return state.EntryState{}, false
+			}
+			e, ok := entries[rel]
+			return e, ok
+		}()
+		if _, failed := failures[rel]; failed {
+			continue
+		}
+		if !ok || baseline.Digest == "" {
+			failures[rel] = "non tracciato da questo PC"
+			continue
+		}
+		backingFile := filepath.Join(root, filepath.FromSlash(rel))
+		if info, err := os.Stat(backingFile); err == nil {
+			if !info.Mode().IsRegular() {
+				failures[rel] = "non e un file regolare"
+				continue
+			}
+			unmodified := info.Size() == baseline.Size && info.ModTime().UnixNano() == baseline.MTimeNS
+			if !unmodified {
+				digest, err := hashFile(backingFile)
+				if err != nil {
+					failures[rel] = err.Error()
+					continue
+				}
+				unmodified = digest == baseline.Digest
+			}
+			if !unmodified {
+				failures[rel] = "modificato in locale e non sincronizzato: sincronizza prima"
+				continue
+			}
+			if err := os.Remove(backingFile); err != nil {
+				failures[rel] = err.Error()
+				continue
+			}
+		}
+		if err := store.SetVirtualOnly(repository, rel, baseline); err != nil {
+			failures[rel] = err.Error()
+			continue
+		}
+		done = append(done, rel)
+	}
+	return done, failures
+}
 
 // applyVirtualOnly reconciles the virtual-only registry with the current
 // manifest and synthesizes local entries for placeholders, so the planner

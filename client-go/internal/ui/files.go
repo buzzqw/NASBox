@@ -248,6 +248,10 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 		tr("ui.file.rename_hint", nil), widget.LowImportance, c.onBrowseRename, c.setHint)
 	c.browseDownloadBtn = plainButton(tr("ui.action.download", nil), theme.DownloadIcon(),
 		tr("browse.download_tooltip", nil), widget.MediumImportance, c.onBrowseDownload, c.setHint)
+	c.browsePinBtn = plainButton(tr("ui.virtual.pin", nil), theme.DownloadIcon(),
+		tr("ui.virtual.pin_hint", nil), widget.MediumImportance, c.onBrowsePin, c.setHint)
+	c.browseEvictBtn = plainButton(tr("ui.virtual.evict", nil), theme.StorageIcon(),
+		tr("ui.virtual.evict_hint", nil), widget.LowImportance, c.onBrowseEvict, c.setHint)
 	c.browseUploadBtn = plainButton(lt("Carica", "Upload"), theme.ContentAddIcon(),
 		lt("Carica uno o più file nella cartella NAS aperta", "Upload one or more files into the open NAS folder"),
 		widget.HighImportance, c.onBrowseUpload, c.setHint)
@@ -276,7 +280,7 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 			downloadFolderBtn, refreshBtn), c.breadcrumbs)
 	selection := container.NewBorder(nil, nil, nil,
 		container.NewHBox(c.browseVersionsBtn, c.browseRenameBtn, c.browseDeleteBtn,
-			c.browseDownloadBtn, c.browseUploadBtn),
+			c.browseDownloadBtn, c.browseUploadBtn, c.browsePinBtn, c.browseEvictBtn),
 		c.browseSelectedLabel)
 	headerObjects := []fyne.CanvasObject{
 		c.sectionTitle("", tr("ui.file.browse_note", nil)),
@@ -569,6 +573,14 @@ func (c *clientApp) updateBrowseSelection() {
 		c.browseDownloadBtn.Disable()
 		if c.selectedBrowse != "" && !c.browseLoading {
 			c.browseDownloadBtn.Enable()
+		}
+	}
+	for _, btn := range []*tipButton{c.browsePinBtn, c.browseEvictBtn} {
+		if btn != nil {
+			btn.Disable()
+			if c.selectedBrowse != "" && !c.browseLoading {
+				btn.Enable()
+			}
 		}
 	}
 }

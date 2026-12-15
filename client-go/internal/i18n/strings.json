@@ -6311,6 +6311,54 @@
     "en": "Some files cannot be restored: their chunks are no longer in the store.",
     "it": "Alcuni file non sono ripristinabili: i loro chunk non sono più nello store."
   },
+  "ui.virtual.evict": {
+    "en": "Make online-only (free space)",
+    "it": "Libera spazio (solo online)"
+  },
+  "ui.virtual.evict_done": {
+    "en": "Online-only: {count} files, {failed} not completed.",
+    "it": "Solo online: {count} file, {failed} non completati."
+  },
+  "ui.virtual.evict_hint": {
+    "en": "Remove the local copy without deleting the NAS file",
+    "it": "Rimuove la copia locale senza cancellare il file dal NAS"
+  },
+  "ui.virtual.mount_active": {
+    "en": "Virtual folder: active ({path})",
+    "it": "Cartella virtuale: attiva ({path})"
+  },
+  "ui.virtual.mount_inactive": {
+    "en": "Virtual folder: not mounted",
+    "it": "Cartella virtuale: non montata"
+  },
+  "ui.virtual.mount_restart": {
+    "en": "Restart mount",
+    "it": "Riavvia mount"
+  },
+  "ui.virtual.mount_stale": {
+    "en": "Virtual folder: mounted but not responding — restart it",
+    "it": "Cartella virtuale: montata ma non risponde — riavviala"
+  },
+  "ui.virtual.not_enabled": {
+    "en": "Virtual folder is not enabled on this PC (run: nasbox-go virtual-migrate).",
+    "it": "Cartella virtuale non attiva su questo PC (esegui: nasbox-go virtual-migrate)."
+  },
+  "ui.virtual.pin": {
+    "en": "Keep on this PC",
+    "it": "Tieni su questo PC"
+  },
+  "ui.virtual.pin_done": {
+    "en": "Downloaded {count} files to this PC.",
+    "it": "Scaricati {count} file su questo PC."
+  },
+  "ui.virtual.pin_hint": {
+    "en": "Download and keep an offline copy on this PC",
+    "it": "Scarica e tieni una copia locale su questo PC"
+  },
+  "ui.virtual.wizard_option": {
+    "en": "Virtual folder (online-only, recommended): see everything, download on open",
+    "it": "Cartella virtuale (solo online, consigliata): vedi tutto, scarichi all'apertura"
+  },
   "ui.recent.downloaded": {
     "en": "Downloaded",
     "it": "Scaricato"

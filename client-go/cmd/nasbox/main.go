@@ -1427,7 +1427,23 @@ func prepareVirtualMountpoint(mountpoint string) error {
 	}
 	entries, err := os.ReadDir(mountpoint)
 	if err != nil {
-		return err
+		// A dead FUSE mount from an killed previous process answers
+		// stat/readdir with ENOTCONN ("transport endpoint not connected")
+		// and blocks remounting on the same path. Lazily detach it and
+		// start from the underlying empty directory again.
+		for _, tool := range []string{"fusermount3", "fusermount"} {
+			if path, lookErr := exec.LookPath(tool); lookErr == nil {
+				_ = exec.Command(path, "-uz", mountpoint).Run()
+				break
+			}
+		}
+		if err := os.MkdirAll(mountpoint, 0o755); err != nil {
+			return err
+		}
+		entries, err = os.ReadDir(mountpoint)
+		if err != nil {
+			return err
+		}
 	}
 	for _, entry := range entries {
 		if entry.Name() != virtualMountMarker {
@@ -1499,7 +1515,9 @@ func virtualMount(args []string) {
 	}
 	entries := entriesFromManifest(manifest)
 	stateDir := virtualStateDir()
-	readOnly := *readOnlyFlag
+	// Ghost (consultation) mode mounts read-only regardless of backing:
+	// the mount is a view, never a write path into the synced folder.
+	readOnly := *readOnlyFlag || cfg.Ghost() || ghostFlag
 	cacheDir := *cacheFlag
 	backingDir := cfg.LocalRoot()
 	if readOnly {

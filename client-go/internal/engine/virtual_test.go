@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"nasbox-go/internal/classify"
 	"nasbox-go/internal/state"
@@ -154,6 +155,54 @@ func TestApplyVirtualOnlyStaleCarryoverKeepsRegistry(t *testing.T) {
 	}
 	if _, ok := virtual["virt.txt"]; ok {
 		t.Fatal("registry row must be dropped once really materialized")
+	}
+}
+
+func TestEvictVirtualFiles(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	repo := cfg.LocalRepositoryID()
+	mtime := int64(1700000000000000000)
+	// a.txt: untouched materialized copy (size+mtime match the baseline).
+	if err := store.RecordEntry(repo, "a.txt", state.EntryState{Digest: digest("aaaa"), Size: 4, MTimeNS: mtime, Causal: "dev-a:1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("aaaa"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Unix(0, mtime)
+	if err := os.Chtimes(filepath.Join(root, "a.txt"), when, when); err != nil {
+		t.Fatal(err)
+	}
+	// b.txt: locally modified since the baseline.
+	if err := store.RecordEntry(repo, "b.txt", state.EntryState{Digest: digest("old"), Size: 3, MTimeNS: mtime, Causal: "dev-a:1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "b.txt"), []byte("new!"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	done, failures := EvictVirtualFiles(cfg, store, []string{"a.txt", "b.txt"})
+	if len(done) != 1 || done[0] != "a.txt" {
+		t.Fatalf("done=%v failures=%v", done, failures)
+	}
+	if _, ok := failures["b.txt"]; !ok {
+		t.Fatalf("modified b.txt must be refused: %v", failures)
+	}
+	if _, err := os.Stat(filepath.Join(root, "a.txt")); !os.IsNotExist(err) {
+		t.Fatalf("a.txt backing must be gone, stat err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "b.txt")); err != nil {
+		t.Fatalf("b.txt backing must remain: %v", err)
+	}
+	virtual, err := store.VirtualOnlySnapshot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := virtual["a.txt"]; !ok {
+		t.Fatal("a.txt must be registered virtual-only")
+	}
+	if _, ok := virtual["b.txt"]; ok {
+		t.Fatal("b.txt must not be registered")
 	}
 }
 

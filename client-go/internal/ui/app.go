@@ -223,6 +223,8 @@ type clientApp struct {
 	browseDeleteBtn     *tipButton
 	browseRenameBtn     *tipButton
 	browseDownloadBtn   *tipButton
+	browsePinBtn        *tipButton
+	browseEvictBtn      *tipButton
 	browseUploadBtn     *tipButton
 	browseVersionsBtn   *tipButton
 	browseUpBtn         *tipButton
@@ -241,6 +243,8 @@ type clientApp struct {
 	selectiveList       *widget.List
 	nasLabel            *widget.Label
 	nasUpdatedLabel     *widget.Label
+	virtualMountLabel   *widget.Label
+	virtualMountBtn     *tipButton
 	diskValue           *widget.Label
 	diskBar             *widget.ProgressBar
 	loadValue           *widget.Label
@@ -944,10 +948,16 @@ func (c *clientApp) nasView() fyne.CanvasObject {
 	c.cpuChart, cpuCard, c.cpuValue = c.newMetricChart(tr("ui.chart.cpu", nil), " %", 100)
 	c.loadChart, loadCard, c.loadValue = c.newMetricChart(tr("ui.chart.load", nil), "", 0)
 	c.netChart, netCard, c.netValue = c.newMetricChart(tr("ui.chart.net", nil), " MB/s", 0)
+	c.virtualMountLabel = widget.NewLabel("")
+	c.virtualMountLabel.Wrapping = fyne.TextWrapWord
+	c.virtualMountBtn = plainButton(tr("ui.virtual.mount_restart", nil), theme.ViewRefreshIcon(),
+		tr("ui.virtual.mount_restart", nil), widget.LowImportance, c.onVirtualMountRestart, c.setHint)
 	summary := c.surface(container.NewVBox(
 		container.NewBorder(nil, nil, nil, c.nasUpdatedLabel, c.nasLabel),
 		c.healthValue,
 		c.activityValue,
+		c.virtualMountLabel,
+		container.NewHBox(c.virtualMountBtn),
 	), "")
 	monitorPane := container.NewVBox(
 		summary,
@@ -1743,6 +1753,7 @@ func (c *clientApp) refreshMonitor() {
 		// minute. The home card and the monitor refresh when it reopens.
 		if c.windowVisible.Load() || c.window == nil {
 			c.pollMetrics()
+			c.refreshVirtualMountLabel()
 		}
 		seconds := c.cfg.Int("metrics_refresh_seconds")
 		if seconds <= 0 {
@@ -2472,11 +2483,13 @@ func (c *clientApp) finishDownload() {
 	c.downloadMu.Lock()
 	c.downloadBusy, c.downloadPath = false, ""
 	c.downloadMu.Unlock()
-	if c.browseDownloadBtn != nil {
-		if c.selectedBrowse == "" {
-			c.browseDownloadBtn.Disable()
-		} else {
-			c.browseDownloadBtn.Enable()
+	for _, btn := range []*tipButton{c.browseDownloadBtn, c.browsePinBtn, c.browseEvictBtn} {
+		if btn != nil {
+			if c.selectedBrowse == "" {
+				btn.Disable()
+			} else {
+				btn.Enable()
+			}
 		}
 	}
 }

@@ -48,6 +48,11 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 	status := widget.NewLabel(tr("setup.detect_optional", nil))
 	status.Wrapping = fyne.TextWrapWord
 
+	// Virtual-folder choice (declared before apply(), which reads it):
+	// created below, defaulted on when the chosen folder is new/empty.
+	var virtualCheck *widget.Check
+	virtualChosen := false
+
 	apply := func() error {
 		root := strings.TrimSpace(localEntry.Text)
 		host := strings.TrimSpace(hostEntry.Text)
@@ -62,7 +67,18 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 		if err != nil || port <= 0 || port > 65535 {
 			port = 22
 		}
-		_ = cfg.Set("local_root", root, false)
+		virtualChosen = virtualCheck != nil && virtualCheck.Checked && !cfg.Ghost() && folderEmptyOrMissing(root)
+		if virtualChosen {
+			// Virtual-first setup: the folder the person picked becomes
+			// the mountpoint; the engine root is the hidden backing.
+			_ = cfg.Set("local_root", virtualBackingDir(), false)
+			_ = cfg.Set("virtual_files", true, false)
+			_ = cfg.Set("virtual_mountpoint", root, false)
+		} else {
+			_ = cfg.Set("local_root", root, false)
+			_ = cfg.Set("virtual_files", false, false)
+			_ = cfg.Set("virtual_mountpoint", "", false)
+		}
 		_ = cfg.Set("nas_lan", host, false)
 		_ = cfg.Set("nas_user", user, false)
 		_ = cfg.Set("ssh_port", port, false)
@@ -75,9 +91,18 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 		if err := os.MkdirAll(strings.TrimSpace(localEntry.Text), 0o700); err != nil {
 			return err
 		}
-		for _, key := range []string{
+		if virtualChosen {
+			if err := os.MkdirAll(cfg.String("local_root"), 0o700); err != nil {
+				return err
+			}
+		}
+		keys := []string{
 			"local_root", "nas_lan", "nas_user", "ssh_port", "remote_prefix", "remote_server_script",
-		} {
+		}
+		if virtualChosen {
+			keys = append(keys, "virtual_files", "virtual_mountpoint")
+		}
+		for _, key := range keys {
 			if err := cfg.Set(key, cfg.Get(key), true); err != nil {
 				return err
 			}
@@ -93,6 +118,14 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 			localEntry.SetText(uri.Path())
 		}, window)
 	})
+
+	virtualCheck = widget.NewCheck(tr("ui.virtual.wizard_option", nil), func(checked bool) {})
+	if !cfg.Ghost() && folderEmptyOrMissing(strings.TrimSpace(localEntry.Text)) {
+		virtualCheck.SetChecked(true)
+	}
+	if cfg.Ghost() {
+		virtualCheck.Hide()
+	}
 
 	// ---- three simple steps instead of one long form -------------------------
 	// 1. where the files live on this PC   2. connect to the NAS   3. start.
@@ -312,6 +345,7 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 			}
 			setStep(1, lt(titleIT, titleEN), cnote(lt(noteIT, noteEN)),
 				container.NewBorder(nil, nil, nil, browse, localEntry),
+				virtualCheck,
 				container.NewHBox(plainButton(lt("Avanti", "Next"), theme.NavigateNextIcon(), lt("Passa al collegamento con il NAS", "Go on to connect to the NAS"),
 					widget.HighImportance, func() {
 						if strings.TrimSpace(localEntry.Text) == "" {
@@ -373,6 +407,31 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 		stepBox,
 		status,
 	))))
+}
+
+// folderEmptyOrMissing reports whether path does not exist yet or is an
+// empty directory (the only cases where switching straight to the
+// virtual mount at wizard time is lossless).
+func folderEmptyOrMissing(path string) bool {
+	entries, err := os.ReadDir(path)
+	if os.IsNotExist(err) {
+		return true
+	}
+	return err == nil && len(entries) == 0
+}
+
+// virtualBackingDir is the hidden backing directory used in
+// virtual-files mode (mirrors cmd/nasbox's virtualStateDir layout).
+func virtualBackingDir() string {
+	base := os.Getenv("XDG_STATE_HOME")
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		base = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(base, "sync-daemon", "virtual-backing")
 }
 
 // humanSetupError turns a connection failure into what to check next.

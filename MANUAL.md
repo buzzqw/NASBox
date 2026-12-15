@@ -246,6 +246,15 @@ nasbox-go virtual-evict path/to/folder   # whole folder, recursively
 nasbox-go virtual-evict .                # everything tracked on this PC
 ```
 
+In the app, the same actions live in the *Files* tab next to the other
+selection buttons: **Keep on this PC** (pin: download now, also for a
+whole folder) and **Make online-only (free space)** (evict). The *NAS*
+tab shows whether the virtual folder is mounted and responding, with a
+restart button if it is stuck. New installs offer the virtual folder in
+the first-run wizard (recommended, preselected for a new/empty folder);
+the physical folder remains the fallback for existing setups, and
+consultation (ghost) mode mounts the virtual folder read-only.
+
 Eviction refuses files with unsynced local edits. Files in
 selectively-excluded folders are shown and materialize for reading, but
 — as with the physical folder — their edits/deletes are not propagated

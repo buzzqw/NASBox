@@ -19,6 +19,29 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.39.0 - 2026-12-15
+
+Client 1.39.0, daemon 3.42.0 (unchanged).
+
+- **Il virtuale entra nell'interfaccia.** Nella scheda Files, la selezione
+  ha due azioni nuove: *Tieni su questo PC* (pin: scarica il file o
+  l'intera cartella nel backing) e *Libera spazio* (evict online-only,
+  ricorsivo per le cartelle). La scheda NAS mostra lo stato del mount
+  virtuale (attivo / non montato / montato ma non risponde) con pulsante
+  di riavvio. La logica di evict è ora nel motore
+  (`engine.EvictVirtualFiles`) e condivisa da CLI e GUI.
+- **Ghost = policy sola lettura sul mount.** Con `mode: ghost` il mount
+  parte sempre in sola lettura, anche in modalità virtual_files: la
+  consultazione non scrive mai nel backing.
+- **Mount più robusto contro i mount stantii.** Se il mountpoint risponde
+  "transport endpoint not connected" (processo precedente morto), il
+  comando `mount` lo stacca in lazy e rimonta sullo stesso percorso
+  invece di fallire.
+- **Wizard di prima configurazione**: spunta per default la cartella
+  virtuale quando la cartella scelta è nuova/vuota (backing nascosto
+  creato, `virtual_files` configurato); con cartella non vuota resta il
+  comportamento fisico classico.
+
 ## 1.38.2 - 2026-12-15
 
 Client 1.38.2, daemon 3.42.0 (unchanged). Bugfix del motore virtual-only:
