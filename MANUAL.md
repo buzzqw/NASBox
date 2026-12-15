@@ -281,6 +281,11 @@ Differences open as dialogs from the Home attention card, the tray or the
 command palette (`Ctrl+K`); nothing was removed, they are just no longer
 permanent tabs. The same per-item rewind is available from a terminal as
 `nasbox-go rewind --path <path>` (opens the dialog) or with `--to`/`--execute`.
+The mount also heals itself: fetching an online-only file is bounded to
+30 seconds per operation (the program gets an error and stays alive while
+the download finishes in the background), and if the mountpoint ever stops
+responding the mount process exits and the service restarts it — a file
+manager must never be left hanging on the folder.
 
 ## 9. Consultation mode (ghost)
 

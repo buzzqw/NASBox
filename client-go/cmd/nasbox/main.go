@@ -1476,6 +1476,43 @@ func mountpointResponsive(mountpoint string) bool {
 	}
 }
 
+// watchVirtualMount is the mount process's self-healing watchdog. A
+// file manager thread blocked on a wedged FUSE mount waits in the
+// kernel indefinitely (there is no usable fusermount request timeout),
+// so the mount must never stay wedged: if the mountpoint stops
+// responding, this process exits and systemd (Restart=always) starts a
+// fresh mount — pending app requests then fail with EIO and the app
+// recovers instead of hanging forever. The bounded fetches in the
+// FUSE layer handle the common case (a slow download); this covers a
+// fully wedged server.
+func watchVirtualMount(mountpoint string, done <-chan struct{}) {
+	select {
+	case <-done:
+		return
+	case <-time.After(15 * time.Second): // startup grace
+	}
+	failures := 0
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+		}
+		if mountpointResponsive(mountpoint) {
+			failures = 0
+			continue
+		}
+		failures++
+		fmt.Fprintf(os.Stderr, "virtualfs: mountpoint non risponde (%d/3, watchdog)\n", failures)
+		if failures >= 3 {
+			fmt.Fprintln(os.Stderr, "virtualfs: watchdog, riavvio del processo mount")
+			os.Exit(1)
+		}
+	}
+}
+
 // prepareVirtualMountpoint creates the mountpoint if needed and refuses a
 // non-empty directory that is not one of our own (mounting would shadow
 // its contents).
@@ -1731,6 +1768,7 @@ func virtualMount(args []string) {
 	}
 	done := make(chan struct{})
 	defer close(done)
+	go watchVirtualMount(mountpoint, done)
 	statusRev := func() (int, error) {
 		status, err := client.JournalStatus()
 		if err != nil {

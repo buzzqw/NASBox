@@ -513,6 +513,51 @@ func (f *FS) EnsureCached(rel string) (string, error) {
 	return dst, nil
 }
 
+// MaterializeTimeout bounds how long a single FUSE operation may wait
+// for a fetch from the NAS. File managers open files merely to sniff
+// their type; an unbounded wait there freezes the whole window behind
+// a slow or stuck download (the kernel reports the thread as blocked
+// in fuse_chan_send indefinitely). On timeout the caller fails with
+// ErrFetchTimeout and the app sees an error instead of hanging, while
+// the fetch keeps running in the background and lands in the cache —
+// the next open succeeds immediately.
+var MaterializeTimeout = 30 * time.Second
+
+// ErrFetchTimeout reports a materialization that exceeded MaterializeTimeout.
+var ErrFetchTimeout = fmt.Errorf("virtualfs: fetch oltre il timeout")
+
+// EnsureCachedBounded is EnsureCached with a wait deadline (see
+// MaterializeTimeout).
+func (f *FS) EnsureCachedBounded(rel string, timeout time.Duration) (string, error) {
+	type outcome struct {
+		path string
+		err  error
+	}
+	ch := make(chan outcome, 1)
+	go func() {
+		p, err := f.EnsureCached(rel)
+		ch <- outcome{p, err}
+	}()
+	select {
+	case o := <-ch:
+		return o.path, o.err
+	case <-time.After(timeout):
+		return "", ErrFetchTimeout
+	}
+}
+
+// MaterializeTreeBounded is MaterializeTree with a wait deadline.
+func (f *FS) MaterializeTreeBounded(rel string, timeout time.Duration) error {
+	ch := make(chan error, 1)
+	go func() { ch <- f.MaterializeTree(rel) }()
+	select {
+	case err := <-ch:
+		return err
+	case <-time.After(timeout):
+		return ErrFetchTimeout
+	}
+}
+
 func (f *FS) touch(rel string) {
 	f.mu.Lock()
 	f.lastAccess[rel] = time.Now()

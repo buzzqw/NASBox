@@ -1,6 +1,7 @@
 package virtualfs
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -167,6 +168,45 @@ func TestEvictionOldestFirstSkipsOpen(t *testing.T) {
 	}
 	if _, err := os.Stat(fsys.CachePath("c.txt")); err != nil {
 		t.Fatalf("fresh c.txt must be cached: %v", err)
+	}
+}
+
+// A slow fetch must not block the caller (a FUSE Open) forever: the
+// bounded call times out, the background fetch still lands in the
+// cache, and the next call succeeds immediately.
+func TestEnsureCachedBoundedTimeout(t *testing.T) {
+	cache := t.TempDir()
+	fsys, err := New(
+		[]Entry{{Path: "docs/readme.txt", Size: 5, MTimeNS: 1700000000000000000}},
+		Options{BackingDir: cache, SeparateCache: true, Fetch: func(rel string) error {
+			time.Sleep(400 * time.Millisecond)
+			dst := filepath.Join(cache, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return err
+			}
+			return os.WriteFile(dst, []byte("hello"), 0o644)
+		}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsys.EnsureCachedBounded("docs/readme.txt", 30*time.Millisecond); !errors.Is(err, ErrFetchTimeout) {
+		t.Fatalf("atteso ErrFetchTimeout, ottenuto %v", err)
+	}
+	// The background fetch completes and is shared via the per-file lock.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		path, err := fsys.EnsureCachedBounded("docs/readme.txt", 2*time.Second)
+		if err == nil {
+			if path == "" {
+				t.Fatal("percorso vuoto dopo fetch completato")
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fetch in background mai completato: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

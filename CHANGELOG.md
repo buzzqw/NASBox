@@ -19,6 +19,21 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.43.1 - 2026-12-15
+
+Client 1.43.1, daemon 3.43.0 (unchanged).
+
+- **Auto-sanazione del mount virtuale: un file manager non resta più
+  appeso.** I fetch dei file online-only sono ora limitati nel tempo
+  (30 s) a livello di operazione FUSE: se un download è lento, il
+  programma riceve un errore e la finestra resta viva, mentre il
+  download continua in background e la prossima apertura trova il file
+  in cache. Inoltre il processo del mount ha un watchdog: se il
+  mountpoint smette di rispondere per ~15 secondi, il processo esce e
+  systemd (`Restart=always`) lo riavvia con un mount pulito — le
+  richieste bloccate falliscono con errore invece di restare appese
+  nel kernel per sempre.
+
 ## 1.43.0 - 2026-12-15
 
 Client 1.43.0, daemon 3.43.0: the rewind verbs accept an optional path
