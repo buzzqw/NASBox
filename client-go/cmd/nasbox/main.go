@@ -1376,7 +1376,8 @@ func relativeToRoot(root, target string) (string, error) {
 }
 
 // sendOrStart delivers a command to the running GUI or starts it with the
-// command queued (NASBOX_OPEN_VERSIONS) when it is not running.
+// command queued (NASBOX_OPEN_VERSIONS / NASBOX_OPEN_REWIND) when it is not
+// running.
 func sendOrStart(command, argument string) {
 	reply, err := ipc.Send(command, argument)
 	if err == nil {
@@ -1398,6 +1399,8 @@ func sendOrStart(command, argument string) {
 	start.Env = os.Environ()
 	if command == "versions" {
 		start.Env = append(start.Env, "NASBOX_OPEN_VERSIONS="+argument)
+	} else if command == "rewind" {
+		start.Env = append(start.Env, "NASBOX_OPEN_REWIND="+argument)
 	}
 	osx.Detach(start)
 	if err := start.Start(); err != nil {
@@ -1477,7 +1480,13 @@ func mountpointResponsive(mountpoint string) bool {
 // non-empty directory that is not one of our own (mounting would shadow
 // its contents).
 func prepareVirtualMountpoint(mountpoint string) error {
-	if _, err := os.Lstat(mountpoint); err == nil && !mountpointResponsive(mountpoint) {
+	// Probe BEFORE any synchronous touch of the path (Lstat included):
+	// on a wedged-but-alive FUSE server even a stat of the mount root
+	// can block in the kernel indefinitely, which would defeat the
+	// timeout probe entirely. mountpointResponsive fails fast for a
+	// missing/plain path, and the lazy unmount it triggers is a quick
+	// no-op (error ignored) when nothing is mounted there.
+	if !mountpointResponsive(mountpoint) {
 		// Dead mount from a killed previous process: detach it before
 		// any MkdirAll/ReadDir touches the path (those can block in the
 		// kernel on the dead connection).

@@ -224,6 +224,9 @@ func (c *clientApp) buildSearchSide() fyne.CanvasObject {
 			hit := c.searchHits[id]
 			name, folder := splitPath(hit.Path)
 			row.icon.SetResource(theme.FileIcon())
+			row.contextMenu = func() []*fyne.MenuItem {
+				return c.fileRowMenu(hit.Path, false)
+			}
 			row.name.SetText(name + "  —  " + folder)
 			meta := humanBytes(hit.Size)
 			if hit.MTime > 0 {

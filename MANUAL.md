@@ -271,7 +271,16 @@ backing tree back to your folder and rewires the configuration (a backup
 of the config is written first). In the app, the *Files* tab also has
 **Keep on this PC** and **Make online-only** buttons for the selected
 file/folder and for the folder you are browsing; the *NAS* tab shows the
-virtual mount state with a restart button when it is stuck.
+virtual mount state with a restart button when it is stuck. The *Files*
+section is a single list (like Dropbox): right-click any file or folder —
+in the list or in search results — for **Open**, **Previous versions**,
+**Keep on this PC** / **Make online-only** and **Rewind to a date…**, which
+rolls back just that file or folder to its state on a chosen date (preview
+first, then confirm). Conflicts, Deleted & previous versions and integrity
+Differences open as dialogs from the Home attention card, the tray or the
+command palette (`Ctrl+K`); nothing was removed, they are just no longer
+permanent tabs. The same per-item rewind is available from a terminal as
+`nasbox-go rewind --path <path>` (opens the dialog) or with `--to`/`--execute`.
 
 ## 9. Consultation mode (ghost)
 

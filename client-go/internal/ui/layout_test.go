@@ -190,6 +190,7 @@ func TestBrowsePathAndSelectionState(t *testing.T) {
 
 func TestConflictChoiceIncludesOriginalAndAlternatives(t *testing.T) {
 	c := newTestClient(t)
+	c.showConflictsDialog()
 	c.selectConflictGroup(conflicts.Group{
 		Original:   "documento.txt",
 		Candidates: []string{"documento.txt (conflitto da PC-134 2026-11-24--10-30-00-000000Z)"},

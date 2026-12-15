@@ -78,8 +78,11 @@ func TestNavigationSwitchesAreaAndTab(t *testing.T) {
 		t.Fatalf("header title = %q, want %q", got, tr("ui.nav.files", nil))
 	}
 	c.navigate(sectionFiles, filesTabHistory)
-	if got := c.fileTabs.SelectedIndex(); got != 2 {
-		t.Fatalf("selected file tab = %d, want 2", got)
+	if c.active != sectionFiles {
+		t.Fatalf("active section = %v, want files", c.active)
+	}
+	if len(c.window.Canvas().Overlays().List()) == 0 {
+		t.Fatal("navigate to history must open the history dialog")
 	}
 }
 

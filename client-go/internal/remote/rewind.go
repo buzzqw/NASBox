@@ -18,6 +18,7 @@ type RewindRestore struct {
 // tree at TargetTS.
 type RewindPlan struct {
 	TargetTS     int64
+	Path         string
 	KeepCommits  int
 	TotalCommits int
 	Restores     []RewindRestore
@@ -70,16 +71,44 @@ func (c *Client) requireRewindCapability() error {
 	return fmt.Errorf("il demone NAS non dichiara rewind_v1: aggiorna il demone (almeno 3.42.0) per usare il rewind")
 }
 
-// RewindPlan asks the server for the diff without changing anything.
-func (c *Client) RewindPlan(targetUnix int64) (*RewindPlan, error) {
+// requireRewindCapabilityForPath additionally requires the rewind_path_v1
+// capability when the rewind is scoped to a single path: an older server
+// advertising only rewind_v1 would silently ignore the path argument and
+// rewind the whole tree.
+func (c *Client) requireRewindCapabilityForPath(onlyPath string) error {
 	if err := c.requireRewindCapability(); err != nil {
+		return err
+	}
+	if onlyPath != "" && onlyPath != "." && !hasCapability(c.cfg.String("nas_capabilities"), "rewind_path_v1") {
+		return fmt.Errorf("il demone NAS non dichiara rewind_path_v1: aggiorna il demone per usare il rewind su un singolo percorso")
+	}
+	return nil
+}
+
+// RewindPlan asks the server for the diff without changing anything.
+func (c *Client) RewindPlan(targetUnix int64, onlyPath string) (*RewindPlan, error) {
+	if err := c.requireRewindCapabilityForPath(onlyPath); err != nil {
 		return nil, err
 	}
-	output, err := c.Run([]string{c.script(), "--rewind-plan", strconv.FormatInt(targetUnix, 10)}, nil, 2*time.Minute)
+	args := []string{c.script(), "--rewind-plan", strconv.FormatInt(targetUnix, 10)}
+	if onlyPath != "" && onlyPath != "." {
+		args = append(args, onlyPath)
+	}
+	output, err := c.Run(args, nil, 2*time.Minute)
 	if err != nil {
 		return nil, err
 	}
-	return ParseRewindPlan(output)
+	plan, err := ParseRewindPlan(output)
+	if err != nil {
+		return nil, err
+	}
+	// The server echoes the applied filter as PATH= (absent on an older
+	// server that ignored the argument): a scoped request must be
+	// confirmed, otherwise the plan would cover the whole tree.
+	if wanted := strings.Trim(onlyPath, "/"); wanted != "" && wanted != "." && plan.Path != wanted {
+		return nil, fmt.Errorf("il demone NAS non ha confermato il filtro percorso del rewind (atteso %q, ricevuto %q): aggiorna il demone", wanted, plan.Path)
+	}
+	return plan, nil
 }
 
 // ParseRewindPlan parses the --rewind-plan wire format.
@@ -95,6 +124,8 @@ func ParseRewindPlan(output []byte) (*RewindPlan, error) {
 			switch key {
 			case "TARGET_TS":
 				plan.TargetTS, _ = strconv.ParseInt(value, 10, 64)
+			case "PATH":
+				plan.Path = decodeField([]byte(value))
 			case "KEEP_COMMITS":
 				plan.KeepCommits, _ = strconv.Atoi(value)
 			case "TOTAL_COMMITS":
@@ -134,14 +165,15 @@ func ParseRewindPlan(output []byte) (*RewindPlan, error) {
 }
 
 // RewindExecute applies the rewind under the NAS lease.
-func (c *Client) RewindExecute(targetUnix int64, device string) (*RewindResult, error) {
-	if err := c.requireRewindCapability(); err != nil {
+func (c *Client) RewindExecute(targetUnix int64, device string, onlyPath string) (*RewindResult, error) {
+	if err := c.requireRewindCapabilityForPath(onlyPath); err != nil {
 		return nil, err
 	}
-	output, err := c.RunLocked(
-		[]string{c.script(), "--rewind-execute", strconv.FormatInt(targetUnix, 10), device},
-		nil, device, 10*time.Minute,
-	)
+	args := []string{c.script(), "--rewind-execute", strconv.FormatInt(targetUnix, 10), device}
+	if onlyPath != "" && onlyPath != "." {
+		args = append(args, onlyPath)
+	}
+	output, err := c.RunLocked(args, nil, device, 10*time.Minute)
 	if err != nil {
 		return nil, err
 	}

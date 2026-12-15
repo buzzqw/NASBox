@@ -262,6 +262,10 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 		func(id int, row *listRow) {
 			entry := c.browseEntries[id]
 			row.icon.SetResource(theme.FileIcon())
+			rel := c.joinBrowsePath(entry.Name) // capture now, not at menu-open time
+			row.contextMenu = func() []*fyne.MenuItem {
+				return c.fileRowMenu(rel, entry.Kind == "DIR")
+			}
 			if entry.Kind == "DIR" {
 				row.icon.SetResource(theme.FolderIcon())
 				row.setStatus(nil)

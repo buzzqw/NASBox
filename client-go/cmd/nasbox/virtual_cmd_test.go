@@ -42,7 +42,7 @@ func TestVirtualSystemdUnit(t *testing.T) {
 	unit := virtualSystemdUnit("/home/user/.local/bin/nasbox-go")
 	for _, want := range []string{
 		"ExecStart=/home/user/.local/bin/nasbox-go mount",
-		"Restart=on-failure",
+		"Restart=always",
 		"WantedBy=default.target",
 	} {
 		if !strings.Contains(unit, want) {

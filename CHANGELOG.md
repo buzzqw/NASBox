@@ -19,6 +19,43 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.43.0 - 2026-12-15
+
+Client 1.43.0, daemon 3.43.0: the rewind verbs accept an optional path
+(new `rewind_path_v1` capability; older daemons keep working for
+whole-tree rewinds, and per-path requests against them are refused by
+the client instead of silently widening to the whole tree).
+
+- **File è una sola vista, come Dropbox.** Le schede permanenti
+  Conflitti, Storico e Differenze sono sparite dalla sezione File:
+  diventano dialoghi aperti quando servono — dalla card "cosa richiede
+  te" in Home, dalla palette, dal tray e dai collegamenti esistenti.
+  Nessuna funzione è persa: risolvere conflitti, vedere eliminati e
+  versioni precedenti, leggere e risolvere le differenze di integrità
+  restano a un clic dalla card che li segnala.
+- **Tasto destro su file/cartella: riavvolgi questo elemento.** In File
+  e in Ricerca, il menu contestuale di ogni riga offre Apri, Versioni
+  precedenti, "Tieni su questo PC" / "Rendi solo online" (con i file
+  virtuali) e **"Riavvolgi a una data…"**: un dialogo di anteprima e
+  conferma che riavvolge solo quel file o quella cartella allo stato di
+  una data scelta, senza toccare il resto dell'albero.
+- **Rewind per-percorso completo.** I verbi server `--rewind-plan` /
+  `--rewind-execute` accettano un percorso opzionale (file o sottotipo
+  cartella) con lease invariato; la CLI `nasbox-go rewind --path <p>`
+  apre il dialogo GUI per quell'elemento (e con `--to`/`--execute`
+  applica da terminale), pensata anche per l'integrazione col file
+  manager.
+- **Blocchi del mount: recupero senza intervento dell'utente.** Il
+  servizio del mount virtuale ora è `Restart=always`: se il processo
+  del mount viene ucciso o esce in qualsiasi modo, systemd lo riavvia
+  da solo entro 10 secondi (uno stop esplicito, come quello di
+  `virtual-demigrate`, resta uno stop). All'avvio il mount sonda il
+  mountpoint con timeout *prima* di qualsiasi stat sincrono, così un
+  mount stantio non può più bloccare nemmeno la ripartenza; e il
+  controllo dello stato mount nella GUI non occupa più il thread
+  dell'interfaccia (la card "serve la tua attenzione" segnala il mount
+  morto con un pulsante di riavvio a un clic).
+
 ## 1.42.1 - 2026-12-15
 
 Client 1.42.1, daemon 3.42.0 (unchanged).

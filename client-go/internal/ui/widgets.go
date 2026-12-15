@@ -279,6 +279,13 @@ type listRow struct {
 	// status is the trailing sync-state icon (Dropbox-style overlay);
 	// hidden unless the update closure sets it per row.
 	status *widget.Icon
+	// contextMenu, when set by the update closure, builds the row's
+	// right-click menu (pin/evict/versions/rewind actions).
+	contextMenu func() []*fyne.MenuItem
+	// list/itemID identify this row in its owning list so the row object
+	// can forward primary taps to the list selection (see Tapped).
+	list   *widget.List
+	itemID widget.ListItemID
 }
 
 // setStatus sets (or clears, with nil) the trailing sync-state icon.
@@ -306,6 +313,47 @@ type listRowRenderer struct {
 	*listRowObject
 }
 
+// The Fyne driver picks the deepest object matching Tappable,
+// SecondaryTappable, ... for BOTH buttons, so once this object implements
+// SecondaryTappable it also receives primary taps instead of the list's
+// internal item. Tapped forwards them to the list selection to keep
+// primary-click behavior identical.
+var (
+	_ fyne.Tappable          = (*listRowObject)(nil)
+	_ fyne.SecondaryTappable = (*listRowObject)(nil)
+)
+
+// Tapped forwards a primary tap to this row's list selection.
+func (o *listRowObject) Tapped(event *fyne.PointEvent) {
+	row := findListRow(o)
+	if row == nil || row.list == nil {
+		return
+	}
+	row.list.Select(row.itemID)
+}
+
+// TappedSecondary shows the row's context menu (right-click), if the
+// update closure provided one for this row.
+func (o *listRowObject) TappedSecondary(event *fyne.PointEvent) {
+	row := findListRow(o)
+	if row == nil || row.contextMenu == nil {
+		return
+	}
+	items := row.contextMenu()
+	if len(items) == 0 {
+		return
+	}
+	app := fyne.CurrentApp()
+	if app == nil || app.Driver() == nil {
+		return
+	}
+	canvas := app.Driver().CanvasForObject(o)
+	if canvas == nil {
+		return
+	}
+	widget.NewPopUpMenu(fyne.NewMenu("", items...), canvas).ShowAtPosition(event.AbsolutePosition)
+}
+
 func (o *listRowObject) CreateRenderer() fyne.WidgetRenderer {
 	return &listRowRenderer{listRowObject: o}
 }
@@ -321,7 +369,8 @@ func (r *listRowRenderer) Refresh()                     { r.content.Refresh() }
 func (r *listRowRenderer) Destroy()                     {}
 
 func newRowList(length func() int, nameWidth, metaWidth float32, update func(int, *listRow)) *widget.List {
-	return widget.NewList(
+	var list *widget.List
+	list = widget.NewList(
 		length,
 		func() fyne.CanvasObject {
 			icon := widget.NewIcon(theme.FileIcon())
@@ -343,6 +392,9 @@ func newRowList(length func() int, nameWidth, metaWidth float32, update func(int
 		func(id widget.ListItemID, object fyne.CanvasObject) {
 			row := findListRow(object)
 			if row != nil {
+				row.contextMenu = nil // recycled row: closure re-sets it per row
+				row.list = list
+				row.itemID = id
 				update(int(id), row)
 				row.icon.Refresh()
 				if row.status != nil {
@@ -351,6 +403,7 @@ func newRowList(length func() int, nameWidth, metaWidth float32, update func(int
 			}
 		},
 	)
+	return list
 }
 
 func findListRow(object fyne.CanvasObject) *listRow {

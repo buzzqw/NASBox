@@ -353,7 +353,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStart=%s mount
-Restart=on-failure
+Restart=always
 RestartSec=10
 TimeoutStopSec=15s
 

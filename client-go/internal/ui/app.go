@@ -327,6 +327,13 @@ type clientApp struct {
 	nasTabs      *container.AppTabs
 	settingsTabs *container.AppTabs
 
+	// Pane dialogs (former Files tabs): non-nil while the dialog is open,
+	// so re-opening raises the existing one instead of stacking copies
+	// that reassign the shared pane widget fields.
+	conflictsDlg   dialog.Dialog
+	differencesDlg dialog.Dialog
+	historyDlg     dialog.Dialog
+
 	selectedConflict string
 	selectedGroup    string
 	selectedVersion  string
@@ -827,10 +834,22 @@ func (c *clientApp) navigate(id sectionID, tab int) {
 		}
 		return
 	}
+	if id == sectionFiles {
+		// Files is a single browse pane; the former Conflicts/History/
+		// Differences tabs are now dialogs (see panedialogs.go), opened
+		// from these deep links so no capability is lost.
+		switch tab {
+		case filesTabConflicts:
+			c.showConflictsDialog()
+		case filesTabDifferences:
+			c.showDifferencesDialog()
+		case filesTabHistory:
+			c.showHistoryDialog()
+		}
+		return
+	}
 	var tabs *container.AppTabs
 	switch id {
-	case sectionFiles:
-		tabs = c.fileTabs
 	case sectionNAS:
 		tabs = c.nasTabs
 	case sectionSettings:
@@ -906,13 +925,10 @@ func valueOrDash(value string) string {
 }
 
 func (c *clientApp) filesView() fyne.CanvasObject {
-	c.fileTabs = container.NewAppTabs(
-		container.NewTabItem(tr("main_window.tab_browse", nil), c.buildBrowsePane()),
-		container.NewTabItem(tr("main_window.tab_conflicts", nil), c.buildConflictPane()),
-		container.NewTabItem(tr("main_window.tab_history", nil), c.buildHistoryPane()),
-		container.NewTabItem(tr("main_window.tab_differences", nil), c.buildDifferencesPane()),
-	)
-	return c.fileTabs
+	// Files is a single browse pane (Dropbox-like): c.fileTabs stays nil.
+	// Conflicts, History and Differences are no longer tabs; navigate()
+	// deep links open them as dialogs (see panedialogs.go).
+	return c.buildBrowsePane()
 }
 
 func (c *clientApp) nasView() fyne.CanvasObject {

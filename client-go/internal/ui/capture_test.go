@@ -369,6 +369,9 @@ func TestReportMinSize(t *testing.T) {
 		t.Logf("%-9s min: %v", name, c.views[view].MinSize())
 	}
 	for name, tabs := range map[string]*container.AppTabs{"settings": c.settingsTabs, "files": c.fileTabs, "nas": c.nasTabs} {
+		if tabs == nil {
+			continue
+		}
 		for _, item := range tabs.Items {
 			t.Logf("  tab %s/%s min: %v", name, item.Text, item.Content.MinSize())
 		}

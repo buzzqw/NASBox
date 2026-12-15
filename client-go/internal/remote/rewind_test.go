@@ -43,6 +43,14 @@ func TestParseRewindPlanAndResult(t *testing.T) {
 	if len(plan.Deletes) != 1 || plan.Deletes[0] != "gone.txt" {
 		t.Fatalf("deletes: %+v", plan.Deletes)
 	}
+	// PATH= echoes the server-side subtree filter (field-encoded).
+	plan, err = ParseRewindPlan([]byte("REWIND_PLAN_V1\nTARGET_TS=500\nPATH=dir%25a.txt\nKEEP_COMMITS=0\nTOTAL_COMMITS=1\nRESTORE=1\nRESTORE\tdir%25a.txt\tabc\t12\t1700000000000000000\tdev:9\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Path != "dir%a.txt" {
+		t.Fatalf("plan.Path: got %q want %q", plan.Path, "dir%a.txt")
+	}
 	result, err := ParseRewindResult([]byte("REWIND_DONE_V1\nRESTORED=3\nDELETED=1\nFAILED=0\nUNAVAILABLE=2\n"))
 	if err != nil {
 		t.Fatal(err)

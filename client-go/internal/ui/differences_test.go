@@ -13,8 +13,10 @@ import (
 
 func TestDifferencesTabListsLastAudit(t *testing.T) {
 	c := newTestClient(t)
-	if len(c.fileTabs.Items) != 4 || c.fileTabs.Items[3].Text != tr("main_window.tab_differences", nil) {
-		t.Fatalf("la scheda Differenze manca o non e' l'ultima: %d schede", len(c.fileTabs.Items))
+	// Files is a single browse pane now: there are no file tabs, and the
+	// Differences pane is built only when its dialog opens.
+	if c.fileTabs != nil {
+		t.Fatal("Files deve essere una singola vista, senza schede")
 	}
 
 	dir := filepath.Join(os.Getenv("XDG_STATE_HOME"), "sync-daemon")
@@ -30,6 +32,7 @@ func TestDifferencesTabListsLastAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	c.showDifferencesDialog()
 	c.refreshDifferences()
 	if len(c.diffEntries) != 2 {
 		t.Fatalf("differenze caricate = %d, attese 2", len(c.diffEntries))
@@ -38,15 +41,20 @@ func TestDifferencesTabListsLastAudit(t *testing.T) {
 		t.Fatalf("riepilogo = %q", c.diffSummary.Text)
 	}
 
-	// The home tile leads to the list, not to the integrity settings.
+	// The home tile leads to the list, not to the integrity settings: it
+	// shows Files and opens the Differences dialog.
 	c.navigate(sectionFiles, filesTabDifferences)
-	if c.active != sectionFiles || c.fileTabs.SelectedIndex() != 3 {
-		t.Fatalf("il tile apre %v/tab %d, atteso File/Differenze", c.active, c.fileTabs.SelectedIndex())
+	if c.active != sectionFiles {
+		t.Fatalf("il tile apre %v, atteso File", c.active)
+	}
+	if len(c.window.Canvas().Overlays().List()) == 0 {
+		t.Fatal("navigate verso Differenze deve aprire il dialogo")
 	}
 }
 
 func TestDifferencesTabWithoutAudit(t *testing.T) {
 	c := newTestClient(t)
+	c.showDifferencesDialog()
 	c.refreshDifferences()
 	if len(c.diffEntries) != 0 {
 		t.Fatalf("senza audit la lista deve essere vuota: %d", len(c.diffEntries))
@@ -76,6 +84,7 @@ func TestDifferencesHideInternalPathsAndExplain(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "integrity-audit.json"), []byte(report), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	c.showDifferencesDialog()
 	c.refreshDifferences()
 	if len(c.diffEntries) != 2 {
 		t.Fatalf("differenze visibili = %d, attese 2 (le interne vanno nascoste)", len(c.diffEntries))

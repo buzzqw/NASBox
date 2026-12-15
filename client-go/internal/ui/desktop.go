@@ -28,6 +28,16 @@ func (c *clientApp) startDesktopIntegration() func() {
 				c.showFileVersions(argument)
 			})
 			return "ok"
+		case "rewind":
+			if !validRewindPathArgument(argument) {
+				return "percorso rewind non valido"
+			}
+			argument = strings.Trim(strings.TrimSpace(argument), "/")
+			fyne.Do(func() {
+				c.showWindow()
+				c.showPathRewindDialog(argument)
+			})
+			return "ok"
 		case "sync":
 			c.onSync()
 			return "ok"
@@ -54,7 +64,39 @@ func (c *clientApp) startDesktopIntegration() func() {
 			c.showFileVersions(pending)
 		})
 	}
+	if pending := strings.TrimSpace(os.Getenv("NASBOX_OPEN_REWIND")); pending != "" {
+		_ = os.Unsetenv("NASBOX_OPEN_REWIND")
+		if validRewindPathArgument(pending) {
+			fyne.Do(func() {
+				c.showWindow()
+				c.showPathRewindDialog(pending)
+			})
+		}
+	}
 	return stop
+}
+
+// validRewindPathArgument accepts only slash-separated paths relative to
+// the synced root, mirroring the server's rewind path validation: absolute
+// paths, "." / ".." components and internal directories are refused, so a
+// queued or IPC rewind request can never silently widen to the whole tree
+// (or escape the root).
+func validRewindPathArgument(argument string) bool {
+	argument = strings.TrimSpace(argument)
+	if argument == "" || strings.HasPrefix(argument, "/") || filepath.IsAbs(argument) {
+		return false
+	}
+	argument = strings.Trim(argument, "/")
+	if argument == "" || argument == "." {
+		return false
+	}
+	for _, component := range strings.Split(filepath.ToSlash(argument), "/") {
+		switch component {
+		case "", ".", "..", ".sync-trash", ".sync-partial", ".nasbox-staging", ".~tmp~", ".nasbox-root", "@eaDir":
+			return false
+		}
+	}
+	return true
 }
 
 // emblemsEnabled: on by default, "go_emblems": false turns them off.

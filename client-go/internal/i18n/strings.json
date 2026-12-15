@@ -6323,6 +6323,22 @@
     "en": "Remove the local copy without deleting the NAS file",
     "it": "Rimuove la copia locale senza cancellare il file dal NAS"
   },
+  "ui.virtual.evict_all_body": {
+    "en": "Every tracked file on this PC becomes online-only; nothing is deleted on the NAS.",
+    "it": "Ogni file tracciato su questo PC diventa solo-online; sul NAS non viene cancellato nulla."
+  },
+  "ui.virtual.evict_all_title": {
+    "en": "Free space on this PC?",
+    "it": "Liberare spazio su questo PC?"
+  },
+  "ui.virtual.pin_all_body": {
+    "en": "This downloads the whole tree to this PC and can take a long time and many gigabytes.",
+    "it": "Questo scarica l'intero albero su questo PC e può richiedere molto tempo e molti gigabyte."
+  },
+  "ui.virtual.pin_all_title": {
+    "en": "Download everything here?",
+    "it": "Scaricare tutto qui?"
+  },
   "ui.virtual.mount_active": {
     "en": "Virtual folder: active ({path})",
     "it": "Cartella virtuale: attiva ({path})"
@@ -6354,6 +6370,18 @@
   "ui.virtual.pin_hint": {
     "en": "Download and keep an offline copy on this PC",
     "it": "Scarica e tieni una copia locale su questo PC"
+  },
+  "ui.virtual.open": {
+    "en": "Open",
+    "it": "Apri"
+  },
+  "ui.virtual.rewind_title": {
+    "en": "Rewind {path} to a date",
+    "it": "Riavvolgi {path} a una data"
+  },
+  "ui.virtual.rewind_to_date": {
+    "en": "Rewind to a date…",
+    "it": "Riavvolgi a una data…"
   },
   "ui.virtual.wizard_option": {
     "en": "Virtual folder (online-only, recommended): see everything, download on open",

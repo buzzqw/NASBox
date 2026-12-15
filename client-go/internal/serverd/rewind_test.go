@@ -56,7 +56,7 @@ func TestRewindPlanComputesDiffs(t *testing.T) {
 	ctx, _, digestA, _ := setupRewindRepo(t)
 
 	// Before the delete commit: a.txt comes back, b.txt stays.
-	plan, err := ctx.computeRewindPlan(500)
+	plan, err := ctx.computeRewindPlan(500, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestRewindPlanComputesDiffs(t *testing.T) {
 		t.Fatalf("plan@500: %+v restores=%+v deletes=%+v", plan, plan.restores, plan.deletes)
 	}
 	// After the commit: current state, nothing to do.
-	plan, err = ctx.computeRewindPlan(2500)
+	plan, err = ctx.computeRewindPlan(2500, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestRewindPlanUnavailableWithoutChunkMeta(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = share
-	plan, err := ctx.computeRewindPlan(500)
+	plan, err := ctx.computeRewindPlan(500, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestRewindExecuteRestoresAndDeletes(t *testing.T) {
 		t.Fatalf("b.txt must survive the rewind: %q err=%v", content, err)
 	}
 	// The manifest after rewind matches the target state.
-	plan, err := ctx.computeRewindPlan(500)
+	plan, err := ctx.computeRewindPlan(500, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,14 +164,14 @@ func TestRewindPlanDeletesFilesAbsentFromTarget(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(share, "b.txt"), []byte("bee"), 0o600)
 
-	plan, err := ctx.computeRewindPlan(500)
+	plan, err := ctx.computeRewindPlan(500, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(plan.restores) != 0 || len(plan.deletes) != 1 || plan.deletes[0].encPath != "b.txt" {
 		t.Fatalf("plan@500 must delete only b.txt: restores=%+v deletes=%+v", plan.restores, plan.deletes)
 	}
-	plan, err = ctx.computeRewindPlan(2500)
+	plan, err = ctx.computeRewindPlan(2500, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,6 +197,106 @@ func TestRewindPlanDeletesFilesAbsentFromTarget(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(share, "b.txt")); !os.IsNotExist(err) {
 		t.Fatalf("b.txt must be deleted by the rewind, stat err=%v", err)
+	}
+}
+
+func TestRewindPlanPathFilter(t *testing.T) {
+	ctx, _, digestA, _ := setupRewindRepo(t)
+	// Whole-tree at 500 would restore a.txt; filtered to b.txt nothing moves.
+	plan, err := ctx.computeRewindPlan(500, "b.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.restores) != 0 || len(plan.deletes) != 0 {
+		t.Fatalf("filter b.txt must be empty: %+v", plan)
+	}
+	plan, err = ctx.computeRewindPlan(500, "a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.restores) != 1 || plan.restores[0].row.digest != digestA || plan.path != "a.txt" {
+		t.Fatalf("filter a.txt: %+v", plan)
+	}
+}
+
+func TestRewindPathArg(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{"", "", false},
+		{".", "", false},
+		{"a.txt", "a.txt", false},
+		{"dir/sub/a.txt", "dir/sub/a.txt", false},
+		// Leading/trailing slashes are trimmed before validation.
+		{"/a.txt", "a.txt", false},
+		{"/dir/a.txt/", "dir/a.txt", false},
+		{"../x", "", true},
+		{"dir/../x", "", true},
+		{"/", "", true},
+		{"dir//a.txt", "", true},
+		{".sync-trash/x", "", true},
+		{".sync-trash", "", true},
+		{"dir/.nasbox-root", "", true},
+	}
+	for _, tc := range cases {
+		got, err := rewindPathArg(tc.in)
+		if tc.wantErr {
+			if err == nil {
+				t.Fatalf("rewindPathArg(%q) = %q, want error", tc.in, got)
+			}
+			continue
+		}
+		if err != nil || got != tc.want {
+			t.Fatalf("rewindPathArg(%q) = %q, %v; want %q", tc.in, got, err, tc.want)
+		}
+	}
+}
+
+func TestRewindPlanFolderSubtreeFilter(t *testing.T) {
+	ctx, _ := newTestContext(t)
+	store, err := ctx.chunkStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(tmp, []byte("vecchio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	digestA, _, chunks, err := store.StoreFile(tmp, 1024*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveFileMeta(digestA, chunks); err != nil {
+		t.Fatal(err)
+	}
+	p := ctx.paths()
+	manifest := "NASBOX_MANIFEST_V1\n" +
+		"dir/a.txt\t" + digestA + "\t7\t1700000000000000000\tdev\t900\n" +
+		"dir/b.txt\t" + digestA + "\t7\t1700000000000000000\tdev\t900\n" +
+		"dir2/c.txt\t" + digestA + "\t7\t1700000000000000000\tdev\t900\n" +
+		"other.txt\t" + digestA + "\t7\t1700000000000000000\tdev\t900\n"
+	if err := os.WriteFile(p.Manifest, []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	journal := "NASBOX_JOURNAL_V1\n" +
+		"BEGIN\ttx1\n" +
+		"DELETE\tdir/a.txt\t\t0\t0\tdev\t1000\n" +
+		"DELETE\tdir2/c.txt\t\t0\t0\tdev\t1000\n" +
+		"DELETE\tother.txt\t\t0\t0\tdev\t1000\n" +
+		"COMMIT\ttx1\n"
+	if err := os.WriteFile(p.Journal, []byte(journal), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Whole tree would restore all three; the "dir" subtree filter must
+	// restore only dir/a.txt (and not the dir2 prefix look-alike).
+	plan, err := ctx.computeRewindPlan(500, "dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.path != "dir" || len(plan.restores) != 1 || plan.restores[0].encPath != "dir/a.txt" || len(plan.deletes) != 0 {
+		t.Fatalf("filter dir: path=%q restores=%+v deletes=%+v", plan.path, plan.restores, plan.deletes)
 	}
 }
 

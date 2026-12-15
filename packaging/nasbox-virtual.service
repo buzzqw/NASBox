@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStart=%h/.local/bin/nasbox-go mount
-Restart=on-failure
+Restart=always
 RestartSec=10
 TimeoutStopSec=15s
 

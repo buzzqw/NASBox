@@ -144,6 +144,7 @@ type rewindOp struct {
 
 type rewindPlanData struct {
 	targetTS     int64
+	path         string // decoded subtree filter ("" = whole tree)
 	keepCommits  int
 	totalCommits int
 	restores     []rewindOp
@@ -151,12 +152,19 @@ type rewindPlanData struct {
 	unavailable  []rewindOp
 }
 
-func (c *Context) computeRewindPlan(targetUnix int64) (rewindPlanData, error) {
+// computeRewindPlan diffs current vs target state at targetUnix,
+// optionally restricted to one path (file or folder subtree; "" = whole
+// tree). onlyPath is a decoded slash-separated relative path.
+func (c *Context) computeRewindPlan(targetUnix int64, onlyPath string) (rewindPlanData, error) {
 	current, target, keep, total, err := c.rewindStates(targetUnix)
 	if err != nil {
 		return rewindPlanData{}, err
 	}
-	plan := rewindPlanData{targetTS: targetUnix, keepCommits: keep, totalCommits: total}
+	plan := rewindPlanData{targetTS: targetUnix, keepCommits: keep, totalCommits: total, path: onlyPath}
+	encOnly := ""
+	if onlyPath != "" {
+		encOnly = encodeField(onlyPath)
+	}
 	paths := map[string]bool{}
 	for p := range target {
 		paths[p] = true
@@ -171,6 +179,9 @@ func (c *Context) computeRewindPlan(targetUnix int64) (rewindPlanData, error) {
 	sort.Strings(ordered)
 	store, storeErr := c.chunkStore()
 	for _, encPath := range ordered {
+		if encOnly != "" && encPath != encOnly && !strings.HasPrefix(encPath, encOnly+"/") {
+			continue
+		}
 		if internalPath.MatchString(decodeField(encPath)) {
 			continue
 		}
@@ -209,6 +220,9 @@ func (c *Context) computeRewindPlan(targetUnix int64) (rewindPlanData, error) {
 func printRewindPlan(plan rewindPlanData) {
 	fmt.Println("REWIND_PLAN_V1")
 	fmt.Printf("TARGET_TS=%d\n", plan.targetTS)
+	if plan.path != "" {
+		fmt.Printf("PATH=%s\n", encodeField(plan.path))
+	}
 	fmt.Printf("KEEP_COMMITS=%d\n", plan.keepCommits)
 	fmt.Printf("TOTAL_COMMITS=%d\n", plan.totalCommits)
 	fmt.Printf("RESTORE=%d\n", len(plan.restores))
@@ -241,15 +255,34 @@ func printRewindPlan(plan rewindPlanData) {
 	}
 }
 
+// rewindPathArg validates an optional subtree filter argument shared by
+// plan/execute ("", "." = whole tree).
+func rewindPathArg(raw string) (string, error) {
+	if raw == "" || raw == "." {
+		return "", nil
+	}
+	raw = strings.Trim(raw, "/")
+	if !validRelative(raw) {
+		return "", fmt.Errorf("percorso rewind non valido: %q", raw)
+	}
+	return raw, nil
+}
+
 func cmdRewindPlan(ctx *Context, args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("uso: --rewind-plan <unix>")
+	if len(args) < 1 || len(args) > 2 {
+		return fmt.Errorf("uso: --rewind-plan <unix> [percorso]")
 	}
 	targetUnix, err := strconv.ParseInt(args[0], 10, 64)
 	if err != nil || targetUnix <= 0 {
 		return fmt.Errorf("timestamp non valido: %q", args[0])
 	}
-	plan, err := ctx.computeRewindPlan(targetUnix)
+	onlyPath := ""
+	if len(args) == 2 {
+		if onlyPath, err = rewindPathArg(args[1]); err != nil {
+			return err
+		}
+	}
+	plan, err := ctx.computeRewindPlan(targetUnix, onlyPath)
 	if err != nil {
 		return err
 	}
@@ -394,8 +427,8 @@ func (c *Context) rewindExecuteDeletes(device, runTS string, ops []rewindOp) (do
 }
 
 func cmdRewindExecute(ctx *Context, args []string) error {
-	if len(args) != 2 {
-		return fmt.Errorf("uso: --rewind-execute <unix> <device>")
+	if len(args) < 2 || len(args) > 3 {
+		return fmt.Errorf("uso: --rewind-execute <unix> <device> [percorso]")
 	}
 	targetUnix, err := strconv.ParseInt(args[0], 10, 64)
 	if err != nil || targetUnix <= 0 {
@@ -405,10 +438,16 @@ func cmdRewindExecute(ctx *Context, args []string) error {
 	if !tokenPattern.MatchString(device) {
 		return fmt.Errorf("device non valido")
 	}
+	onlyPath := ""
+	if len(args) == 3 {
+		if onlyPath, err = rewindPathArg(args[2]); err != nil {
+			return err
+		}
+	}
 	if err := ctx.requireLease(device); err != nil {
 		return mapLeaseError(err)
 	}
-	plan, err := ctx.computeRewindPlan(targetUnix)
+	plan, err := ctx.computeRewindPlan(targetUnix, onlyPath)
 	if err != nil {
 		return err
 	}

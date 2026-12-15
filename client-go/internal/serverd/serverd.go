@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var version = "3.42.0"
+var version = "3.43.0"
 
 // LoadVersion allows a versioned binary to report its own version through a
 // small sidecar file next to the executable. This is how --server-update-install
@@ -378,8 +378,8 @@ Datapath a chunk e manutenzione:
   nasbox-server -c FILE --chunk-snapshot-create DEVICE PATH [PATH...]
   nasbox-server -c FILE --chunk-snapshot-list
   nasbox-server -c FILE --chunk-restore ID PATH DEST
-  nasbox-server -c FILE --rewind-plan UNIX_TS
-  nasbox-server -c FILE --rewind-execute UNIX_TS DEVICE
+  nasbox-server -c FILE --rewind-plan UNIX_TS [percorso]
+  nasbox-server -c FILE --rewind-execute UNIX_TS DEVICE [percorso]
 
 Servizio e aggiornamenti:
   nasbox-server -c FILE --start | --stop | --restart | --run-foreground

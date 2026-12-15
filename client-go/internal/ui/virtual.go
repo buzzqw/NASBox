@@ -9,9 +9,13 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 
 	"nasbox-go/internal/engine"
+	"nasbox-go/internal/remote"
 	"nasbox-go/internal/transfer"
 )
 
@@ -147,6 +151,192 @@ func (c *clientApp) evictPath(relative string) {
 	}()
 }
 
+// fileRowMenu builds the right-click menu for one Browse/Search row:
+// open it, keep it on this PC, make it online-only, see its previous
+// versions, or rewind just this path to a past date.
+func (c *clientApp) fileRowMenu(relative string, isDir bool) []*fyne.MenuItem {
+	items := []*fyne.MenuItem{}
+	if isDir {
+		items = append(items, fyne.NewMenuItem(tr("status.open_folder_btn", nil), func() {
+			c.browseTo(relative)
+		}))
+	} else {
+		items = append(items, fyne.NewMenuItem(tr("ui.virtual.open", nil), func() {
+			c.openFile(relative)
+		}))
+	}
+	items = append(items, fyne.NewMenuItem(tr("ui.virtual.pin", nil), func() {
+		c.pinPath(relative)
+	}))
+	if c.cfg != nil && c.cfg.Bool("virtual_files") {
+		items = append(items, fyne.NewMenuItem(tr("ui.virtual.evict", nil), func() {
+			c.evictPath(relative)
+		}))
+	}
+	if !isDir {
+		items = append(items, fyne.NewMenuItem(tr("ui.versions.button", nil), func() {
+			c.showFileVersions(relative)
+		}))
+	}
+	items = append(items, fyne.NewMenuItem(tr("ui.virtual.rewind_to_date", nil), func() {
+		c.showPathRewindDialog(relative)
+	}))
+	return items
+}
+
+// showPathRewindDialog rewinds a single path to a past date: the scoped
+// counterpart of the whole-tree rewind in rewind.go. The server computes
+// the preview for onlyPath, and only a successful preview enables the
+// destructive restore (after confirmation).
+func (c *clientApp) showPathRewindDialog(relative string) {
+	relative = strings.Trim(relative, "/")
+	if relative == "" || relative == "." {
+		// An empty scope here would silently widen to a whole-tree
+		// rewind (the server treats "" as no filter) — refuse it.
+		c.appendLog("rewind: percorso vuoto, dialogo annullato")
+		return
+	}
+	title := widget.NewLabelWithStyle(valueOrDash(relative), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	title.Truncation = fyne.TextTruncateEllipsis
+	dateEntry := widget.NewEntry()
+	dateEntry.SetPlaceHolder(tr("ui.rewind.placeholder", nil))
+	result := widget.NewLabel(tr("ui.rewind.intro", nil))
+	result.Wrapping = fyne.TextWrapWord
+
+	ready := false
+	var targetTS int64
+	var executeBtn *widget.Button
+	var previewBtn *widget.Button
+
+	preview := func() {
+		when, err := remote.ParseRewindTime(dateEntry.Text)
+		if err != nil {
+			ready = false
+			executeBtn.Disable()
+			result.SetText(tr("ui.rewind.invalid_date", nil))
+			return
+		}
+		ready = false
+		executeBtn.Disable()
+		previewBtn.Disable()
+		result.SetText(tr("ui.rewind.computing", nil))
+		go func() {
+			plan, err := c.client.RewindPlan(when.Unix(), relative)
+			fyne.Do(func() {
+				previewBtn.Enable()
+				if err != nil {
+					ready = false
+					executeBtn.Disable()
+					result.SetText(tr("ui.rewind.preview_failed", map[string]any{"detail": err}))
+					return
+				}
+				if c.store == nil {
+					c.appendLog(fmt.Sprintf("rewind %s: local store unavailable", relative))
+					return
+				}
+				targetTS = plan.TargetTS
+				ready = true
+				summary := tr("ui.rewind.preview_summary", map[string]any{
+					"when":        when.In(time.Local).Format("2006-01-02 15:04"),
+					"restore":     len(plan.Restores),
+					"delete":      len(plan.Deletes),
+					"unavailable": len(plan.Unavailable),
+				})
+				samples := []string{}
+				for _, op := range plan.Restores {
+					if len(samples) >= 6 {
+						break
+					}
+					samples = append(samples, "↩ "+op.Path)
+				}
+				for _, p := range plan.Deletes {
+					if len(samples) >= 6 {
+						break
+					}
+					samples = append(samples, "✕ "+p)
+				}
+				if len(samples) > 0 {
+					summary += "\n" + strings.Join(samples, "\n")
+				}
+				if len(plan.Unavailable) > 0 {
+					summary += "\n" + tr("ui.rewind.unavailable_note", nil)
+				}
+				result.SetText(summary)
+				executeBtn.Enable()
+			})
+		}()
+	}
+	previewBtn = widget.NewButtonWithIcon(tr("ui.rewind.preview", nil), theme.SearchIcon(), preview)
+	executeBtn = widget.NewButtonWithIcon(tr("ui.rewind.restore", nil), theme.HistoryIcon(), func() {
+		if !ready {
+			result.SetText(tr("ui.rewind.preview_first", nil))
+			return
+		}
+		if c.store == nil {
+			executeBtn.Disable()
+			c.appendLog(fmt.Sprintf("rewind %s: local store unavailable", relative))
+			return
+		}
+		ts := targetTS
+		device := c.store.DeviceID()
+		dialog.ShowConfirm(
+			tr("ui.rewind.confirm_title", nil),
+			tr("ui.rewind.confirm_body", nil),
+			func(ok bool) {
+				if !ok {
+					return
+				}
+				executeBtn.Disable()
+				go func() {
+					outcome, err := c.client.RewindExecute(ts, device, relative)
+					fyne.Do(func() {
+						if err != nil {
+							result.SetText(tr("ui.rewind.execute_failed", map[string]any{"detail": err}))
+							c.appendLog(fmt.Sprintf("rewind %s: %v", relative, err))
+							if ready {
+								executeBtn.Enable()
+							}
+							return
+						}
+						summary := tr("ui.rewind.applied", map[string]any{
+							"restored":    outcome.Restored,
+							"deleted":     outcome.Deleted,
+							"unavailable": outcome.Unavailable,
+							"failed":      outcome.Failed,
+						})
+						result.SetText(summary)
+						ready = false
+						executeBtn.Disable()
+						c.appendAction(summary)
+						c.refreshBrowse()
+						if c.runner != nil {
+							c.runner.SyncNow()
+						}
+					})
+				}()
+			},
+			c.window,
+		)
+	})
+	executeBtn.Importance = widget.DangerImportance
+	executeBtn.Disable()
+	dateEntry.OnSubmitted = func(string) { preview() }
+	dateEntry.OnChanged = func(string) {
+		ready = false
+		executeBtn.Disable()
+	}
+
+	content := container.NewVBox(
+		title,
+		container.NewHBox(minWidth(dateEntry, 240), previewBtn, executeBtn),
+		result,
+	)
+	dlg := dialog.NewCustom(tr("ui.virtual.rewind_title", map[string]any{"path": relative}),
+		tr("ui.action.close", nil), content, c.window)
+	dlg.Resize(fyne.NewSize(560, 340))
+	dlg.Show()
+}
+
 // mountState probes the virtual mount without ever blocking the UI on a
 // dead FUSE connection: mountinfo answers instantly, and the responsive
 // probe runs in its own goroutine with a hard timeout.
@@ -254,7 +444,10 @@ func (c *clientApp) onVirtualMountRestart() {
 			if err != nil {
 				c.appendLog(fmt.Sprintf("virtual mount restart: %v", err))
 			}
-			c.refreshVirtualMountLabel()
 		})
+		// Probe off the UI thread: refreshVirtualMountLabel blocks up to
+		// the probe timeout (2 s) on a dead mount, so it must not run
+		// inside fyne.Do. It publishes its own UI updates via fyne.Do.
+		c.refreshVirtualMountLabel()
 	}()
 }
