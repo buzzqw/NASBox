@@ -27,7 +27,7 @@ func (c *clientApp) onRewindPreview() {
 	}
 	c.rewindResult.SetText(tr("ui.rewind.computing", nil))
 	go func() {
-		plan, err := c.client.RewindPlan(when.Unix())
+		plan, err := c.client.RewindPlan(when.Unix(), "")
 		fyne.Do(func() {
 			if err != nil {
 				c.rewindReady = false
@@ -82,7 +82,7 @@ func (c *clientApp) onRewindExecute() {
 				return
 			}
 			go func() {
-				result, err := c.client.RewindExecute(c.rewindAt, c.store.DeviceID())
+				result, err := c.client.RewindExecute(c.rewindAt, c.store.DeviceID(), "")
 				fyne.Do(func() {
 					if err != nil {
 						c.rewindResult.SetText(tr("ui.rewind.execute_failed", map[string]any{"detail": err}))
