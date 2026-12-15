@@ -19,6 +19,19 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.4 - 2026-12-15
+
+Client 1.44.4, daemon 3.45.0 (unchanged).
+
+- **Niente più "permission denied" all'avvio con il client installato dal
+  `.deb`.** Il recupero aggiornamenti apriva sempre
+  `/usr/bin/nasbox-go.update-state.json.lock`, accanto al binario: in
+  `/usr/bin` l'utente non può scrivere e ogni avvio di GUI e mount
+  stampava due errori. Ora un binario in una cartella non scrivibile è
+  considerato gestito dal pacchetto, come già faceva la GUI: il recupero
+  all'avvio non fa nulla e `update-install` spiega di aggiornare con
+  `apt install` invece di fallire sul lock.
+
 ## 1.44.3 - 2026-12-15
 
 Client 1.44.3, daemon 3.45.0 (unchanged).

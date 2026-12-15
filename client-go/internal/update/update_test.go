@@ -493,6 +493,40 @@ func TestBinaryInsideSyncedTreeNeverWritesState(t *testing.T) {
 	}
 }
 
+// A binary in a directory the user cannot write (/usr/bin from the .deb) is
+// updated by the package manager: startup recovery must not try to open the
+// state lock next to it ("permission denied" at every start) and Apply must
+// say how to update instead.
+func TestPackageManagedBinaryNeverTouchesState(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "nasbox-go")
+	if err := os.WriteFile(binary, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previous := dirWritable
+	dirWritable = func(path string) bool { return path != dir }
+	defer func() { dirWritable = previous }()
+
+	if err := RollbackIfNeeded(binary); err != nil {
+		t.Fatalf("rollback must be a no-op, got %v", err)
+	}
+	if err := ConfirmStartedOK(binary); err != nil {
+		t.Fatalf("confirm must be a no-op, got %v", err)
+	}
+	if _, _, err := Apply(nil, nil, binary); !errors.Is(err, ErrPackageManaged) {
+		t.Fatalf("Apply must refuse a package-managed binary, got %v", err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("no state or lock file may be created next to a package-managed binary: %v", entries)
+	}
+
+	dirWritable = previous
+	if err := managed(binary); err != nil {
+		t.Fatalf("a binary in a writable directory is managed by the updater, got %v", err)
+	}
+}
+
 // A rotation adds a key to the trusted list; a manifest signed by the new half
 // must verify even though the old one is still listed first.
 func TestVerifiesSignatureFromAnyTrustedKey(t *testing.T) {

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"nasbox-go/internal/osx"
 )
 
 // repositoryMarker is the file that identifies the root of a NASBox tree
@@ -17,6 +19,17 @@ const repositoryMarker = ".nasbox-root"
 var ErrUnmanagedBinary = errors.New(
 	"questo binario si trova dentro una cartella NASBox sincronizzata: " +
 		"installalo in ~/.local/bin/nasbox-go per abilitare gli aggiornamenti automatici")
+
+// ErrPackageManaged means the executable sits in a directory this user cannot
+// write, typically /usr/bin from the .deb: the package manager updates it,
+// and the update state/lock files cannot be created next to it.
+var ErrPackageManaged = errors.New(
+	"binario installato dal gestore di pacchetti (cartella non scrivibile): " +
+		"aggiornalo con il pacchetto, per esempio sudo apt install ./nasbox-go_<versione>_amd64.deb")
+
+// dirWritable is replaced in tests so they do not depend on file permissions
+// (a test running as root can write anywhere).
+var dirWritable = osx.Writable
 
 // InsideSyncedTree reports whether path is below a directory that contains
 // the NASBox repository marker.
@@ -39,10 +52,18 @@ func InsideSyncedTree(path string) bool {
 }
 
 // managed is the single gate used by every entry point that reads or writes
-// the update state next to the binary.
+// the update state next to the binary. Startup recovery treats both errors as
+// "nothing to do"; Apply reports them.
 func managed(binaryPath string) error {
 	if InsideSyncedTree(binaryPath) {
 		return ErrUnmanagedBinary
+	}
+	resolved, err := filepath.EvalSymlinks(binaryPath)
+	if err != nil {
+		resolved = binaryPath
+	}
+	if !dirWritable(filepath.Dir(filepath.Clean(resolved))) {
+		return ErrPackageManaged
 	}
 	return nil
 }
