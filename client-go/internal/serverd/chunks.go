@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,6 +45,9 @@ func (s *ChunkStore) objectPath(digest string) string {
 
 // Has reports whether a chunk is already stored.
 func (s *ChunkStore) Has(digest string) bool {
+	if !digest64.MatchString(digest) {
+		return false
+	}
 	info, err := os.Stat(s.objectPath(digest))
 	return err == nil && info.Mode().IsRegular()
 }
@@ -97,6 +101,12 @@ func (s *ChunkStore) PutWithDigest(digest string, data []byte) (bool, error) {
 
 // Open returns a reader and the stored size for a chunk.
 func (s *ChunkStore) Open(digest string) (*os.File, int64, error) {
+	// Digests reaching Open can come from on-disk snapshot/meta JSON: a
+	// corrupt or tampered entry must be an error, not a slice panic in
+	// objectPath (digest[:2]).
+	if !digest64.MatchString(digest) {
+		return nil, 0, fmt.Errorf("digest non valido: %q", digest)
+	}
 	file, err := os.Open(s.objectPath(digest))
 	if err != nil {
 		return nil, 0, err
@@ -223,6 +233,48 @@ func (s *ChunkStore) snapshotPath(id string) string {
 	return filepath.Join(s.root, "snapshots", id+".json")
 }
 
+// snapshotIDPattern matches exactly what newSnapshotID generates
+// ("<unix seconds>-<8 random bytes hex>"). Anything else — notably
+// "../.." traversal coming from a client-supplied --chunk-restore ID —
+// is refused before it ever reaches a filesystem path.
+var snapshotIDPattern = regexp.MustCompile(`^\d+-[0-9a-f]{16}$`)
+
+func validSnapshotID(id string) bool {
+	return snapshotIDPattern.MatchString(id)
+}
+
+// errChunkQuotaExceeded rejects chunk ingress once the store is at its
+// configured CHUNK_MAX_MB budget. Before this check, the quota only drove
+// garbage collection of unreferenced chunks, so a client (or a bug) could
+// fill the volume with referenced-or-not chunks unchecked.
+var errChunkQuotaExceeded = errors.New("quota dello store chunk superata (CHUNK_MAX_MB): GC non libera abbastanza spazio, valuta di aumentare CHUNK_MAX_MB")
+
+// chunkQuotaLimitBytes is the configured ingress budget (0 = unlimited).
+func (c *Context) chunkQuotaLimitBytes() int64 {
+	return parseConfigInt(c.Config["CHUNK_MAX_MB"], 0) * 1024 * 1024
+}
+
+// chunkQuotaCurrent reports the store's current usage when a quota is
+// configured. Callers invoke it once per batch/request, then track the
+// bytes they add themselves, so this never turns into a walk-per-chunk.
+func chunkQuotaCurrent(store *ChunkStore, limit int64) (int64, error) {
+	if limit <= 0 {
+		return 0, nil
+	}
+	_, current, err := store.Stats()
+	if err != nil {
+		return 0, err
+	}
+	if current >= limit {
+		return current, errChunkQuotaExceeded
+	}
+	return current, nil
+}
+
+func chunkQuotaExceeded(current, addedNew, limit int64) bool {
+	return limit > 0 && current+addedNew > limit
+}
+
 func newSnapshotID() (string, error) {
 	buf := make([]byte, 8)
 	if _, err := rand.Read(buf); err != nil {
@@ -242,7 +294,13 @@ func (s *ChunkStore) CreateSnapshot(root string, paths []string, device string) 
 		if !validRelative(relative) {
 			return nil, fmt.Errorf("percorso non valido: %q", relative)
 		}
-		full := filepath.Join(root, relative)
+		// Resolve component by component: a symlinked ancestor inside the
+		// share must not snapshot a file outside root. Unresolvable or
+		// missing paths are skipped, as before.
+		full, err := resolveRelativeNoSymlinks(root, relative)
+		if err != nil {
+			continue
+		}
 		info, err := os.Lstat(full)
 		if err != nil || !info.Mode().IsRegular() {
 			continue
@@ -263,6 +321,9 @@ func (s *ChunkStore) CreateSnapshot(root string, paths []string, device string) 
 }
 
 func (s *ChunkStore) SaveSnapshot(snap *Snapshot) error {
+	if !validSnapshotID(snap.ID) {
+		return fmt.Errorf("snapshot id non valido: %q", snap.ID)
+	}
 	data, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
 		return err
@@ -284,6 +345,9 @@ func (s *ChunkStore) SaveSnapshot(snap *Snapshot) error {
 }
 
 func (s *ChunkStore) LoadSnapshot(id string) (*Snapshot, error) {
+	if !validSnapshotID(id) {
+		return nil, fmt.Errorf("snapshot id non valido: %q", id)
+	}
 	data, err := os.ReadFile(s.snapshotPath(id))
 	if err != nil {
 		return nil, err
@@ -291,6 +355,9 @@ func (s *ChunkStore) LoadSnapshot(id string) (*Snapshot, error) {
 	snap := &Snapshot{}
 	if err := json.Unmarshal(data, snap); err != nil {
 		return nil, err
+	}
+	if snap.ID != id {
+		return nil, fmt.Errorf("snapshot %q: id contenuto (%q) diverso da quello richiesto", id, snap.ID)
 	}
 	return snap, nil
 }

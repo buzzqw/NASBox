@@ -41,7 +41,7 @@ func TestFsckRepairKeepsChunkReferencedBySnapshot(t *testing.T) {
 	if err := os.WriteFile(store.objectPath(bad), []byte("rovinato"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	snap := &Snapshot{ID: "s", Files: []SnapshotFile{{Path: "a", Chunks: []string{bad}}}}
+	snap := &Snapshot{ID: "1700000000-0000000000000003", Files: []SnapshotFile{{Path: "a", Chunks: []string{bad}}}}
 	if err := store.SaveSnapshot(snap); err != nil {
 		t.Fatal(err)
 	}

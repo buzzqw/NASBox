@@ -14,6 +14,61 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.35.0 - 2026-12-15
+
+Client 1.35.0, daemon 3.41.0. Esito di una revisione completa del sorgente
+(motore di sync, demone, sicurezza, GUI, CI):
+
+- **Rename più sicuri.** I candidati di rename vengono ora costruiti solo
+  dai file presenti nella scansione corrente: le righe storiche della
+  tabella `file_identity` (ereditate dal client Python e mai aggiornate dai
+  passaggi normali) per percorsi non più esistenti non possono più essere
+  scelte come destinazione, evitando che un file venga spostato su un
+  percorso inesistente e poi cancellato dal NAS al passaggio successivo.
+  Stessa regola nella preview.
+- **Guardia cancellazioni fail-closed.** Lo stato della guardia cumulativa
+  (`delete-safety.json`) è ora protetto da un lock tra processi, scritto su
+  file temporanei univoci e trattato come bloccante se corrotto o
+  illeggibile, invece di azzerare silenziosamente il conteggio. La conferma
+  esplicita (`confirm-delete`) mette da parte il file corrotto
+  (`*.corrupt-<timestamp>`) invece di sovrascriverlo.
+- **Baseline oneste.** Prima di spostare file in trash o rinominarli si
+  riverifica il digest pianificato (size+mtime possono essere conservati da
+  una riscrittura in place); dopo un download la baseline si registra solo
+  con l'impronta reale del file su disco, mai con quella remota presunta.
+  Gli errori di salvataggio delle baseline di rename non sono più ignorati
+  e il manifesto in cache del runner non viene più mutato dai passaggi.
+  I file illeggibili (Held) sono esclusi anche dalla pianificazione delle
+  tombstone. Race sul contesto del backend rsync corretta e annullamento a
+  metà passata fatto rispettare.
+- **Demone: niente escape via symlink.** I verbi mutanti (browse rename/
+  delete, checked delete, staging publish, chunk ingest, snapshot) e il
+  restore da snapshot verificano ora ogni componente di percorso sotto la
+  share, come già facevano publish e web UI: un symlink annidato non può
+  più redirigere letture/scritture fuori dalla share. ID snapshot con
+  traversal rifiutati, digest malformati da meta corrotti non fanno più
+  panic, e la quota `CHUNK_MAX_MB` è applicata anche all'ingresso dei chunk
+  (batch, compressi, upload web), non solo alla GC.
+- **Auto-aggiornamento del demone fail-closed.** `--server-update-install`
+  richiede il sidecar `.sha256` del binario versionato (prima era opzionale);
+  stessa verifica sul percorso legacy dello script bash. Il firmamatore del
+  manifesto scrive la firma in atomico e avvisa se la chiave è leggibile da
+  gruppo/altri; `publish_go_client.py` firma prima di pubblicare e deriva
+  `requires_server` dalla versione del demone.
+- **GUI: meno churn.** Il refresh della vista log è coalescito a 250 ms
+  (niente più clonazione+ordinamento a ogni evento), gli emblemi dei conflitti
+  risolti vengono rimossi, le chiavi di throttle delle notifiche sono fisse
+  con sweep delle scadute, l'indice di ricerca viene rilasciato dopo
+  5 minuti di inattività, il timer da 30 s non ricostruisce widget a finestra
+  nascosta e i rebuild per cambio lingua/tema non accumulano più scorciatoie
+  duplicate né registrazioni wide-row obsolete.
+- **CI.** Gli end-to-end girano ora contro il demone Go di produzione con il
+  backend chunk (prima solo contro il vecchio script bash), timeout espliciti
+  sui job Linux, strumenti E2E installati esplicitamente, sidecar `.sha256`
+  per i binari del demone nelle release, e rifiuto dei tag senza sezione di
+  changelog. Manuale e DEPLOYMENT aggiornati (comandi completi, procedura di
+  release con firma integrata).
+
 ## 1.34.2 - 2026-12-15
 
 Client 1.34.2, daemon 3.40.1 (unchanged).

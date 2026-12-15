@@ -62,9 +62,12 @@ func (c *Context) cmdFileStates(current bool) error {
 	if !current {
 		return fmt.Errorf("--file-states (con compattazione) non ancora implementato")
 	}
-	data, err := io.ReadAll(os.Stdin)
+	data, err := io.ReadAll(io.LimitReader(os.Stdin, maxNULFieldsBytes+1))
 	if err != nil {
 		return err
+	}
+	if len(data) > maxNULFieldsBytes {
+		return exitCode(1)
 	}
 	fields := strings.Split(string(data), "\x00")
 	if len(fields) < 2 {

@@ -192,6 +192,11 @@ func cmdStagingPublish(ctx *Context) error {
 		if rec.causal != "" && !causalPattern.MatchString(rec.causal) {
 			return exitCode(1)
 		}
+		// validStagingDir validates the staging root itself; a symlinked
+		// subdirectory planted inside it must not redirect the read.
+		if err := verifyPublishPath(staging, rec.path); err != nil {
+			return exitCode(1)
+		}
 		staged := filepath.Join(staging, rec.path)
 		info, err := os.Lstat(staged)
 		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
@@ -217,6 +222,12 @@ func cmdStagingPublish(ctx *Context) error {
 	return ctx.withJournalLock(func() error {
 		present := 0
 		for _, rec := range records {
+			// Target ancestors re-verified under the journal lock: a
+			// planted symlink must not redirect MkdirAll/Rename outside
+			// the share.
+			if err := verifyPublishPath(ctx.ShareRoot, rec.path); err != nil {
+				return exitCode(1)
+			}
 			target := filepath.Join(ctx.ShareRoot, rec.path)
 			info, err := os.Lstat(target)
 			if err == nil {

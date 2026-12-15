@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -114,6 +115,15 @@ func applyPullRenames(
 			failed = append(failed, move)
 			continue
 		}
+		// As in applyRemoteDeletions: size+mtime can be preserved by an
+		// in-place rewrite; verify the planned digest before moving.
+		if planned.Digest != "" {
+			digest, err := hashFile(srcPath)
+			if err != nil || digest != planned.Digest {
+				failed = append(failed, move)
+				continue
+			}
+		}
 		if _, statErr := os.Lstat(dstPath); statErr == nil {
 			failed = append(failed, move)
 			continue
@@ -131,7 +141,10 @@ func applyPullRenames(
 		if _, ok := causal.Parse(remoteCausal); !ok {
 			remoteCausal = ""
 		}
-		digest, size, mtime := downloadedState(root, move.Dst, remoteState)
+		digest, size, mtime, ok := downloadedState(root, move.Dst)
+		if !ok {
+			return applied, failed, fmt.Errorf("impossibile verificare %s dopo lo spostamento: baseline non registrata", move.Dst)
+		}
 		if err := store.RecordEntry(cfg.LocalRepositoryID(), move.Dst, state.EntryState{
 			Digest: digest, Size: size, MTimeNS: mtime, Causal: remoteCausal,
 		}); err != nil {

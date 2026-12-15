@@ -143,6 +143,19 @@ func (c *clientApp) currentSearchIndex() (map[string]state.EntryState, int, erro
 	return c.searchIdx.entries, len(c.searchIdx.entries), c.searchIdx.err
 }
 
+// freeSearchIndexIfStale drops the retained tracked-file snapshot once no
+// search has used it for a while. The snapshot is tens of MB on large
+// trees; keeping it for the process lifetime after a single palette use
+// was a standing tax on the GUI heap. The next search simply reloads it.
+func (c *clientApp) freeSearchIndexIfStale(maxAge time.Duration) {
+	c.searchIdx.mu.Lock()
+	defer c.searchIdx.mu.Unlock()
+	if c.searchIdx.entries != nil && !c.searchIdx.loading && time.Since(c.searchIdx.at) > maxAge {
+		c.searchIdx.entries = nil
+		c.searchIdx.at = time.Time{}
+	}
+}
+
 func searchRetryDelay(failures int) time.Duration {
 	switch {
 	case failures <= 1:

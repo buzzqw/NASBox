@@ -37,6 +37,14 @@ func cmdBrowseDelete(ctx *Context) error {
 		if err != nil || info.Mode()&os.ModeSymlink != 0 {
 			return failBrowseDelete("elemento non trovato")
 		}
+		// Ancestor symlinks must not redirect the move outside the share
+		// (target side and the .sync-trash backup side alike).
+		if err := verifyPublishPath(ctx.ShareRoot, relative); err != nil {
+			return failBrowseDelete("percorso non valido")
+		}
+		if err := verifyPublishPath(ctx.ShareRoot, ".sync-trash/"+relative+"-"+runTS); err != nil {
+			return failBrowseDelete("percorso storico non valido")
+		}
 		paths := []string{relative}
 		if info.IsDir() {
 			files, err := listRegularFiles(target)

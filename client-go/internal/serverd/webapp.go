@@ -376,6 +376,15 @@ func (c *Context) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 		size         int64
 		chunks       []string
 	}
+	// Ingress quota: refuse before StoreFile grows the chunk store past
+	// CHUNK_MAX_MB. (The chunks were already staged as temp files by the
+	// multipart copy above, bounded by webMaxUploadBytes; the store itself
+	// is what must stay within budget.)
+	quotaLimit := c.chunkQuotaLimitBytes()
+	if _, err := chunkQuotaCurrent(store, quotaLimit); err != nil {
+		http.Error(w, err.Error(), http.StatusInsufficientStorage)
+		return
+	}
 	items := make([]ingested, 0, len(files))
 	for _, file := range files {
 		digest, size, chunks, err := store.StoreFile(file.tmp, c.ChunkSize())
@@ -388,6 +397,12 @@ func (c *Context) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		items = append(items, ingested{name: file.name, digest: digest, size: size, chunks: chunks})
+		if quotaLimit > 0 {
+			if _, err := chunkQuotaCurrent(store, quotaLimit); err != nil {
+				http.Error(w, err.Error(), http.StatusInsufficientStorage)
+				return
+			}
+		}
 	}
 
 	saved := make([]uploadedFile, 0, len(items))

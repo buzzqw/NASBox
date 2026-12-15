@@ -4,18 +4,22 @@ This file records **where** NASBox runs and **how** it has been updated. It
 contains no passwords, keys or secrets: for the actual configuration, read
 `server/server.conf` on the NAS (not committed).
 
-## Installed state (2026-11-27)
+## Installed state (2026-12-15)
 
 | Component | Version | Location |
 |---|---|---|
-| NAS daemon (Go) | **3.38.0** | `andres@192.168.1.119:/volume1/Varie/nasbox-server/nasbox-server` |
+| NAS daemon (Go) | **3.41.0** | `andres@192.168.1.119:/volume1/Varie/nasbox-server/nasbox-server` |
 | Daemon wrapper | — | `/volume1/Varie/nasbox-server/nasbox-server.sh` → `nasbox-server -c /volume1/Varie/sync-daemon/server/server.conf "$@"` |
 | Daemon config | — | `/volume1/Varie/sync-daemon/server/server.conf` (excluded from git) |
 | Daemon state | — | `/volume1/Varie/sync-daemon/server/state/` |
 | NAS share | — | `/volume1/NASBox` |
-| Linux client | **1.26.0** | `~/.local/bin/nasbox-go` on 122 and 134 |
+| Linux client | **1.35.0** | `~/.local/bin/nasbox-go` on 122 and 134 (122 auto-updates from the signed channel when powered on; it was unreachable on 2026-12-15) |
 | Browse-only launcher | — | `~/.local/bin/nasbox-ghost` → `nasbox-go -ghost "$@"` (opens the GUI with no arguments; 122 and 134) |
-| Go update channel | `go-stable` | `/volume1/NASBox/.nasbox-client-update-go/` (`manifest-go.json`, `nasbox-go-<ver>`) |
+| Go update channel | `go-stable` | `/volume1/NASBox/.nasbox-client-update-go/` (`manifest-go.json` + `.sig`, `nasbox-go-<ver>`) |
+
+This table is a dated snapshot: the authoritative versions are
+`client-go/internal/version/version.go` (client) and `var version` in
+`client-go/internal/serverd/serverd.go` (daemon).
 
 The daemon runs as a single process with an internal **720-minute** timer
 (12 hours). `--status` is the quick way to check its state.
@@ -79,11 +83,23 @@ nasbox-ghost version          # browse-only launcher mode
 2. Commit to the repo, bundle → NAS → `git merge --ff-only` → `git push origin master`.
 3. Server: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/nasbox-server`
    (the NAS is ARM64; an amd64 binary gives `Exec format error`). Copy to the
-   volume, back up the previous one, `mv`, `--restart`.
-4. Client: `go build ./cmd/nasbox` (amd64), copy to the NAS, then
-   `python3 tools/publish_go_client.py --binary ... --dest-dir /volume1/NASBox/.nasbox-client-update-go --keep 2`.
+   volume, back up the previous one, `mv`, `--restart`. Also leave the
+   versioned copy and its sidecar next to the daemon
+   (`nasbox-server-<ver>` + `nasbox-server-<ver>.sha256`, bare digest): the
+   daemon's self-update is fail-closed and refuses a versioned binary
+   without a matching sidecar.
+4. Client: `go build ./cmd/nasbox` (amd64), copy to the NAS, then publish
+   **and sign in one step** (the publish script signs before swapping the
+   manifest, so clients never see an unsigned manifest):
+   `python3 tools/publish_go_client.py --binary ... --dest-dir /volume1/NASBox/.nasbox-client-update-go --keep 2 --signer /volume1/Varie/nasbox-signing/nasbox-sign-manifest --sign-key /volume1/Varie/nasbox-signing/ed25519-private.pem`.
+   (`--requires-server` defaults to the daemon version in `serverd.go`.)
 5. Client update: `nasbox-go update-install` + GUI restart
    (122 and 134). Verify `nasbox-go version`.
+6. Tag `vX.Y.Z` and push it: the `package` workflow builds every asset
+   (client, `.deb`, daemon arm64/amd64 **with `.sha256` sidecars**) and
+   creates the GitHub release. Verify the release exists before considering
+   the version shipped, and check its changelog section is present (the
+   workflow refuses a tag without one).
 
 Note: the Go update channel is called `go-stable` and uses `manifest-go.json`;
 the legacy Python channel must no longer be published.

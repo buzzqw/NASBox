@@ -91,7 +91,10 @@ func newestServerUpdate(listing, dir, current string) *ServerUpdate {
 
 // InstallServerUpdate replaces the active script with update, restarts the
 // daemon and checks that the expected version is running. The previous
-// script is kept as <script>.prev for a manual rollback.
+// script is kept as <script>.prev for a manual rollback. Like the Go daemon
+// path, the versioned script must carry a detached SHA-256 sidecar
+// (<script>.sha256) and the install refuses to proceed without a match
+// (fail-closed).
 func (c *Client) InstallServerUpdate(update ServerUpdate) error {
 	if update.Native {
 		return c.installGoServerUpdate(update.Version)
@@ -102,10 +105,11 @@ func (c *Client) InstallServerUpdate(update ServerUpdate) error {
 		return fmt.Errorf("percorso dello script server versionato non valido")
 	}
 	quotedActive, quotedSource := shellQuote(active), shellQuote(update.Path)
+	quotedSidecar := shellQuote(update.Path + ".sha256")
 	install := fmt.Sprintf(
-		"cp -f %s %s.prev && cp -f %s %s.new && chmod +x %s.new && mv -f %s.new %s && %s --restart >/dev/null && %s --print-config",
-		quotedActive, quotedActive, quotedSource, quotedActive, quotedActive, quotedActive, quotedActive,
-		quotedActive, quotedActive)
+		"test -f %[1]s && test \"$(sha256sum %[2]s | cut -d' ' -f1)\" = \"$(cut -d' ' -f1 < %[1]s)\" && "+
+			"cp -f %[3]s %[3]s.prev && cp -f %[2]s %[3]s.new && chmod +x %[3]s.new && mv -f %[3]s.new %[3]s && %[3]s --restart >/dev/null && %[3]s --print-config",
+		quotedSidecar, quotedSource, quotedActive)
 	output, err := c.Run([]string{"sh", "-c", install}, nil, 2*time.Minute)
 	if err != nil {
 		return err

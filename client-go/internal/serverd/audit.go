@@ -3,6 +3,7 @@ package serverd
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -321,16 +322,21 @@ func (c *Context) validForgetPath(path string) bool {
 func cmdJournalForget(ctx *Context) error {
 	reader := bufio.NewReader(os.Stdin)
 	paths := []string{}
+	frames := 0
 	for {
-		frame, err := reader.ReadString('\x00')
-		if len(frame) > 0 {
-			path := strings.TrimSuffix(frame, "\x00")
-			if ctx.validForgetPath(path) {
-				paths = append(paths, path)
-			}
-		}
+		frame, err := readNULString(reader)
 		if err != nil {
-			break
+			if err == io.EOF {
+				break
+			}
+			return err
+		}
+		frames++
+		if frames > 1000000 {
+			return fmt.Errorf("journal-forget: troppi percorsi in ingresso (limite 1000000)")
+		}
+		if frame != "" && ctx.validForgetPath(frame) {
+			paths = append(paths, frame)
 		}
 	}
 	if len(paths) == 0 {

@@ -69,10 +69,9 @@ func main() {
 		fail(err)
 	}
 	signature := base64.StdEncoding.EncodeToString(signed) + "\n"
-	if err := os.WriteFile(output, []byte(signature), 0o644); err != nil {
-		fail(err)
-	}
-	if err := os.Chmod(output, 0o644); err != nil {
+	// Atomic publish: a torn .sig (crash/power loss mid-write) would make
+	// every client reject the channel until the next signing.
+	if err := writeFileAtomic(output, []byte(signature), 0o644); err != nil {
 		fail(err)
 	}
 	fmt.Printf("public key : %s\n", hex.EncodeToString(public))
@@ -110,7 +109,39 @@ func generate(dir string) error {
 	return nil
 }
 
+// writeFileAtomic writes content to a temp file in the same directory,
+// fsyncs it and renames it over target, so readers only ever see the old
+// complete file or the new complete file.
+func writeFileAtomic(target string, content []byte, mode os.FileMode) error {
+	dir := filepath.Dir(target)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(target)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(content); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, target)
+}
+
 func loadKey(path string) (ed25519.PrivateKey, error) {
+	if info, err := os.Stat(path); err == nil && info.Mode().Perm()&0o077 != 0 {
+		fmt.Fprintf(os.Stderr, "attenzione: %s e' leggibile da gruppo/altri (mode %04o); consigliato 0600\n", path, info.Mode().Perm())
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err

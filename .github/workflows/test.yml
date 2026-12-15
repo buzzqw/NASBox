@@ -7,9 +7,18 @@ on:
 permissions:
   contents: read
 
+# A superseded run of the same ref is useless: cancel it instead of letting
+# two full suites share the runner.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   go:
     runs-on: ubuntu-22.04
+    # Without a cap, a hung E2E (fake-ssh/rsync child) burns the default
+    # 6-hour runner timeout (same failure mode the Windows job hit).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -17,11 +26,22 @@ jobs:
           go-version-file: client-go/go.mod
           cache-dependency-path: client-go/go.sum
       - name: Install build dependencies
+        # rsync/flock are E2E prerequisites: install them explicitly so a
+        # runner-image change fails loudly instead of silently skipping E2E.
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev xorg-dev inotify-tools
-      - name: Vet and test (includes end-to-end)
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev inotify-tools rsync flock
+      - name: Build Go NAS daemon for end-to-end tests
         working-directory: client-go
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/nasbox-server" ./cmd/nasbox-server
+      - name: Vet and test (end-to-end against the Go daemon, chunks included)
+        working-directory: client-go
+        env:
+          # Production runs the Go daemon with the chunks backend; CI must
+          # exercise that pair, not only the legacy bash daemon (kept as the
+          # separate server-script job below for compat).
+          NASBOX_E2E_SERVER: ${{ runner.temp }}/nasbox-server
+          NASBOX_E2E_CHUNKS: "1"
         run: go vet ./... && go test ./...
 
   server-script:

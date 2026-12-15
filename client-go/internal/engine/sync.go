@@ -374,7 +374,10 @@ func syncPass(
 	localDeletes := make([]string, 0)
 	tombstoneCleanupBefore := store.TombstoneCleanupBefore()
 	for path, remoteState := range manifest {
-		if remoteState.Kind != "TOMBSTONE" || excluded(cfg, path) {
+		// Held (unreadable) local files are absent from the scan: planning
+		// their tombstone now would count them as local deletions. The FILE
+		// loop below already skips Held paths; do the same here.
+		if remoteState.Kind != "TOMBSTONE" || excluded(cfg, path) || Issues.Held(path) {
 			continue
 		}
 		if _, present := local[path]; !present {
@@ -506,17 +509,14 @@ func syncPass(
 
 	timer.mark("observe+plan")
 	ratio, minFiles := guardThresholds(cfg)
-	// state.Identity carries the lstat identity (including ctime) while
-	// classify.Identity is the compact digest/size view used for rename
-	// matching. Start from the former and refresh digest/size with the fresh
-	// scan so a rename is matched against the bytes actually on disk now.
-	currentIdentities := toClassifyIdentities(identities)
-	for path, current := range local {
-		identity := currentIdentities[path]
-		identity.Digest = current.Digest
-		identity.Size = current.Size
-		currentIdentities[path] = identity
-	}
+	// Rename candidates come ONLY from the current scan. The stored
+	// identity table can hold rows for paths that no longer exist (it is
+	// not maintained by normal passes, so migrated installs carry frozen
+	// Python-era rows): matching a missing remote file against such a
+	// stale row would "rename" it onto a path that is not on disk, and the
+	// next pass would then delete it from the NAS. The stored row is used
+	// only for the ctime hint on paths the scan actually found.
+	currentIdentities := renameCandidates(local, identities)
 	report := classify.Classify(missing, manifest, currentIdentities, ratio, minFiles)
 	report = dropRenamesOntoExistingFiles(client, report)
 	result.Missing = report.MissingTotal
@@ -552,14 +552,22 @@ func syncPass(
 	// the clock once more. Move the baseline instead: a tombstone at the source
 	// and the observed remote fingerprint at the destination.
 	movedUploads := map[string]bool{}
-	recordRename := func(rename classify.Rename, remoteState classify.RemoteState) {
+	recordRename := func(rename classify.Rename, remoteState classify.RemoteState) error {
 		delete(manifest, rename.Missing)
 		renameCausal := localCausals[rename.Missing]
-		_ = store.RecordEntry(cfg.LocalRepositoryID(), rename.Missing, state.EntryState{Causal: renameCausal})
-		_ = store.RecordEntry(cfg.LocalRepositoryID(), rename.Local, state.EntryState{
+		// Baseline persistence failures must surface like every other
+		// commit-then-record step in this pass: silently keeping the
+		// in-memory entries ahead of disk hides a broken state DB until
+		// the next pass plans against the stale manifest.
+		if err := store.RecordEntry(cfg.LocalRepositoryID(), rename.Missing, state.EntryState{Causal: renameCausal}); err != nil {
+			return fmt.Errorf("baseline rename (origine %s) non salvata: %w", rename.Missing, err)
+		}
+		if err := store.RecordEntry(cfg.LocalRepositoryID(), rename.Local, state.EntryState{
 			Digest: remoteState.Digest, Size: remoteState.Size, MTimeNS: remoteState.MTimeNS,
 			Causal: renameCausal,
-		})
+		}); err != nil {
+			return fmt.Errorf("baseline rename (destinazione %s) non salvata: %w", rename.Local, err)
+		}
 		entries[rename.Missing] = state.EntryState{Causal: renameCausal}
 		entries[rename.Local] = state.EntryState{
 			Digest: remoteState.Digest, Size: remoteState.Size, MTimeNS: remoteState.MTimeNS,
@@ -569,6 +577,7 @@ func syncPass(
 			uploadSeen[rename.Local] = false
 			movedUploads[rename.Local] = true
 		}
+		return nil
 	}
 
 	// Folders renamed as a whole move in one request. If the NAS cannot do it
@@ -595,7 +604,9 @@ func syncPass(
 			done, err := mover.RenameDirV3(move.Src, move.Dst, files, device)
 			if err == nil && done {
 				for _, pair := range move.Pairs {
-					recordRename(pair, manifest[pair.Missing])
+					if err := recordRename(pair, manifest[pair.Missing]); err != nil {
+						return result, err
+					}
 				}
 				result.DirRenames++
 				continue
@@ -631,7 +642,9 @@ func syncPass(
 			}
 			return result, err
 		}
-		recordRename(rename, remoteState)
+		if err := recordRename(rename, remoteState); err != nil {
+			return result, err
+		}
 	}
 	if len(movedUploads) > 0 {
 		kept := uploads[:0]
@@ -850,7 +863,10 @@ func syncPass(
 				if _, ok := causal.Parse(remoteCausal); !ok {
 					remoteCausal = ""
 				}
-				digest, size, mtime := downloadedState(cfg.LocalRoot(), path, remoteState)
+				digest, size, mtime, ok := downloadedState(cfg.LocalRoot(), path)
+				if !ok {
+					return fatalError{fmt.Errorf("impossibile verificare il file scaricato %s: baseline non registrata", path)}
+				}
 				if err := store.RecordEntry(cfg.LocalRepositoryID(), path, state.EntryState{
 					Digest: digest, Size: size, MTimeNS: mtime, Causal: remoteCausal,
 				}); err != nil {
@@ -989,10 +1005,19 @@ func remoteDevice(causalText string) string {
 	return clock.Clock[len(clock.Clock)-1].Device
 }
 
-func toClassifyIdentities(identities map[string]state.Identity) map[string]classify.Identity {
-	out := make(map[string]classify.Identity, len(identities))
-	for path, id := range identities {
-		out[path] = classify.Identity{Digest: id.Digest, Size: id.Size, CtimeNS: id.CtimeNS}
+// renameCandidates builds the classify identity view strictly from the
+// files found by the current scan (present, regular, not excluded, not
+// Held). Stored identity rows for absent paths are deliberately dropped:
+// a rename target must exist on disk right now. The stored CtimeNS is kept
+// as a cosmetic reason hint ("digest+mtime") for paths in the scan.
+func renameCandidates(local map[string]localFile, stored map[string]state.Identity) map[string]classify.Identity {
+	out := make(map[string]classify.Identity, len(local))
+	for path, current := range local {
+		out[path] = classify.Identity{
+			Digest:  current.Digest,
+			Size:    current.Size,
+			CtimeNS: stored[path].CtimeNS,
+		}
 	}
 	return out
 }
@@ -1199,10 +1224,20 @@ func applyRemoteDeletions(
 	deleted := 0
 	for _, path := range paths {
 		planned := local[path]
-		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
+		full := filepath.Join(root, filepath.FromSlash(path))
+		info, err := os.Lstat(full)
 		if err != nil || !info.Mode().IsRegular() || info.Size() != planned.Size ||
 			info.ModTime().UnixNano() != planned.MTimeNS {
 			continue
+		}
+		// Size+mtime can be preserved by an in-place rewrite between the
+		// scan and this apply step; verify the planned digest so a changed
+		// file is never trashed under a stale plan (next pass re-plans it).
+		if planned.Digest != "" {
+			digest, err := hashFile(full)
+			if err != nil || digest != planned.Digest {
+				continue
+			}
 		}
 		if err := history.MoveToTrash(root, path); err != nil {
 			return deleted, fmt.Errorf("cancellazione locale di %s: %w", path, err)
@@ -1309,17 +1344,26 @@ func withoutWaiting(paths []string) []string {
 // "local edit" against a stale baseline. A cheap check (size and mtime against
 // the manifest) catches it, and only then is the file read to get its real
 // digest; a bulk download of thousands of unchanged files costs no extra read.
-func downloadedState(root, path string, remote classify.RemoteState) (string, int64, int64) {
-	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
+// downloadedState fingerprints a just-downloaded (or just-renamed) file
+// for its baseline record. It always hashes: returning the remote
+// fingerprint on any doubt would record a baseline for bytes that may not
+// be on disk (concurrent edit, vanished file), and the next pass would
+// then trust that lie. ok=false means "do not record a baseline; let the
+// next pass re-plan this path".
+func downloadedState(root, path string) (digest string, size, mtimeNS int64, ok bool) {
+	full := filepath.Join(root, filepath.FromSlash(path))
+	info, err := os.Lstat(full)
 	if err != nil || !info.Mode().IsRegular() {
-		return remote.Digest, remote.Size, remote.MTimeNS
+		return "", 0, 0, false
 	}
-	if info.Size() == remote.Size && info.ModTime().Unix() == remote.MTimeNS/1_000_000_000 {
-		return remote.Digest, remote.Size, remote.MTimeNS
-	}
-	sum, err := hashFile(filepath.Join(root, filepath.FromSlash(path)))
+	sum, err := hashFile(full)
 	if err != nil {
-		return remote.Digest, remote.Size, remote.MTimeNS
+		return "", 0, 0, false
 	}
-	return sum, info.Size(), info.ModTime().UnixNano()
+	after, err := os.Lstat(full)
+	if err != nil || !after.Mode().IsRegular() || after.Size() != info.Size() ||
+		after.ModTime().UnixNano() != info.ModTime().UnixNano() {
+		return "", 0, 0, false // changed while hashing: not the downloaded bytes
+	}
+	return sum, info.Size(), info.ModTime().UnixNano(), true
 }

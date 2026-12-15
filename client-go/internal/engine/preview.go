@@ -39,6 +39,21 @@ func Preview(
 	}
 	converted := make(map[string]classify.Identity, len(identities))
 	for path, id := range identities {
+		// Same rule as the live pass: a rename target must exist on disk
+		// now. Stored identity rows can outlive the files they describe
+		// (the table is not maintained by normal passes), and matching a
+		// missing remote file against a stale row would report a rename
+		// onto a nonexistent path. Excluded paths are not candidates
+		// either.
+		if excluded(cfg, path) {
+			continue
+		}
+		if root != "" {
+			info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+		}
 		converted[path] = classify.Identity{
 			Digest: id.Digest, Size: id.Size, CtimeNS: id.CtimeNS,
 		}

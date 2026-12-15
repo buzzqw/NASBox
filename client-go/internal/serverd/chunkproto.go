@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,12 +14,31 @@ import (
 	"time"
 )
 
+// maxNULFieldBytes bounds one NUL-delimited protocol field. Fields carry
+// digests, sizes, paths and causal tokens — never megabytes — so anything
+// larger is a broken or hostile client, and on a ~1 GB NAS an uncapped
+// ReadString is an OOM waiting to happen.
+const maxNULFieldBytes = 1 << 20
+
+var errNULFieldTooLong = errors.New("campo del protocollo oltre il limite di dimensione")
+
+// readNULString reads one NUL-terminated field with a hard size cap.
 func readNULString(reader *bufio.Reader) (string, error) {
-	value, err := reader.ReadString('\x00')
-	if err != nil {
-		return "", err
+	var buf []byte
+	for {
+		fragment, err := reader.ReadSlice('\x00')
+		buf = append(buf, fragment...)
+		if len(buf) > maxNULFieldBytes {
+			return "", errNULFieldTooLong
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSuffix(string(buf), "\x00"), nil
 	}
-	return strings.TrimSuffix(value, "\x00"), nil
 }
 
 // validatePublishContent keeps empty files representable without requiring a
@@ -64,6 +84,12 @@ func cmdChunkPutBatch(ctx *Context) error {
 	if err != nil {
 		return err
 	}
+	quotaLimit := ctx.chunkQuotaLimitBytes()
+	quotaCurrent, err := chunkQuotaCurrent(store, quotaLimit)
+	if err != nil {
+		return err
+	}
+	var quotaNewBytes int64
 	stored := 0
 	for i := 0; i < count; i++ {
 		digest, err := readNULString(reader)
@@ -94,6 +120,10 @@ func cmdChunkPutBatch(ctx *Context) error {
 		}
 		if storedNew {
 			stored++
+			quotaNewBytes += int64(len(data))
+			if chunkQuotaExceeded(quotaCurrent, quotaNewBytes, quotaLimit) {
+				return errChunkQuotaExceeded
+			}
 		}
 	}
 	ctx.recordChunkPut(int64(stored))
@@ -161,8 +191,16 @@ func cmdFileChunks(ctx *Context, args []string) error {
 }
 
 // ingestFileChunks registers an existing NAS file in the chunk store and
-// writes FILE_CHUNKS framing. It never touches the journal.
-func ingestFileChunks(ctx *Context, full string, out io.Writer) error {
+// writes FILE_CHUNKS framing. It never touches the journal. The path is
+// resolved component by component inside the share: a symlinked ancestor
+// must not let the ingest read (and expose via --chunk-get) a file outside
+// ShareRoot merely because the final component is regular.
+func ingestFileChunks(ctx *Context, relative string, out io.Writer) error {
+	full, err := resolveRelativeNoSymlinks(ctx.ShareRoot, relative)
+	if err != nil {
+		fmt.Fprint(out, "FILE_CHUNKS_V1\x00MISS\x00")
+		return nil
+	}
 	info, err := os.Lstat(full)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		fmt.Fprint(out, "FILE_CHUNKS_V1\x00MISS\x00")
@@ -222,7 +260,7 @@ func cmdChunkIngest(ctx *Context, args []string) error {
 	if len(args) != 1 || !validRelative(args[0]) {
 		return exitCode(1)
 	}
-	return ingestFileChunks(ctx, filepath.Join(ctx.ShareRoot, args[0]), os.Stdout)
+	return ingestFileChunks(ctx, args[0], os.Stdout)
 }
 
 // cmdHistoryChunks serves a version kept in .sync-trash. Trash paths are
@@ -236,7 +274,7 @@ func cmdHistoryChunks(ctx *Context, args []string) error {
 			return exitCode(1)
 		}
 	}
-	return ingestFileChunks(ctx, filepath.Join(ctx.ShareRoot, ".sync-trash", args[0]), os.Stdout)
+	return ingestFileChunks(ctx, ".sync-trash/"+args[0], os.Stdout)
 }
 
 func cmdFilePublish(ctx *Context, args []string) error {

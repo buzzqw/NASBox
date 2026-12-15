@@ -70,6 +70,8 @@ func TestTechnicalFilterAndSearch(t *testing.T) {
 	c := newTestClient(t)
 	c.appendLog("prima riga")
 	c.appendLog("seconda riga")
+	// appendLog coalesces the view refresh (250 ms); force it synchronously.
+	c.refreshLogView()
 	if len(c.logFiltered) != 2 {
 		t.Fatalf("filtered = %d, want 2", len(c.logFiltered))
 	}

@@ -7,6 +7,8 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,6 +22,15 @@ def read_version(source: Path) -> str:
 
 
 ARTIFACT_RE = re.compile(r"^nasbox-go-(\d+)\.(\d+)\.(\d+)$")
+
+
+def read_server_version(source: Path) -> str:
+    """Daemon version from serverd.go, so requires_server cannot go stale."""
+    text = source.read_text(encoding="utf-8")
+    match = re.search(r'var version\s*=\s*"([^"]+)"', text)
+    if not match:
+        raise SystemExit(f"versione demone non trovata in {source}")
+    return match.group(1)
 
 
 def changelog_section(changelog: Path, version: str) -> str:
@@ -78,7 +89,23 @@ def main() -> None:
     parser.add_argument("--dest-dir", required=True)
     parser.add_argument("--notes", default="")
     parser.add_argument("--target", default="linux-amd64", help="es. linux-amd64 o linux-arm64")
-    parser.add_argument("--requires-server", default="3.26.0")
+    parser.add_argument(
+        "--requires-server",
+        default="",
+        help="versione minima del demone (default: quella dichiarata in serverd.go)",
+    )
+    parser.add_argument(
+        "--signer",
+        default="",
+        help="binario nasbox-sign-manifest: se presente, il manifesto viene "
+        "firmato prima di essere pubblicato (niente finestra col manifesto "
+        "senza firma, che i client rifiutano)",
+    )
+    parser.add_argument(
+        "--sign-key",
+        default="",
+        help="chiave privata Ed25519 per --signer (richiesta se --signer e' dato)",
+    )
     parser.add_argument(
         "--keep",
         type=int,
@@ -91,8 +118,14 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if bool(args.signer) != bool(args.sign_key):
+        raise SystemExit("--signer e --sign-key vanno dati insieme")
+
     repo = Path(__file__).resolve().parents[1]
     version = read_version(repo / args.version_file)
+    requires_server = args.requires_server or read_server_version(
+        repo / "client-go/internal/serverd/serverd.go"
+    )
     binary = Path(args.binary).expanduser().resolve()
     if not binary.is_file():
         raise SystemExit(f"binario non trovato: {binary}")
@@ -117,14 +150,34 @@ def main() -> None:
         "notes": args.notes,
         "changelog": changelog_section(repo / "CHANGELOG.md", version),
         "target": args.target,
-        "requires_server": args.requires_server,
+        "requires_server": requires_server,
         "published_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     manifest_tmp = dest / "manifest-go.json.tmp"
     manifest_tmp.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    manifest_tmp.replace(dest / "manifest-go.json")
+    sig_dest = dest / "manifest-go.json.sig"
+    if args.signer:
+        # Sign the not-yet-published manifest first, then swap signature and
+        # manifest back to back: clients never observe a manifest whose
+        # signature belongs to the previous release. (Publishing first and
+        # signing in a separate manual step left exactly that window.)
+        sig_tmp = dest / "manifest-go.json.sig.tmp"
+        subprocess.run(
+            [args.signer, "-key", args.sign_key, "-manifest", str(manifest_tmp), "-output", str(sig_tmp)],
+            check=True,
+        )
+        sig_tmp.replace(sig_dest)
+        manifest_tmp.replace(dest / "manifest-go.json")
+        print(f"firmato  : {sig_dest.name} (prima dello swap del manifesto)")
+    else:
+        manifest_tmp.replace(dest / "manifest-go.json")
+        print(
+            "ATTENZIONE: manifesto pubblicato SENZA firma; firmarlo subito con "
+            "nasbox-sign-manifest o i client rifiuteranno l'aggiornamento.",
+            file=sys.stderr,
+        )
 
     removed = prune_channel(dest, version, max(1, args.keep))
 

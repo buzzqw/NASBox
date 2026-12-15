@@ -1,7 +1,6 @@
-// Package serverd contains the Go replacement for the NAS-side bash daemon.
-// Milestone 0 implements only read-only verbs and keeps their wire format
-// identical to server/sync-daemon-server.sh so both daemons can run side by
-// side and their outputs can be compared on real state.
+// Package serverd contains the production Go NAS daemon (the installed
+// daemon since 3.40). It keeps its wire format identical to the legacy
+// server/sync-daemon-server.sh so older clients keep working.
 package serverd
 
 import (
@@ -13,7 +12,7 @@ import (
 	"time"
 )
 
-var version = "3.40.1"
+var version = "3.41.0"
 
 // LoadVersion allows a versioned binary to report its own version through a
 // small sidecar file next to the executable. This is how --server-update-install

@@ -53,6 +53,15 @@ func cmdBrowseRename(ctx *Context) error {
 	}
 	source := filepath.Join(ctx.ShareRoot, src)
 	target := filepath.Join(ctx.ShareRoot, dst)
+	// No symlinked ancestor may redirect the rename outside the share:
+	// validRelative only checks the path text. Re-checked under the
+	// journal lock below, around the actual os.Rename.
+	if err := verifyPublishPath(ctx.ShareRoot, src); err != nil {
+		return failBrowse(magic, "percorso sorgente non valido")
+	}
+	if err := verifyPublishPath(ctx.ShareRoot, dst); err != nil {
+		return failBrowse(magic, "percorso destinazione non valido")
+	}
 	info, err := os.Lstat(source)
 	if err != nil || !info.IsDir() && !info.Mode().IsRegular() {
 		return failBrowse(magic, "sorgente non trovata")
@@ -116,6 +125,9 @@ func cmdBrowseRename(ctx *Context) error {
 					if !validRelative(rec.rel) {
 						return failBrowse(magic, "percorso file non valido")
 					}
+					if err := verifyPublishPath(ctx.ShareRoot, src+"/"+rec.rel); err != nil {
+						return failBrowse(magic, "percorso file non valido")
+					}
 					full := filepath.Join(source, rec.rel)
 					fileInfo, err := os.Lstat(full)
 					if err != nil {
@@ -152,6 +164,12 @@ func cmdBrowseRename(ctx *Context) error {
 	err = ctx.withJournalLock(func() error {
 		if err := ctx.recoverMutationIntentsLocked(device); err != nil {
 			return err
+		}
+		if err := verifyPublishPath(ctx.ShareRoot, src); err != nil {
+			return failBrowse(magic, "percorso sorgente non valido")
+		}
+		if err := verifyPublishPath(ctx.ShareRoot, dst); err != nil {
+			return failBrowse(magic, "percorso destinazione non valido")
 		}
 		if _, err := os.Lstat(target); err == nil {
 			return failBrowse(magic, "destinazione gia' esistente")

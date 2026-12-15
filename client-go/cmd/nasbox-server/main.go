@@ -1,6 +1,7 @@
-// Command nasbox-server is the in-house replacement for the bash server
-// script. Milestone 0 implements read-only verbs with byte-for-byte
-// compatibility so it can run side by side with the existing daemon.
+// Command nasbox-server is the production NAS daemon: the in-house Go
+// replacement for the legacy bash server script (kept in the repo for
+// compatibility only, not installed). It speaks the same wire protocol so
+// older clients keep working.
 package main
 
 import (

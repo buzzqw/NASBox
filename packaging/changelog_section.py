@@ -13,6 +13,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version")
     parser.add_argument("--changelog", default=str(ROOT / "CHANGELOG.md"))
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit 1 (instead of generic fallback text) when the section is missing",
+    )
     args = parser.parse_args()
 
     lines = pathlib.Path(args.changelog).read_text(encoding="utf-8").splitlines()
@@ -29,6 +34,9 @@ def main() -> int:
             body.append(line)
     text = "\n".join(body).strip()
     if not text:
+        if args.strict:
+            print(f"nessuna sezione CHANGELOG per {args.version}", file=sys.stderr)
+            return 1
         text = f"Vedi [CHANGELOG.md](CHANGELOG.md) per la versione {args.version}."
     print(text)
     return 0

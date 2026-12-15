@@ -14,10 +14,20 @@ import (
 	"time"
 )
 
+// maxNULFieldsBytes bounds a whole stdin batch of NUL fields (journal
+// appends, staging publish, checked deletes, file-states queries). At
+// ~200 bytes per path this still allows ~300k paths per batch — far above
+// any legitimate pass — while keeping a garbage stream from OOMing the
+// daemon on a small NAS.
+const maxNULFieldsBytes = 64 << 20
+
 func readNULFields(r io.Reader) ([]string, error) {
-	data, err := io.ReadAll(r)
+	data, err := io.ReadAll(io.LimitReader(r, maxNULFieldsBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(data) > maxNULFieldsBytes {
+		return nil, fmt.Errorf("batch stdin oltre il limite di %d byte", maxNULFieldsBytes)
 	}
 	parts := strings.Split(string(data), "\x00")
 	if len(parts) > 0 && parts[len(parts)-1] == "" {

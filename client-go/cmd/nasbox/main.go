@@ -174,7 +174,7 @@ func usage() {
 	fmt.Println("uso: nasbox [-ghost] <comando> [opzioni]")
 	fmt.Println("comandi: version, doctor, diagnostics-bundle, preview, sync, undo, confirm-delete,")
 	fmt.Println("  browse-download|download, browse, upload, remote-history, remote-restore,")
-	fmt.Println("  prune-trash, prune-tombstones, audit, server-check, bootstrap-check, gui, update-check,")
+	fmt.Println("  prune-trash, prune-tombstones, audit, find-nas, server-check, bootstrap-check, gui,")
 	fmt.Println("  update-install, server-update-check, server-update-install, versions, show,")
 	fmt.Println("  status, integrate")
 	fmt.Println("-ghost avvia solo la consultazione del NAS: nessun sync, download o upload automatico.")

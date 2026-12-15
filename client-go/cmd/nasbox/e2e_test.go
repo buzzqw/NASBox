@@ -409,6 +409,11 @@ func TestE2EServerSelfUpdate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "sync-daemon-server-9.9.9.sh"), []byte(newer), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The install is fail-closed without a matching SHA-256 sidecar.
+	newerSum := sha256.Sum256([]byte(newer))
+	if err := os.WriteFile(filepath.Join(dir, "sync-daemon-server-9.9.9.sh.sha256"), []byte(fmt.Sprintf("%x\n", newerSum)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// An older versioned script must never be offered.
 	if err := os.WriteFile(filepath.Join(dir, "sync-daemon-server-1.0.0.sh"), content, 0o755); err != nil {
 		t.Fatal(err)

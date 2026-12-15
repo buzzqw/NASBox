@@ -84,6 +84,12 @@ func cmdChunkPutCompressed(ctx *Context) error {
 	if err != nil {
 		return err
 	}
+	quotaLimit := ctx.chunkQuotaLimitBytes()
+	quotaCurrent, err := chunkQuotaCurrent(store, quotaLimit)
+	if err != nil {
+		return err
+	}
+	var quotaNewBytes int64
 	stored := 0
 	for index := 0; index < count; index++ {
 		digest, err := readNULString(reader)
@@ -141,6 +147,10 @@ func cmdChunkPutCompressed(ctx *Context) error {
 		}
 		if storedNew {
 			stored++
+			quotaNewBytes += int64(len(data))
+			if chunkQuotaExceeded(quotaCurrent, quotaNewBytes, quotaLimit) {
+				return errChunkQuotaExceeded
+			}
 		}
 	}
 	ctx.recordChunkPut(int64(stored))

@@ -41,7 +41,10 @@ var runRsync = func(ctx context.Context, stdin []byte, args ...string) ([]byte, 
 type Transfer struct {
 	cfg    *config.Config
 	client *remote.Client
-	ctx    context.Context
+	// ctxMu guards ctx: Cancel (UI goroutine) replaces it while a pass is
+	// reading it on the runner goroutine. Same pattern as the chunks backend.
+	ctxMu sync.RWMutex
+	ctx   context.Context
 
 	// replaceClient overrides the NAS calls of UploadReplace in tests.
 	replaceClient replaceRemote
@@ -61,8 +64,19 @@ func New(cfg *config.Config, client *remote.Client) *Transfer {
 // SetContext makes in-flight transfers cancellable.
 func (t *Transfer) SetContext(ctx context.Context) {
 	if ctx != nil {
+		t.ctxMu.Lock()
 		t.ctx = ctx
+		t.ctxMu.Unlock()
 	}
+}
+
+func (t *Transfer) context() context.Context {
+	t.ctxMu.RLock()
+	defer t.ctxMu.RUnlock()
+	if t.ctx == nil {
+		return context.Background()
+	}
+	return t.ctx
 }
 
 // sshArgs returns the rsync -e value from the same SSHBuilder used by server
@@ -166,7 +180,7 @@ func (t *Transfer) downloadPath(relative string, backup bool) error {
 		}
 		args = append(args[:len(args)-2:len(args)-2], append(backupArgs, args[len(args)-2:]...)...)
 	}
-	_, err = t.runObserved(t.ctx, nil, false, 1, args)
+	_, err = t.runObserved(t.context(), nil, false, 1, args)
 	return err
 }
 
@@ -210,7 +224,7 @@ func (t *Transfer) run(paths []string, upload bool) error {
 		return err
 	}
 	args, payload := t.BuildCommand(paths, upload)
-	_, err := t.runObserved(t.ctx, payload, upload, len(paths), args)
+	_, err := t.runObserved(t.context(), payload, upload, len(paths), args)
 	return err
 }
 
@@ -233,7 +247,7 @@ func (t *Transfer) Download(paths []string) error {
 		return err
 	}
 	args = append(args[:len(args)-2:len(args)-2], append(backup, args[len(args)-2:]...)...)
-	_, err = t.runObserved(t.ctx, payload, false, len(paths), args)
+	_, err = t.runObserved(t.context(), payload, false, len(paths), args)
 	return err
 }
 
@@ -267,7 +281,7 @@ func (t *Transfer) UploadStaged(paths []string, device string, files []remote.St
 	defer t.client.CleanupRemoteStaging(stagingDir)
 	args, payload := t.BuildCommand(paths, true)
 	args[len(args)-1] = t.remoteSpec(stagingDir)
-	stderr, err := t.runObserved(t.ctx, payload, true, len(paths), args)
+	stderr, err := t.runObserved(t.context(), payload, true, len(paths), args)
 	if err != nil {
 		return fmt.Errorf("rsync staging: %w: %s", err, strings.TrimSpace(string(stderr)))
 	}
@@ -302,7 +316,7 @@ func (t *Transfer) DownloadHistoryVersion(trashRel, relative string) error {
 	remotePath := strings.TrimSuffix(t.cfg.RemotePrefix(), "/") + "/.sync-trash/" + trashRel
 	args := []string{"-a", "--protect-args", "-e", t.sshArgs(), t.remoteSpec(remotePath), temporary}
 	args = t.withRemoteRsync(args)
-	if _, err := runRsync(t.ctx, nil, args...); err != nil {
+	if _, err := runRsync(t.context(), nil, args...); err != nil {
 		_ = os.Remove(temporary)
 		return err
 	}

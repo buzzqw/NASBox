@@ -140,10 +140,15 @@ type clientApp struct {
 	openURL       func(string) // injectable in tests; nil means fyneApp.OpenURL
 	syncActive    atomic.Bool
 	windowVisible atomic.Bool
-	content       *fyne.Container
-	views         map[sectionID]fyne.CanvasObject
-	navs          map[sectionID]*navButton
-	active        sectionID
+	// shortcutsInstalled guards canvas-level shortcuts: buildRoot runs
+	// again on language/theme switches, and AddShortcut on the same canvas
+	// would otherwise accumulate duplicate handlers (Ctrl+S firing N
+	// times after N switches).
+	shortcutsInstalled bool
+	content            *fyne.Container
+	views              map[sectionID]fyne.CanvasObject
+	navs               map[sectionID]*navButton
+	active             sectionID
 
 	headerTitle  *widget.Label
 	headerStatus *widget.Label
@@ -185,15 +190,20 @@ type clientApp struct {
 	activityToggle       *tipButton
 	logEntries           []diagnostics.Entry
 	logFiltered          []diagnostics.Entry
-	confGroups           []conflicts.Group
-	confList             *widget.List
-	confChoices          []string
-	confChoiceList       *widget.List
-	confDetail           *widget.Label
-	versions             []history.Version
-	histList             *widget.List
-	histDetail           *widget.Label
-	historyFilter        *widget.Entry
+	// logRefreshPending coalesces refreshLogView calls: during a busy sync
+	// engine events arrive many times a second, and each full filter +
+	// activity rebuild (clone + sort) was pure allocation churn that kept
+	// the heap near its GC ceiling. UI-thread only (set inside fyne.Do).
+	logRefreshPending bool
+	confGroups        []conflicts.Group
+	confList          *widget.List
+	confChoices       []string
+	confChoiceList    *widget.List
+	confDetail        *widget.Label
+	versions          []history.Version
+	histList          *widget.List
+	histDetail        *widget.Label
+	historyFilter     *widget.Entry
 
 	browsePath          string
 	browseGeneration    uint64
@@ -558,13 +568,26 @@ func (c *clientApp) tickRelativeTimes(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// The full tracked-file index is only a cache for search:
+			// release it after minutes of inactivity instead of holding
+			// tens of MB for the process lifetime.
+			c.freeSearchIndexIfStale(5 * time.Minute)
 			fyne.Do(func() {
 				c.updateLastSync()
+				if !c.windowVisible.Load() {
+					// Tray-hidden: skip the widget rebuilds (and the
+					// config-file re-read below) until the window is
+					// shown again; relative-time labels only move at
+					// minute boundaries anyway.
+					return
+				}
 				c.renderRecent()
 				c.refreshTransfersPane()
 				c.refreshHeld()
 			})
-			c.refreshMirrorLabel()
+			if c.windowVisible.Load() {
+				c.refreshMirrorLabel()
+			}
 		}
 	}
 }
@@ -621,6 +644,10 @@ func (c *clientApp) buildRoot() fyne.CanvasObject {
 	c.views = make(map[sectionID]fyne.CanvasObject)
 	c.navs = make(map[sectionID]*navButton)
 	c.content = container.NewStack()
+	// The previous settings widget tree is discarded by the rebuild;
+	// forget its wide-row registrations instead of retaining every
+	// retired tree in the map for the process lifetime.
+	c.wideRows = nil
 
 	sidebar := c.buildSidebar()
 	header := c.buildHeader()
@@ -698,7 +725,8 @@ func (c *clientApp) installShortcuts() {
 	// before the canvas, and the menu is the primary path. Registering the same
 	// shortcuts on the canvas too means Ctrl+K/S/P/F/1..5 still work when the
 	// menu path is not available and no text field has the focus.
-	if canvas := c.window.Canvas(); canvas != nil {
+	if canvas := c.window.Canvas(); canvas != nil && !c.shortcutsInstalled {
+		c.shortcutsInstalled = true
 		canvas.AddShortcut(ctrl(fyne.KeyK), func(fyne.Shortcut) { c.showPalette() })
 		canvas.AddShortcut(ctrl(fyne.KeyS), func(fyne.Shortcut) { c.onSync() })
 		canvas.AddShortcut(ctrl(fyne.KeyP), func(fyne.Shortcut) { c.onPause() })
@@ -1263,11 +1291,13 @@ func (c *clientApp) applyStatusUI(level statusLevel, reason string) {
 	c.updateLastSync()
 	switch level {
 	case statusBlocked:
-		c.notify("blocked:"+reason, title, reason, 30*time.Minute)
+		// Fixed throttle keys: embedding the free-form reason made every
+		// distinct message a permanent new map entry.
+		c.notify("blocked", title, reason, 30*time.Minute)
 	case statusOffline:
 		c.notify("offline", title, reason, 2*time.Hour)
 	case statusAttention:
-		c.notify("attention:"+reason, title, reason, time.Hour)
+		c.notify("attention", title, reason, time.Hour)
 	}
 	c.bannerTitle.SetText(plainTitle(title))
 	c.bannerReason.SetText(reason)
@@ -1347,7 +1377,7 @@ func (c *clientApp) appendLog(line string) {
 			c.logEntries = c.logEntries[:3000]
 		}
 		c.prependLine(&c.logLines, line)
-		c.refreshLogView()
+		c.scheduleLogViewRefresh()
 		if c.eventLabel != nil {
 			c.eventLabel.SetText(line)
 		}
@@ -1381,6 +1411,23 @@ func (c *clientApp) reloadLog() {
 func (c *clientApp) refreshLogView() {
 	c.logFiltered = c.logSearchFilter()
 	c.refreshActivity()
+}
+
+// scheduleLogViewRefresh coalesces bursts of log appends into one view
+// rebuild per 250 ms (same pattern as the transfer progress and tray
+// refreshes). Must be called on the UI thread (inside fyne.Do), like
+// appendLog's closure.
+func (c *clientApp) scheduleLogViewRefresh() {
+	if c.logRefreshPending {
+		return
+	}
+	c.logRefreshPending = true
+	time.AfterFunc(250*time.Millisecond, func() {
+		fyne.Do(func() {
+			c.logRefreshPending = false
+			c.refreshLogView()
+		})
+	})
 }
 
 func shortHint(text string) string {

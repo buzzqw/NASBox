@@ -1,6 +1,7 @@
 package serverd
 
 import (
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -87,11 +88,8 @@ func cmdServerUpdateInstall(ctx *Context, args []string) error {
 	if err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("binario server versionato non trovato: %s", source)
 	}
-	if sidecar, err := os.ReadFile(source + ".sha256"); err == nil {
-		digest, err := sha256File(source)
-		if err != nil || digest != strings.TrimSpace(string(sidecar)) {
-			return fmt.Errorf("sha256 del binario server non corrisponde")
-		}
+	if err := verifyBinarySidecar(source); err != nil {
+		return err
 	}
 	previousVersion := version
 	if err := copyFile(binary+".prev", binary, 0o755); err != nil {
@@ -122,6 +120,48 @@ func cmdServerUpdateInstall(ctx *Context, args []string) error {
 	fmt.Printf("server aggiornato a %s\n", wanted)
 	pruneOldServerBackups(binary)
 	return nil
+}
+
+// verifyBinarySidecar checks the versioned server binary against its
+// detached SHA-256 sidecar (<binary>.sha256). The check is fail-closed: a
+// missing or malformed sidecar refuses the install instead of trusting
+// whatever binary happens to sit next to the daemon. The sidecar may be a
+// bare digest or sha256sum output ("<digest>  <name>"); only the digest
+// field is used. Note this is integrity against accidents and stray files,
+// not authenticity: full Ed25519 signing of server binaries is the longer
+// term goal (the client channel already requires it).
+func verifyBinarySidecar(source string) error {
+	sidecar, err := os.ReadFile(source + ".sha256")
+	if err != nil {
+		return fmt.Errorf("sidecar sha256 mancante per %s: installazione rifiutata (fail-closed): %w", filepath.Base(source), err)
+	}
+	want, err := parseSHA256Sidecar(sidecar)
+	if err != nil {
+		return fmt.Errorf("sidecar sha256 non valido per %s: %w", filepath.Base(source), err)
+	}
+	digest, err := sha256File(source)
+	if err != nil {
+		return err
+	}
+	if digest != want {
+		return fmt.Errorf("sha256 del binario server non corrisponde al sidecar")
+	}
+	return nil
+}
+
+// parseSHA256Sidecar extracts and validates the digest from a sidecar's
+// contents: the first whitespace-separated field must be 64 hex chars.
+func parseSHA256Sidecar(content []byte) (string, error) {
+	fields := strings.Fields(string(content))
+	if len(fields) == 0 {
+		return "", fmt.Errorf("sidecar vuoto")
+	}
+	digest := strings.ToLower(fields[0])
+	raw, err := hex.DecodeString(digest)
+	if err != nil || len(raw) != 32 {
+		return "", fmt.Errorf("digest non valido: %q", fields[0])
+	}
+	return digest, nil
 }
 
 // keepServerBackups is how many versioned copies (nasbox-server.prev-*) stay

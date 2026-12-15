@@ -72,7 +72,7 @@ func TestChunkGCKeepsLiveSnapshotAndRecentChunks(t *testing.T) {
 	}
 	ageFile(t, store.fileMetaPath(liveFile), 72*time.Hour)
 	ageFile(t, store.fileMetaPath(deadFile), 72*time.Hour)
-	if err := store.SaveSnapshot(&Snapshot{ID: "s1", Files: []SnapshotFile{{Path: "a", Chunks: []string{snapChunk}}}}); err != nil {
+	if err := store.SaveSnapshot(&Snapshot{ID: "1700000000-0000000000000001", Files: []SnapshotFile{{Path: "a", Chunks: []string{snapChunk}}}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -174,7 +174,7 @@ func TestChunkFsckDetectsAndRepairsCorruption(t *testing.T) {
 func TestChunkFsckReportsSnapshotWithMissingChunk(t *testing.T) {
 	store, _ := NewChunkStore(t.TempDir())
 	missing := "4444444444444444444444444444444444444444444444444444444444444444"
-	if err := store.SaveSnapshot(&Snapshot{ID: "s", Files: []SnapshotFile{{Path: "a", Chunks: []string{missing}}}}); err != nil {
+	if err := store.SaveSnapshot(&Snapshot{ID: "1700000000-0000000000000002", Files: []SnapshotFile{{Path: "a", Chunks: []string{missing}}}}); err != nil {
 		t.Fatal(err)
 	}
 	report, _ := store.Fsck(true)

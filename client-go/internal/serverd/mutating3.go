@@ -89,6 +89,13 @@ func cmdCheckedDelete(ctx *Context) error {
 		}
 		for index, item := range items {
 			target := filepath.Join(ctx.ShareRoot, item.path)
+			// A symlinked ancestor would let the hash/rename below reach
+			// outside the share even though the final component is a
+			// regular file. Missing components are fine (ABSENT below).
+			if err := verifyPublishPath(ctx.ShareRoot, item.path); err != nil {
+				statuses[index] = "ERROR"
+				continue
+			}
 			info, statErr := os.Lstat(target)
 			if os.IsNotExist(statErr) {
 				statuses[index] = "ABSENT"
@@ -105,6 +112,10 @@ func cmdCheckedDelete(ctx *Context) error {
 				continue
 			}
 			backupRelative := filepath.ToSlash(filepath.Join(".sync-trash", item.path+"-"+runTS))
+			if err := verifyPublishPath(ctx.ShareRoot, backupRelative); err != nil {
+				statuses[index] = "ERROR"
+				continue
+			}
 			backup := filepath.Join(ctx.ShareRoot, filepath.FromSlash(backupRelative))
 			if _, err := publishPriorFromInfo(info); err != nil {
 				statuses[index] = "ERROR"

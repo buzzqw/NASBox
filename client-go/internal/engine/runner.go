@@ -574,6 +574,13 @@ func (r *Runner) Run(ctx context.Context) error {
 				r.markDirtyAll(changedDests)
 			}
 		}
+		if transferCtx.Err() != nil {
+			// Cancelled during the mirror step: do not start the sync pass
+			// under the fresh context Cancel installed for the NEXT pass.
+			// Dirty paths stay queued (takeDirty has not run yet).
+			r.notify()
+			continue
+		}
 		paths, remoteOnly := r.takeDirty()
 		if r.logger != nil && len(paths) > 0 && len(paths) <= 5 {
 			// Which local paths woke this pass: the clue when passes come in
@@ -626,6 +633,15 @@ func (r *Runner) Run(ctx context.Context) error {
 		if err != nil {
 			r.requeueWork(paths, remoteOnly)
 			r.handleFailure(err)
+			continue
+		}
+		if transferCtx.Err() != nil {
+			// The user cancelled mid-pass. Later batches may already have
+			// run under the fresh context Cancel installed, so treat the
+			// pass as incomplete: requeue its work for a clean new pass
+			// instead of reporting a successful completion.
+			r.requeueWork(paths, remoteOnly)
+			r.notify()
 			continue
 		}
 		r.reportSkipped(result.Local)
@@ -732,9 +748,25 @@ func (r *Runner) refreshConnection() {
 	r.markDirty("")
 }
 
+// copyRemoteManifest returns a shallow copy the caller may mutate (a sync
+// pass deletes renamed sources from its working manifest). The runner's
+// cached snapshot must never be aliased: a hole punched by one pass would
+// otherwise persist in the cache until a delta happens to replay it.
+func copyRemoteManifest(manifest map[string]classify.RemoteState) map[string]classify.RemoteState {
+	if manifest == nil {
+		return nil
+	}
+	out := make(map[string]classify.RemoteState, len(manifest))
+	for path, state := range manifest {
+		out[path] = state
+	}
+	return out
+}
+
 // loadManifest keeps a client-side snapshot and applies server deltas. A full
 // export is only needed on first run, after a long gap, or when the server
-// explicitly asks for fallback.
+// explicitly asks for fallback. Callers receive a copy (see
+// copyRemoteManifest), never the cached map itself.
 func (r *Runner) loadManifest(full bool) (map[string]classify.RemoteState, error) {
 	r.manifestMu.Lock()
 	defer r.manifestMu.Unlock()
@@ -756,7 +788,7 @@ func (r *Runner) loadManifest(full bool) (map[string]classify.RemoteState, error
 		r.manifest = remote.MergeDelta(nil, delta)
 		r.manifestRevision = int(delta.CurrentRevision)
 		r.saveManifestRevision()
-		return r.manifest, nil
+		return copyRemoteManifest(r.manifest), nil
 	}
 	if delta.BaseRevision != int64(r.manifestRevision) {
 		// A reset, restored repository or stale cursor cannot be merged safely.
@@ -765,7 +797,7 @@ func (r *Runner) loadManifest(full bool) (map[string]classify.RemoteState, error
 	r.manifest = remote.MergeDelta(r.manifest, delta)
 	r.manifestRevision = int(delta.CurrentRevision)
 	r.saveManifestRevision()
-	return r.manifest, nil
+	return copyRemoteManifest(r.manifest), nil
 }
 
 // loadFullManifest reads the revision before the manifest. If a write lands
@@ -788,7 +820,7 @@ func (r *Runner) loadFullManifest() (map[string]classify.RemoteState, error) {
 	r.manifest = manifest
 	r.manifestRevision = revision
 	r.saveManifestRevision()
-	return manifest, nil
+	return copyRemoteManifest(manifest), nil
 }
 
 // maybeAudit starts the scheduled integrity audit after a successful sync.

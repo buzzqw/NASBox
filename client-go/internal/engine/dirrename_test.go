@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -90,7 +92,7 @@ func TestRemoveEmptyParentsKeepsNonEmptyFoldersAndTheRoot(t *testing.T) {
 	}
 }
 
-func TestDownloadedStateTrustsMatchingFilesAndReadsChangedOnes(t *testing.T) {
+func TestDownloadedStateAlwaysHashesRealBytes(t *testing.T) {
 	root := t.TempDir()
 	full := filepath.Join(root, "f.txt")
 	if err := os.WriteFile(full, []byte("hello"), 0o644); err != nil {
@@ -98,14 +100,16 @@ func TestDownloadedStateTrustsMatchingFilesAndReadsChangedOnes(t *testing.T) {
 	}
 	when := time.Unix(1_700_000_000, 0)
 	_ = os.Chtimes(full, when, when)
-	same := classify.RemoteState{Kind: "FILE", Digest: "manifest-digest", Size: 5, MTimeNS: when.UnixNano()}
-	if digest, _, _ := downloadedState(root, "f.txt", same); digest != "manifest-digest" {
-		t.Fatalf("a file matching the manifest keeps the manifest digest, got %q", digest)
+	// The baseline must describe the bytes on disk, never echo the remote
+	// fingerprint: a preserved-mtime edit after download would otherwise
+	// be recorded as the downloaded version.
+	sum := sha256.Sum256([]byte("hello"))
+	want := hex.EncodeToString(sum[:])
+	digest, size, _, ok := downloadedState(root, "f.txt")
+	if !ok || digest != want || size != 5 {
+		t.Fatalf("real digest expected: %q %d ok=%v, want %q", digest, size, ok, want)
 	}
-	// The NAS changed after the manifest: different size and mtime arrive.
-	stale := classify.RemoteState{Kind: "FILE", Digest: "old-digest", Size: 3, MTimeNS: when.Add(-time.Hour).UnixNano()}
-	digest, size, _ := downloadedState(root, "f.txt", stale)
-	if digest == "old-digest" || size != 5 || len(digest) != 64 {
-		t.Fatalf("a changed file must be recorded by its real digest: %q %d", digest, size)
+	if _, _, _, ok := downloadedState(root, "missing.txt"); ok {
+		t.Fatal("a missing file must report ok=false so no baseline is recorded")
 	}
 }

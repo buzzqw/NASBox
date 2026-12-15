@@ -379,13 +379,31 @@ If you need help, open an issue on the project page and attach the output of
 ```
 nasbox-go gui                      open the app (single instance)
 nasbox-go sync                     one sync pass
-nasbox-go doctor [--json]          diagnostics
-nasbox-go versions <file>          previous versions of a file
+nasbox-go doctor [--json]          diagnostics (read-only)
+nasbox-go diagnostics-bundle       support bundle for bug reports
 nasbox-go status | show            status / bring the window to the front
+nasbox-go versions <file>          previous versions of a file
+nasbox-go preview --manifest <f>   classify a manifest snapshot locally
+nasbox-go undo                     restore locally deleted files from trash
+nasbox-go confirm-delete           approve held-back mass deletions
+nasbox-go browse [path]            list a NAS folder
+nasbox-go download <path>          download a NAS file (alias: browse-download)
+nasbox-go upload <file> [remote]   upload a file to the NAS
+nasbox-go remote-history           history entries stored on the NAS
+nasbox-go remote-restore <p> <sfx> restore a NAS history version locally
+nasbox-go prune-trash              empty the local trash
+nasbox-go prune-tombstones         forget old deletion markers
+nasbox-go audit                    consistency audit against the NAS
+nasbox-go find-nas                 locate the NAS on the network
+nasbox-go server-check             probe the NAS daemon
+nasbox-go bootstrap-check          check repository binding
 nasbox-go update-check | update-install
-nasbox-go server-update-check | server-update-install
+nasbox-go server-update-check | server-update-install <ver>
 nasbox-go integrate [--remove]     file-manager menu entry
 ```
+
+Prefix any command with `-ghost` for browse-only mode (no automatic sync,
+download or upload; some mutating commands are refused).
 
 | What | Where |
 |---|---|

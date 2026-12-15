@@ -103,11 +103,11 @@ func (c *Context) writeOwner(device, host string, phase string, done, total int6
 func readActivityFrame(reader *bufio.Reader) (string, int64, int64, error) {
 	fields := make([]string, 0, 3)
 	for len(fields) < 3 {
-		field, err := reader.ReadString('\x00')
+		field, err := readNULString(reader)
 		if err != nil {
 			return "", 0, 0, err
 		}
-		fields = append(fields, strings.TrimSuffix(field, "\x00"))
+		fields = append(fields, field)
 	}
 	done, _ := strconv.ParseInt(fields[1], 10, 64)
 	total, _ := strconv.ParseInt(fields[2], 10, 64)
@@ -118,11 +118,11 @@ func cmdTransferWait(ctx *Context) error {
 	reader := bufio.NewReader(os.Stdin)
 	fields := make([]string, 0, 5)
 	for len(fields) < 5 {
-		frame, err := reader.ReadString('\x00')
+		frame, err := readNULString(reader)
 		if err != nil {
 			return exitCode(2)
 		}
-		fields = append(fields, strings.TrimSuffix(frame, "\x00"))
+		fields = append(fields, frame)
 	}
 	if fields[0] != "TRANSFER_WAIT_V1" {
 		return exitCode(2)
@@ -237,14 +237,14 @@ func cmdTransferWait(ctx *Context) error {
 			return exitCode(143)
 		default:
 		}
-		field, err := reader.ReadString('\x00')
+		field, err := readNULString(reader)
 		if err == io.EOF {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if strings.TrimSuffix(field, "\x00") != "ACTIVITY_V1" {
+		if field != "ACTIVITY_V1" {
 			continue
 		}
 		phase, done, total, readErr := readActivityFrame(reader)

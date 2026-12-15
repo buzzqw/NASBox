@@ -84,12 +84,18 @@ func (c *clientApp) updateFolderEmblem(level statusLevel) {
 }
 
 // markConflictCopies puts the "important" emblem on conflict copies so they
-// stand out in the file manager.
+// stand out in the file manager. Copies that are no longer conflicts get
+// their emblem cleared and leave the marked set: previously the set only
+// ever grew, so resolved files kept the "important" emblem forever.
 func (c *clientApp) markConflictCopies(paths []string) {
 	if !c.emblemsEnabled() {
 		return
 	}
 	root := c.cfg.LocalRoot()
+	current := make(map[string]bool, len(paths))
+	for _, relative := range paths {
+		current[relative] = true
+	}
 	c.emblemMu.Lock()
 	if c.marked == nil {
 		c.marked = map[string]bool{}
@@ -101,11 +107,25 @@ func (c *clientApp) markConflictCopies(paths []string) {
 			todo = append(todo, filepath.Join(root, filepath.FromSlash(relative)))
 		}
 	}
+	stale := []string{}
+	for relative := range c.marked {
+		if !current[relative] {
+			delete(c.marked, relative)
+			stale = append(stale, filepath.Join(root, filepath.FromSlash(relative)))
+		}
+	}
 	c.emblemMu.Unlock()
 	if len(todo) > 0 {
 		go func() {
 			for _, path := range todo {
 				integration.SetEmblem(path, integration.EmblemProblem)
+			}
+		}()
+	}
+	if len(stale) > 0 {
+		go func() {
+			for _, path := range stale {
+				integration.SetEmblem(path, "")
 			}
 		}()
 	}

@@ -14,6 +14,8 @@ permissions:
 jobs:
   go:
     runs-on: ubuntu-22.04
+    # Cap a hung E2E instead of burning the default 6-hour runner timeout.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -30,6 +32,12 @@ jobs:
               echo "tag $version non corrisponde alla versione Go $expected" >&2
               exit 1
             fi
+            # A release without its CHANGELOG section would ship generic
+            # notes silently; fail here instead.
+            if ! python3 packaging/changelog_section.py --strict "$version" >/dev/null; then
+              echo "sezione CHANGELOG mancante per $version: release rifiutata" >&2
+              exit 1
+            fi
           else
             version="$expected"
           fi
@@ -38,8 +46,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgl1-mesa-dev xorg-dev inotify-tools
-      - name: Vet and test (includes end-to-end)
+      - name: Build Go NAS daemon for end-to-end tests
         working-directory: client-go
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/nasbox-server" ./cmd/nasbox-server
+      - name: Vet and test (end-to-end against the Go daemon, chunks included)
+        working-directory: client-go
+        env:
+          NASBOX_E2E_SERVER: ${{ runner.temp }}/nasbox-server
+          NASBOX_E2E_CHUNKS: "1"
         run: go vet ./... && go test ./...
       - name: Build Go client
         working-directory: client-go
@@ -50,6 +64,11 @@ jobs:
           for arch in arm64 amd64; do
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' \
               -o "../dist/nasbox-server-linux-$arch" ./cmd/nasbox-server
+            # The daemon's self-update is fail-closed: it refuses a versioned
+            # binary without a matching detached SHA-256 sidecar. Ship one
+            # (bare digest) next to every released daemon binary.
+            sha256sum "../dist/nasbox-server-linux-$arch" | awk '{print $1}' \
+              > "../dist/nasbox-server-linux-$arch.sha256"
           done
           cp ../server/server.conf.example ../dist/server.conf.example
       - name: Build Debian package

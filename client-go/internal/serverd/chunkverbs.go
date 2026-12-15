@@ -2,6 +2,8 @@ package serverd
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -64,6 +66,39 @@ func cmdChunkSnapshotList(ctx *Context) error {
 	return nil
 }
 
+// validateRestoreDest constrains --chunk-restore's destination: it must be
+// an absolute path whose existing ancestors contain no symlink (a planted
+// symlink must not redirect the assembled file outside the chosen
+// directory), and it must not be an existing directory.
+func validateRestoreDest(dest string) error {
+	if !filepath.IsAbs(dest) {
+		return fmt.Errorf("destinazione restore deve essere un percorso assoluto: %q", dest)
+	}
+	clean := filepath.Clean(dest)
+	parts := strings.Split(strings.TrimPrefix(clean, "/"), "/")
+	current := "/"
+	for i, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil // remaining components will be created by the caller
+			}
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("destinazione restore sotto symlink: %q", current)
+		}
+		if i == len(parts)-1 && info.IsDir() {
+			return fmt.Errorf("destinazione restore e' una cartella: %q", dest)
+		}
+	}
+	return nil
+}
+
 func cmdChunkRestore(ctx *Context, args []string) error {
 	if len(args) != 3 {
 		return fmt.Errorf("uso: --chunk-restore <snapshot-id> <path> <destinazione>")
@@ -74,6 +109,9 @@ func cmdChunkRestore(ctx *Context, args []string) error {
 	}
 	snap, err := store.LoadSnapshot(strings.TrimSpace(args[0]))
 	if err != nil {
+		return err
+	}
+	if err := validateRestoreDest(args[2]); err != nil {
 		return err
 	}
 	if err := store.RestoreFile(snap, args[1], args[2]); err != nil {

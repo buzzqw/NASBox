@@ -289,11 +289,20 @@ func (c *clientApp) notify(key, title, body string, interval time.Duration) {
 	if c.lastNotify == nil {
 		c.lastNotify = map[string]time.Time{}
 	}
-	if last, ok := c.lastNotify[key]; ok && time.Since(last) < interval {
+	now := time.Now()
+	// Sweep expired keys so the throttle map cannot grow for the process
+	// lifetime (callers use fixed keys; the longest interval in use is a
+	// day, so anything older than that is dead weight).
+	for k, last := range c.lastNotify {
+		if now.Sub(last) > 24*time.Hour {
+			delete(c.lastNotify, k)
+		}
+	}
+	if last, ok := c.lastNotify[key]; ok && now.Sub(last) < interval {
 		c.notifyMu.Unlock()
 		return
 	}
-	c.lastNotify[key] = time.Now()
+	c.lastNotify[key] = now
 	c.notifyMu.Unlock()
 	fyne.Do(func() {
 		if app := fyne.CurrentApp(); app != nil {

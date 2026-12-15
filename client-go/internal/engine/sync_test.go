@@ -113,6 +113,19 @@ func (f *fakeTransfer) Download(paths []string) error {
 	}
 	return nil
 }
+
+// downloadWritingTransfer is a fakeTransfer whose downloads materialize the
+// given contents, like a real backend would: the engine fingerprints
+// downloaded files from disk before recording their baseline.
+func downloadWritingTransfer(root string, contents map[string]string) *fakeTransfer {
+	return &fakeTransfer{onDownload: func(paths []string) {
+		for _, path := range paths {
+			if content, ok := contents[path]; ok {
+				_ = os.WriteFile(filepath.Join(root, filepath.FromSlash(path)), []byte(content), 0o600)
+			}
+		}
+	}}
+}
 func (f *fakeTransfer) UploadStaged(paths []string, device string, files []remote.StagedFile) error {
 	if f.stageErr != nil {
 		return f.stageErr
@@ -360,11 +373,11 @@ func TestSyncOnceDeletesMissingFileWithoutTouchingPresentOne(t *testing.T) {
 }
 
 func TestDeleteDisabledNeverDeletes(t *testing.T) {
-	cfg, store, _ := setupTest(t)
+	cfg, store, root := setupTest(t)
 	cfg.Set("delete_enabled", false, false)
 	manifest := fmt.Sprintf("NASBOX_MANIFEST_V1\ngone.txt\t%s\t3\t1700000000000000000\tdev\t1700000000\t\n", digest("abc"))
 	nas := &fakeNAS{config: nasConfig(), manifest: manifest}
-	transfers := &fakeTransfer{}
+	transfers := downloadWritingTransfer(root, map[string]string{"gone.txt": "abc"})
 	result, err := SyncOnce(cfg, store, nas, transfers)
 	if err != nil {
 		t.Fatal(err)
@@ -417,7 +430,7 @@ func TestPullOnlyNeverDeletesOrRenamesRemote(t *testing.T) {
 }
 
 func TestAdoptTombstoneUpdatesBaselineAndDoesNotDeleteRecreation(t *testing.T) {
-	cfg, store, _ := setupTest(t)
+	cfg, store, root := setupTest(t)
 	cfg.Set("delete_enabled", true, false)
 	recordBaseline(t, cfg, store, "file.txt", digest("same"), 1700000000000000000, "dev-a:1")
 	nas := &fakeNAS{config: nasConfig(), manifest: "NASBOX_MANIFEST_V1\n" +
@@ -435,7 +448,7 @@ func TestAdoptTombstoneUpdatesBaselineAndDoesNotDeleteRecreation(t *testing.T) {
 
 	nas.manifest = "NASBOX_MANIFEST_V1\n" +
 		manifestLine("file.txt", digest("same"), 4, 1700000001000000000, "dev-a:2")
-	result, err := SyncOnce(cfg, store, nas, &fakeTransfer{})
+	result, err := SyncOnce(cfg, store, nas, downloadWritingTransfer(root, map[string]string{"file.txt": "same"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -775,12 +788,18 @@ func TestSyncOnceDeletesRemoteOnlyWhenBaselineUnchanged(t *testing.T) {
 		}
 	})
 	t.Run("changed remote wins", func(t *testing.T) {
-		cfg, store, _ := setupTest(t)
+		cfg, store, root := setupTest(t)
 		cfg.Set("delete_enabled", true, false)
 		recordBaseline(t, cfg, store, "gone.txt", digest("base"), 1700000000000000000, "dev-a:1")
 		nas := &fakeNAS{config: nasConfig(), manifest: "NASBOX_MANIFEST_V1\n" +
 			manifestLine("gone.txt", digest("new"), 3, 1700000100000000000, "dev-a:2")}
-		transfers := &fakeTransfer{}
+		// A real download writes the file; the baseline fingerprint is now
+		// hashed from disk, so the fake must do the same.
+		transfers := &fakeTransfer{onDownload: func(paths []string) {
+			for _, path := range paths {
+				_ = os.WriteFile(filepath.Join(root, filepath.FromSlash(path)), []byte("new"), 0o600)
+			}
+		}}
 		result, err := SyncOnce(cfg, store, nas, transfers)
 		if err != nil {
 			t.Fatal(err)
