@@ -93,7 +93,7 @@ By default the window shows three areas, designed for everyday use:
 |---|---|
 | **Status** | Tells you whether everything is in sync, what changed recently, the NAS free space and the **maximum speed**. **What needs you** lists conflicts, held deletions, waiting files and audit differences with the action that resolves each one. |
 | **Activity** | One timeline of transfers, your actions and the few things that need a decision, with the filters *Everything*, *Transfers*, *Waiting* and *Problems*. The technical log is one click away. |
-| **Files** | Browse and search the NAS, download or upload, rename, previous versions, trash and conflicts. Files can also be dragged onto the window. |
+| **Files** | One list to browse and search the NAS, download or upload and rename. Right-click any file or folder for *Open*, *Previous versions*, *Keep on this PC* / *Make online-only* (virtual folders) and *Rewind to a date…* for that item only. Conflicts, deleted & previous versions and integrity differences open as dialogs, reached from the *What needs you* card, the tray or **Ctrl+K**. Files can also be dragged onto the window. |
 | **NAS** | Monitor, devices and storage details. |
 | **Settings** | Language and theme, NAS connection, safety, integrity, folders and mirrors, advanced options, version information and updates. Every tab is always available. |
 
@@ -392,12 +392,15 @@ SQLite sync state. The new PC may still need the one-time SSH key authorization.
 NASBox is built so you don't lose files by mistake:
 
 - **History**: nothing is lost in a replacement or a deletion.
-- **Rewind**: *Files → History* (or `nasbox-go rewind --to <date>`) previews
-  taking the whole tree back to a past date — files to restore and delete —
-  and applies it only after confirmation, exactly like a sync from that
-  date. Restores whose chunks have been garbage-collected are reported as
-  unavailable in the preview and skipped. The rewind horizon is the last
-  journal compaction on the NAS.
+- **Rewind**: right-click a file or folder in *Files* → *Rewind to a date…*
+  rolls back just that item; the whole-tree rewind is still in the
+  *Deleted & previous versions* dialog (opened from *What needs you* or
+  **Ctrl+K**), or from a terminal with
+  `nasbox-go rewind --to <date> [--path <item>]`. It previews what would be
+  restored and deleted and applies it only after confirmation, exactly like
+  a sync from that date. Restores whose chunks have been garbage-collected
+  are reported as unavailable in the preview and skipped. The rewind
+  horizon is the last journal compaction on the NAS.
 - **Mass-deletion guard**: if too many files — or most of a folder — disappear in a
   short time, syncing **stops** and asks you to confirm (**Confirm deletions** button).
   A missing "sentinel" folder, usually an unmounted disk, always blocks deletions.
@@ -513,7 +516,7 @@ nasbox-go prune-trash              empty the local trash
 nasbox-go prune-tombstones         forget old deletion markers
 nasbox-go mount [--mountpoint D]   online-only virtual mount (read-only)
 nasbox-go unmount [D]              unmount the virtual mount
-nasbox-go rewind --to <data> [--execute]  preview/apply a rewind to a past date
+nasbox-go rewind --to <data> [--path <item>] [--execute]  preview/apply a rewind to a past date (one item only with --path)
 nasbox-go audit                    consistency audit against the NAS
 nasbox-go find-nas                 locate the NAS on the network
 nasbox-go server-check             probe the NAS daemon

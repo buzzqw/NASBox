@@ -48,9 +48,9 @@ Most cloud drives ask you to trade convenience for control. NASBox keeps both.
 | **NAS daemon** | One small binary for ARM64 and x86-64, with journal, manifest, SQLite index, chunk store, retention, web UI and automatic maintenance. |
 | **Browser access** | Browse, search, preview, upload, download, restore versions and create expiring share links from any browser. |
 | **Chunk transfers** | Network deduplication, compression when useful, resumable checkpoints and bandwidth limits. The historical `rsync` backend remains available. |
-| **Safety tools** | Delete confirmation, cumulative guards, conflict history, integrity audits, persistent recovery intents and whole-tree **rewind** to a past date (preview first, then apply). |
+| **Safety tools** | Delete confirmation, cumulative guards, conflict history, integrity audits, persistent recovery intents and **rewind** to a past date — the whole tree, or just the file/folder you right-clicked in *Files* (preview first, then apply). |
 | **Consultation mode** | `nasbox-go -ghost gui` browses, downloads and uploads without starting the sync engine. |
-| **Online-only mount** | `nasbox-go mount` presents the whole NAS tree read-write with contents fetched into the synced folder on first open — browse everything, download on demand, edits sync like normal files. |
+| **Online-only mount** | With virtual files (`nasbox-go virtual-setup`), your folder *is* a read-write mount of the whole NAS tree: files are placeholders fetched on first open and evicted back to online-only with **Make online-only**, while **Keep on this PC** pins them locally. Edits sync like normal files; ghost mode is the same mount read-only. |
 | **Portable settings** | Export every client setting to one JSON file and import it on another PC with one click. The current configuration is backed up before import; private keys and sync state stay local. |
 
 ## Built for real life
@@ -86,17 +86,26 @@ exclusion profiles.
 
 The desktop client keeps the everyday path short:
 
-**Status → Activity → Files → NAS → Settings**
+**Home → Files → Settings** — everything else is reached from where it is needed:
 
-- **Status** tells you what needs a decision: conflicts, held deletions, waiting
-  files and audit differences.
-- **Activity** shows what moved and what needs attention, without mixing the
-  everyday timeline with the technical log.
-- **Files** is the NAS browser, search, conflicts, history and differences in one
-  place.
-- **NAS** shows health, devices and storage insights.
+- **Home** tells you what needs a decision: conflicts, held deletions, waiting
+  files, audit differences and a dead virtual mount each appear as one card with
+  the action attached.
+- **Files** is a single list, like Dropbox's: browse and search, and right-click
+  any file or folder for *Open*, *Previous versions*, *Keep on this PC* /
+  *Make online-only* and *Rewind to a date…* (that item only). Conflicts,
+  deleted/previous versions and integrity differences open as dialogs from the
+  Home card, the tray or the palette — same functions, no permanent tabs.
+- **Activity** (what moved, with the technical log one toggle away) and the
+  **NAS** details (health, devices, storage, virtual-mount state) are one click
+  from the Home cards or the palette, and can stay out of the sidebar until
+  you ask for them (*More tools*).
 - **Settings** keeps connection, sync, safety, integrity and advanced controls
   reachable without hiding sections behind an “expert mode”.
+
+The virtual mount service restarts itself if it is ever killed, and the app
+flags a stale mount on Home with a one-click restart — a blocked folder should
+never be something you have to debug.
 
 Press **Ctrl+K** to find a file, folder or action from anywhere.
 
@@ -237,6 +246,11 @@ nasbox-go browse [path]             # browse the NAS
 nasbox-go upload <file> [path]      # publish a file
 nasbox-go download <path>           # download a file or folder
 nasbox-go versions <file>           # previous versions
+nasbox-go rewind --to <date> [--path <file-or-folder>] [--execute]
+                                    # roll back (preview unless --execute)
+nasbox-go virtual-setup             # turn the folder into an online-only mount
+nasbox-go virtual-evict <path>      # make a file/folder online-only
+nasbox-go mount | unmount           # start/stop the virtual mount manually
 nasbox-go status | show             # sync status / bring the window forward
 nasbox-go confirm-delete            # approve a blocked mass deletion
 nasbox-go update-install            # install the checked client update
@@ -260,6 +274,7 @@ Run `nasbox-go` without arguments for the full client command list.
 - **NAS:** Linux, ARM64 or x86-64, reachable over SSH with a key and a shared folder
   for the data (typically `/volume1/NASBox` on Synology).
 - **PC:** Linux with `ssh`; the desktop app supports X11 and Wayland.
+  The virtual-files mount additionally needs FUSE (`fusermount3`).
 - **Windows:** experimental client build, not yet validated on real Windows hardware
   and without automatic updates.
 - **Optional:** `rsync` is needed only when the `rsync` backend is selected. The
