@@ -27,7 +27,9 @@ Client 1.40.3, daemon 3.42.0 (unchanged). Solo test/CI:
   GitHub i privilegi FUSE reali mancano e i test di mount andavano in
   timeout facendo fallire il job `go` (release 1.40.0–1.40.2 assenti su
   GitHub pur essendo il canale firmato aggiornato). In locale si eseguono
-  con la variabile impostata.
+  con la variabile impostata. Allinea anche `rename_candidates_test.go`
+  alla firma a tre argomenti introdotta in 1.39.1 (il file non era stato
+  trasferito nel commit, e `go vet` in CI falliva su quella chiamata).
 
 ## 1.40.2 - 2026-12-15
 

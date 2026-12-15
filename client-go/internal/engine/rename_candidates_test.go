@@ -23,7 +23,7 @@ func TestRenameCandidatesOnlyFromCurrentScan(t *testing.T) {
 		"nuovo.txt":    {Digest: "stale", Size: 999, CtimeNS: 42},
 		"fantasma.txt": {Digest: "aaa", Size: 3},
 	}
-	candidates := renameCandidates(local, stored)
+	candidates := renameCandidates(local, stored, nil)
 	if _, ok := candidates["fantasma.txt"]; ok {
 		t.Fatal("stale identity row for an absent path became a rename candidate")
 	}
