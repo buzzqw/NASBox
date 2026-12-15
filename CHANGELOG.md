@@ -19,6 +19,18 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.40.0 - 2026-12-15
+
+Client 1.40.0, daemon 3.42.0 (unchanged).
+
+- **`nasbox-go virtual-setup`: un comando per diventare virtuali.** Chiude
+  la GUI via IPC (nuovo comando `quit`), esegue la migrazione, installa e
+  abilita l'unità systemd utente `nasbox-virtual` (il contenuto è anche in
+  `packaging/nasbox-virtual.service`) e riavvia la GUI. Idempotente: su un
+  PC già virtuale aggiorna solo il servizio.
+- Manuale: documentata la sequenza per convertire un altro PC (es. il 122)
+  quando viene acceso — aggiornamento dal canale, poi `virtual-setup`.
+
 ## 1.39.1 - 2026-12-15
 
 Client 1.39.1, daemon 3.42.0 (unchanged). Robustezza del modo virtuale:

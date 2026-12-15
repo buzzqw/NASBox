@@ -2,10 +2,24 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"nasbox-go/internal/state"
 )
+
+func TestVirtualSystemdUnit(t *testing.T) {
+	unit := virtualSystemdUnit("/home/user/.local/bin/nasbox-go")
+	for _, want := range []string{
+		"ExecStart=/home/user/.local/bin/nasbox-go mount",
+		"Restart=on-failure",
+		"WantedBy=default.target",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+}
 
 func TestExpandEvictTargets(t *testing.T) {
 	entries := map[string]state.EntryState{

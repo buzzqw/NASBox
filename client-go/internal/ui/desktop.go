@@ -33,6 +33,13 @@ func (c *clientApp) startDesktopIntegration() func() {
 			return "ok"
 		case "status":
 			return c.trayStatusText()
+		case "quit":
+			fyne.Do(func() {
+				if c.fyneApp != nil {
+					c.fyneApp.Quit()
+				}
+			})
+			return "ok"
 		}
 		return "comando sconosciuto"
 	})

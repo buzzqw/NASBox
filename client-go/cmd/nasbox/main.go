@@ -169,6 +169,8 @@ func main() {
 		virtualMount(args)
 	case "virtual-migrate":
 		virtualMigrate(args)
+	case "virtual-setup":
+		virtualSetup(args)
 	case "virtual-evict":
 		virtualEvict(args)
 	case "unmount":
@@ -192,7 +194,7 @@ func usage() {
 	fmt.Println("  prune-trash, prune-tombstones, audit, find-nas, server-check, bootstrap-check, gui,")
 	fmt.Println("  update-install, server-update-check, server-update-install, versions, show,")
 	fmt.Println("  status, integrate, mount [--mountpoint DIR] [--read-only], unmount [DIR],")
-	fmt.Println("  virtual-migrate, virtual-evict <percorso>..., rewind --to <data> [--execute]")
+	fmt.Println("  virtual-migrate, virtual-setup, virtual-evict <percorso>..., rewind --to <data> [--execute]")
 	fmt.Println("-ghost avvia solo la consultazione del NAS: nessun sync, download o upload automatico.")
 }
 

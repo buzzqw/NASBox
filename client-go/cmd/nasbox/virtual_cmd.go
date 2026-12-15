@@ -4,7 +4,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"time"
 
@@ -218,4 +220,131 @@ func virtualEvict(args []string) {
 // thin wrapper for the existing tests).
 func expandEvictTargets(entries map[string]state.EntryState, args []string) []string {
 	return engine.ExpandEvictTargets(entries, args)
+}
+
+// virtualSystemdUnit is the user unit that keeps the mount alive across
+// logins (same content as packaging/nasbox-virtual.service, with the
+// running binary's absolute path baked in).
+func virtualSystemdUnit(exe string) string {
+	return fmt.Sprintf(`[Unit]
+Description=NASBox virtual (online-only) mount
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%s mount
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+`, exe)
+}
+
+// virtualSetup is the one-shot path to a virtual-files PC: quit the GUI
+// cleanly (IPC), run the migration, install+enable the systemd user unit
+// that keeps the mount alive, and restart the GUI detached. Safe to run
+// again on an already-virtual PC (migration step is skipped; the unit is
+// refreshed and the mount restarted).
+func virtualSetup(args []string) {
+	cfgPath, rest := splitConfigFlag(args)
+	cfg, err := loadConfigFrom(cfgPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	flags := flag.NewFlagSet("virtual-setup", flag.ContinueOnError)
+	backingFlag := flags.String("backing-dir", "", "backing nascosto (default: stato/virtual-backing)")
+	mountpointFlag := flags.String("mountpoint", "", "cartella utente da montare (default: local_root attuale)")
+	if err := flags.Parse(rest); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	run := func(name string, argv ...string) error {
+		cmd := exec.Command(name, argv...)
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if cfgPath != "" {
+			cmd.Args = append(cmd.Args, "--config", cfgPath)
+		}
+		return cmd.Run()
+	}
+	guiWasRunning := false
+	if _, err := ipc.Send("status", ""); err == nil {
+		guiWasRunning = true
+		fmt.Println("virtual-setup: chiudo la GUI per la migrazione…")
+		_, _ = ipc.Send("quit", "")
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := ipc.Send("status", ""); err != nil {
+				break
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		if _, err := ipc.Send("status", ""); err == nil {
+			fmt.Fprintln(os.Stderr, "virtual-setup: la GUI non si e chiusa; chiudila a mano e riprova")
+			os.Exit(1)
+		}
+	}
+	if !cfg.Bool("virtual_files") {
+		migrateArgs := []string{}
+		if *backingFlag != "" {
+			migrateArgs = append(migrateArgs, "--backing-dir", *backingFlag)
+		}
+		if *mountpointFlag != "" {
+			migrateArgs = append(migrateArgs, "--mountpoint", *mountpointFlag)
+		}
+		if err := run(exe, append([]string{"virtual-migrate"}, migrateArgs...)...); err != nil {
+			fmt.Fprintln(os.Stderr, "virtual-setup: migrazione fallita:", err)
+			os.Exit(1)
+		}
+		// Reload config: the migration rewrote local_root/virtual_files.
+		cfg, err = loadConfigFrom(cfgPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	if runtime.GOOS == "linux" {
+		home, _ := os.UserHomeDir()
+		unitDir := filepath.Join(home, ".config", "systemd", "user")
+		if err := os.MkdirAll(unitDir, 0o755); err == nil {
+			unitPath := filepath.Join(unitDir, "nasbox-virtual.service")
+			if err := os.WriteFile(unitPath, []byte(virtualSystemdUnit(exe)), 0o644); err == nil {
+				_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
+				if err := exec.Command("systemctl", "--user", "enable", "--now", "nasbox-virtual.service").Run(); err != nil {
+					fmt.Fprintf(os.Stderr, "virtual-setup: avviso: systemctl enable --now: %v (avvia a mano con: nasbox-go mount)\n", err)
+				} else {
+					fmt.Println("virtual-setup: servizio nasbox-virtual attivo (avvio automatico al login)")
+				}
+			}
+		}
+	} else {
+		fmt.Println("virtual-setup: systemd non disponibile su questo OS; avvia il mount con: nasbox-go mount")
+	}
+	if guiWasRunning {
+		fmt.Println("virtual-setup: riavvio la GUI…")
+		var cmd *exec.Cmd
+		if setsidPath, lookErr := exec.LookPath("setsid"); lookErr == nil {
+			cmd = exec.Command(setsidPath, exe, "gui")
+		} else {
+			cmd = exec.Command(exe, "gui")
+		}
+		cmd.Stdout = nil
+		cmd.Stderr = nil
+		cmd.Stdin = nil
+		if err := cmd.Start(); err == nil {
+			_ = cmd.Process.Release()
+		} else {
+			fmt.Fprintf(os.Stderr, "virtual-setup: avviso: riavvio GUI: %v\n", err)
+		}
+	}
+	fmt.Println("virtual-setup: completato. La cartella utente e ora il mount virtuale; usa 'nasbox-go virtual-evict <cartella>' per liberare spazio.")
 }

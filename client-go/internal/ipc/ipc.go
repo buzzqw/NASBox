@@ -2,7 +2,7 @@
 // command line (and therefore file-manager integrations): a Unix socket in
 // the user's runtime directory, one text command per connection.
 //
-// Commands: "show", "sync", "status", "versions <relative path>".
+// Commands: "show", "sync", "status", "versions <relative path>", "quit".
 package ipc
 
 import (
