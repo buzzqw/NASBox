@@ -50,7 +50,7 @@ Most cloud drives ask you to trade convenience for control. NASBox keeps both.
 | **Chunk transfers** | Network deduplication, compression when useful, resumable checkpoints and bandwidth limits. The historical `rsync` backend remains available. |
 | **Safety tools** | Delete confirmation, cumulative guards, conflict history, integrity audits, persistent recovery intents and **rewind** to a past date — the whole tree, or just the file/folder you right-clicked in *Files* (preview first, then apply). |
 | **Consultation mode** | `nasbox-go -ghost gui` browses, downloads and uploads without starting the sync engine. |
-| **Online-only mount** | With virtual files (`nasbox-go virtual-setup`), your folder *is* a read-write mount of the whole NAS tree: files are placeholders fetched on first open and evicted back to online-only with **Make online-only**, while **Keep on this PC** pins them locally. Edits sync like normal files; ghost mode is the same mount read-only. |
+| **Online-only mount** | With virtual files (offered by the first-run wizard, or `nasbox-go virtual-setup` on an existing PC), your folder *is* a read-write mount of the whole NAS tree: files are placeholders fetched on first open and evicted back to online-only with **Make online-only**, while **Keep on this PC** pins them locally. Edits sync like normal files; ghost mode is the same mount read-only. |
 | **Portable settings** | Export every client setting to one JSON file and import it on another PC with one click. The current configuration is backed up before import; private keys and sync state stay local. |
 
 ## Built for real life
@@ -178,17 +178,47 @@ cd nasbox-go-<version>-linux-amd64
 ./install.sh            # ./uninstall.sh removes it again
 ```
 
-It installs the program in `~/.local/bin/nasbox-go`, the menu entries
-(NASBox and NASBox GHOST), the icon and autostart at login. From there the app
-updates itself. Running `install.sh` again repairs or reinstalls; on a PC with
-the virtual folder it also repoints the mount service.
+`install.sh` puts everything in your home folder:
 
-The first-run wizard asks for the NAS address and SSH user, sets up the key and
-chooses the local folder. Drop a file into the folder: the other PCs follow.
+| What | Where |
+|---|---|
+| Program | `~/.local/bin/nasbox-go` (and the `nasbox-ghost` launcher) |
+| Menu entries | *NASBox* and *NASBox GHOST* in `~/.local/share/applications` |
+| Autostart at login | `~/.config/autostart/nasbox-go.desktop` |
+| Icon | `~/.local/share/icons/hicolor/scalable/apps/nasbox-go.svg` |
 
-Releases up to 1.44.4 also shipped a `.deb`. It installed into `/usr/bin`, where
-the app cannot update itself, so it is no longer built: run `install.sh` and then
-`sudo apt remove nasbox-go` (the installer reminds you).
+From there the app **updates itself**. Running `install.sh` again repairs or
+reinstalls; on a PC with the virtual folder it also points the mount service at
+the installed program and restarts it.
+
+Start **NASBox** from the menu. The first-run wizard asks for the NAS address and
+SSH user, sets up the key and chooses the local folder. Leave **Virtual folder
+(online-only, recommended)** ticked for an online-only folder: the whole NAS tree is visible at once and files
+download on first open; the wizard also starts the mount service. Drop a file
+into the folder: the other PCs follow.
+
+#### Coming from the old `.deb`
+
+Releases up to 1.44.4 shipped a `.deb` that installed into `/usr/bin`, where the
+app cannot update itself; it is no longer built. To switch:
+
+```bash
+# quit NASBox (tray icon → Quit), then:
+./install.sh                 # from the extracted archive; it detects the .deb
+sudo apt remove nasbox-go    # removes /usr/bin/nasbox-go and the system autostart
+```
+
+Settings, sync state and files are kept: nothing has to be configured again.
+
+#### Uninstalling
+
+```bash
+./uninstall.sh               # or: ~/path/to/install.sh --uninstall
+```
+
+It removes the program, menu entries, autostart and the virtual-folder mount
+service. Settings (`~/.config/sync-daemon`), sync state
+(`~/.local/state/sync-daemon`) and your files stay where they are.
 
 ### 3. From a browser
 
@@ -290,7 +320,8 @@ Run `nasbox-go` without arguments for the full client command list.
 - **NAS:** Linux, ARM64 or x86-64, reachable over SSH with a key and a shared folder
   for the data (typically `/volume1/NASBox` on Synology).
 - **PC:** Linux with `ssh`; the desktop app supports X11 and Wayland.
-  The virtual-files mount additionally needs FUSE (`fusermount3`).
+  The virtual-files mount additionally needs FUSE (`fusermount3`, package `fuse3`).
+  No root is needed to install or update the app.
 - **Windows:** experimental client build, not yet validated on real Windows hardware
   and without automatic updates.
 - **Optional:** `rsync` is needed only when the `rsync` backend is selected. The
@@ -317,6 +348,14 @@ cd client-go
 go vet ./... && go test ./...
 go build -trimpath -ldflags='-s -w' -o nasbox-go ./cmd/nasbox
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o nasbox-server ./cmd/nasbox-server
+```
+
+Install the binary you just built, or package it the way releases are:
+
+```bash
+client-go/install.sh client-go/nasbox-go           # install from the checkout
+packaging/build-tarball-go.sh client-go/nasbox-go  # dist/nasbox-go-<ver>-linux-amd64.tar.gz
+packaging/test-tarball-install.sh dist/nasbox-go-*-linux-amd64.tar.gz
 ```
 
 Sources live in `client-go/cmd/nasbox` and `client-go/cmd/nasbox-server`. See
