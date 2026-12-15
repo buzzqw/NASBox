@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +23,16 @@ import (
 	"nasbox-go/internal/remote"
 	"nasbox-go/internal/repository"
 )
+
+// runVirtualService is replaced in tests: the real one spawns the CLI.
+var runVirtualService = func(exe string, args ...string) error {
+	cmd := exec.Command(exe, args...)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
 
 // showSetupWizard builds the first-run configuration page. It mirrors the
 // Python wizard's essentials: local folder, SSH endpoint, NAS detection and a
@@ -323,6 +335,9 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 							return
 						}
 					}
+					if virtualChosen {
+						startVirtualService(cfg)
+					}
 					onDone()
 				}
 				if bootstrapErr != nil {
@@ -478,4 +493,23 @@ func bindSetupRepository(cfg *config.Config) error {
 		return nil
 	}
 	return repository.Bind(cfg.LocalRoot(), cfg.RepositoryID())
+}
+
+// startVirtualService installs and starts the mount service after a
+// virtual-first setup. Without it the wizard left the chosen folder as an
+// empty directory: only virtual-setup installed nasbox-virtual.service.
+// It runs in the background; a failure leaves the GUI "Riavvia mount" button.
+func startVirtualService(cfg *config.Config) {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	args := []string{"virtual-service"}
+	if cfg.Path != "" && cfg.Path != config.DefaultPath() {
+		args = append(args, "--config", cfg.Path)
+	}
+	_ = runVirtualService(exe, args...)
 }

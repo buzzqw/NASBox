@@ -925,5 +925,66 @@ func applyVirtualOnly(
 		}
 		synthesized[path] = true
 	}
+	if err := registerNewRemotePlaceholders(cfg, store, local, entries, manifest, virtual, synthesized); err != nil {
+		return synthesized, err
+	}
 	return synthesized, nil
+}
+
+// registerNewRemotePlaceholders turns remote files this PC has never seen
+// into placeholders instead of downloads. Without it a fresh virtual
+// install (wizard, empty backing tree) downloaded the whole NAS on its
+// first pass and only evicted it 24 hours later. Only paths with no
+// baseline qualify: a known path missing from the backing tree is a local
+// deletion and stays with the planner. A real backing file (incremental
+// scan not caught up yet) is never hidden behind a placeholder.
+func registerNewRemotePlaceholders(
+	cfg *config.Config,
+	store *state.Store,
+	local map[string]localFile,
+	entries map[string]state.EntryState,
+	manifest map[string]classify.RemoteState,
+	registered map[string]state.EntryState,
+	synthesized map[string]bool,
+) error {
+	if cfg.Ghost() {
+		return nil
+	}
+	fresh := make(map[string]state.EntryState)
+	for path, remoteState := range manifest {
+		if remoteState.Kind != "FILE" || synthesized[path] {
+			continue
+		}
+		if _, ok := registered[path]; ok {
+			continue
+		}
+		if _, ok := local[path]; ok {
+			continue
+		}
+		if _, ok := entries[path]; ok {
+			continue
+		}
+		if hasParentComponent(path) || excluded(cfg, path) {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(cfg.LocalRoot(), filepath.FromSlash(path))); !os.IsNotExist(err) {
+			continue
+		}
+		fresh[path] = state.EntryState{
+			Digest: remoteState.Digest, Size: remoteState.Size,
+			MTimeNS: remoteState.MTimeNS, Causal: remoteState.Causal,
+		}
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+	if err := store.RegisterVirtualPlaceholders(cfg.LocalRepositoryID(), fresh); err != nil {
+		return fmt.Errorf("virtual: registrazione placeholder nuovi: %w", err)
+	}
+	for path, entry := range fresh {
+		entries[path] = entry
+		local[path] = localFile{Digest: entry.Digest, Size: entry.Size, MTimeNS: entry.MTimeNS}
+		synthesized[path] = true
+	}
+	return nil
 }

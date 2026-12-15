@@ -366,6 +366,58 @@ WantedBy=default.target
 `, systemdExecStart(exe, cfgPath))
 }
 
+// installVirtualService writes the systemd user unit that keeps the mount
+// alive and enables it now. Shared by virtual-setup and by virtual-service,
+// which the first-run wizard runs when the virtual folder is chosen.
+func installVirtualService(exe, cfgPath string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	unitDir := filepath.Join(home, ".config", "systemd", "user")
+	if err := os.MkdirAll(unitDir, 0o755); err != nil {
+		return err
+	}
+	unitPath := filepath.Join(unitDir, "nasbox-virtual.service")
+	if err := os.WriteFile(unitPath, []byte(virtualSystemdUnitWithConfig(exe, cfgPath)), 0o644); err != nil {
+		return err
+	}
+	_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
+	if err := exec.Command("systemctl", "--user", "enable", "--now", "nasbox-virtual.service").Run(); err != nil {
+		return fmt.Errorf("systemctl enable --now: %w", err)
+	}
+	return nil
+}
+
+// virtualService installs and starts the mount service on a PC already in
+// virtual mode, without touching the GUI or the folder layout.
+func virtualService(args []string) {
+	cfgPath, _ := splitConfigFlag(args)
+	cfg, err := loadConfigFrom(cfgPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if !cfg.Bool("virtual_files") || cfg.String("virtual_mountpoint") == "" {
+		fmt.Fprintln(os.Stderr, "virtual-service: questo PC non usa la cartella virtuale")
+		os.Exit(1)
+	}
+	if runtime.GOOS != "linux" {
+		fmt.Println("virtual-service: systemd non disponibile su questo OS; avvia il mount con: nasbox-go mount")
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := installVirtualService(exe, cfgPath); err != nil {
+		fmt.Fprintln(os.Stderr, "virtual-service:", err, "(avvia a mano con: nasbox-go mount)")
+		os.Exit(1)
+	}
+	fmt.Println("virtual-service: servizio nasbox-virtual attivo (avvio automatico al login)")
+}
+
 // virtualGUIRestartArgs builds the argv used to relaunch the GUI after
 // virtual-setup, forwarding a custom --config when one was given.
 func virtualGUIRestartArgs(cfgPath string) []string {
@@ -447,18 +499,10 @@ func virtualSetup(args []string) {
 		}
 	}
 	if runtime.GOOS == "linux" {
-		home, _ := os.UserHomeDir()
-		unitDir := filepath.Join(home, ".config", "systemd", "user")
-		if err := os.MkdirAll(unitDir, 0o755); err == nil {
-			unitPath := filepath.Join(unitDir, "nasbox-virtual.service")
-			if err := os.WriteFile(unitPath, []byte(virtualSystemdUnitWithConfig(exe, cfgPath)), 0o644); err == nil {
-				_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
-				if err := exec.Command("systemctl", "--user", "enable", "--now", "nasbox-virtual.service").Run(); err != nil {
-					fmt.Fprintf(os.Stderr, "virtual-setup: avviso: systemctl enable --now: %v (avvia a mano con: nasbox-go mount)\n", err)
-				} else {
-					fmt.Println("virtual-setup: servizio nasbox-virtual attivo (avvio automatico al login)")
-				}
-			}
+		if err := installVirtualService(exe, cfgPath); err != nil {
+			fmt.Fprintf(os.Stderr, "virtual-setup: avviso: %v (avvia a mano con: nasbox-go mount)\n", err)
+		} else {
+			fmt.Println("virtual-setup: servizio nasbox-virtual attivo (avvio automatico al login)")
 		}
 	} else {
 		fmt.Println("virtual-setup: systemd non disponibile su questo OS; avvia il mount con: nasbox-go mount")

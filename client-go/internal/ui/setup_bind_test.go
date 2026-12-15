@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"nasbox-go/internal/config"
@@ -53,5 +54,29 @@ func TestBindSetupRepositoryRefusesForeignMarker(t *testing.T) {
 
 	if err := bindSetupRepository(cfg); err == nil {
 		t.Fatal("a marker of another repository must not be re-associated")
+	}
+}
+
+func TestStartVirtualServiceRunsCLI(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd service is Linux-only")
+	}
+	var got [][]string
+	previous := runVirtualService
+	runVirtualService = func(exe string, args ...string) error {
+		got = append(got, args)
+		return nil
+	}
+	defer func() { runVirtualService = previous }()
+
+	startVirtualService(config.New(""))
+	custom := filepath.Join(t.TempDir(), "client.json")
+	startVirtualService(config.New(custom))
+
+	if len(got) != 2 || len(got[0]) != 1 || got[0][0] != "virtual-service" {
+		t.Fatalf("default config must run plain virtual-service, got %v", got)
+	}
+	if len(got[1]) != 3 || got[1][1] != "--config" || got[1][2] != custom {
+		t.Fatalf("custom config must be forwarded, got %v", got[1])
 	}
 }

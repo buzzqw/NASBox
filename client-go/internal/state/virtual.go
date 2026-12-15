@@ -396,3 +396,53 @@ func (s *Store) DeleteVirtualMaterializedPrefix(repository, prefix string) error
 	`, repository, prefix, childPrefix, childPrefix)
 	return err
 }
+
+// RegisterVirtualPlaceholders records new placeholders in one transaction:
+// registry row, sync baseline and local observation, all set to the remote
+// fingerprint. A fresh virtual install registers the whole remote tree on
+// its first pass, so row-by-row commits would cost minutes.
+func (s *Store) RegisterVirtualPlaceholders(repository string, placeholders map[string]EntryState) error {
+	if len(placeholders) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := float64(time.Now().UnixNano()) / 1e9
+	statements := []string{
+		`INSERT INTO virtual_only(repository, path, digest, size, mtime_ns, causal, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(repository, path) DO UPDATE SET
+			digest=excluded.digest, size=excluded.size, mtime_ns=excluded.mtime_ns,
+			causal=excluded.causal, updated_at=excluded.updated_at`,
+		`INSERT INTO entry(repository, path, digest, size, mtime_ns, causal, synced_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(repository, path) DO UPDATE SET
+			digest=excluded.digest, size=excluded.size, mtime_ns=excluded.mtime_ns,
+			causal=excluded.causal, synced_at=excluded.synced_at`,
+		`INSERT INTO local_observation(repository, path, digest, size, mtime_ns, causal, observed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(repository, path) DO UPDATE SET
+			digest=excluded.digest, size=excluded.size, mtime_ns=excluded.mtime_ns,
+			causal=excluded.causal, observed_at=excluded.observed_at`,
+	}
+	prepared := make([]*sql.Stmt, 0, len(statements))
+	for _, statement := range statements {
+		stmt, err := tx.Prepare(statement)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		prepared = append(prepared, stmt)
+	}
+	for path, entry := range placeholders {
+		for _, stmt := range prepared {
+			if _, err := stmt.Exec(repository, path, entry.Digest, entry.Size, entry.MTimeNS, entry.Causal, now); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}

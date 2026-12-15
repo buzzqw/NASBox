@@ -263,6 +263,7 @@ nasbox-go integrate                 # file-manager actions (Thunar/Nautilus/Nemo
 nasbox-go rewind --to <date> [--path <file-or-folder>] [--execute]
                                     # roll back (preview unless --execute)
 nasbox-go virtual-setup             # turn the folder into an online-only mount
+nasbox-go virtual-service           # (re)install the mount service on a virtual PC
 nasbox-go virtual-evict <path>      # make a file/folder online-only
 nasbox-go mount | unmount           # start/stop the virtual mount manually
 nasbox-go status | show             # sync status / bring the window forward

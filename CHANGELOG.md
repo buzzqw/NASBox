@@ -19,6 +19,27 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.3 - 2026-12-15
+
+Client 1.44.3, daemon 3.45.0 (unchanged).
+
+- **Prima installazione virtuale: niente più download dell'intero NAS.**
+  Con la cartella virtuale scelta nel wizard, il backing locale è vuoto e
+  nessun file ha una baseline: il motore trattava ogni file del NAS come
+  "nuovo" e lo scaricava, per poi rimetterlo online-only solo dopo 24 ore.
+  Ora un file presente solo sul NAS, mai visto da questo PC e assente dal
+  backing diventa subito un placeholder (registro, baseline e osservazione
+  allineati al NAS, in un'unica transazione). Un percorso già noto e
+  assente in locale resta una cancellazione locale gestita dal planner, un
+  file reale nel backing non viene mai nascosto e la modalità fisica non
+  cambia.
+- **Il wizard avvia il mount virtuale.** Scegliendo la cartella virtuale,
+  il wizard non installava `nasbox-virtual.service`: la cartella scelta
+  restava una directory vuota. Ora esegue il nuovo comando
+  `nasbox-go virtual-service`, che installa e abilita il servizio del
+  mount (lo stesso di `virtual-setup`, senza toccare GUI o cartelle) e si
+  può usare anche a mano su un PC già virtuale.
+
 ## 1.44.2 - 2026-12-15
 
 Client 1.44.2, daemon 3.45.0 (unchanged).
