@@ -19,6 +19,25 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.37.0 - 2026-12-15
+
+Client 1.37.0, daemon 3.42.0 (unchanged).
+
+- **Mount virtuale read-write.** Il mount online-only diventa una cartella
+  come Dropbox: di default è scrivibile e ha come backing il root
+  sincronizzato reale. Aprire un file non ancora materializzato lo scarica
+  nella cartella sincronizzata (registrando la sua baseline, così il motore
+  non lo ricarica); creazioni, modifiche, rinomine ed eliminazioni fatte
+  attraverso il mount atterrano nella cartella sincronizzata e si
+  propagano con watcher, guardie e conflitti esistenti. L'indice si
+  aggiorna da solo a ogni cambio di revisione del NAS (delta manifest):
+  i file creati da altri PC compaiono senza rimontare. `--read-only`
+  mantiene il comportamento di fase 1 (cache separata, sola lettura).
+  Limiti noti: niente eviction online-only (un file materializzato resta
+  su disco; eliminarlo dalla cartella reale è una cancellazione normale),
+  e nelle cartelle escluse dalla sync le scritture valgono solo in locale,
+  come scrivendo direttamente nella cartella reale.
+
 ## 1.36.1 - 2026-12-15
 
 Client 1.36.1, daemon 3.42.0 (unchanged). Patch del mount virtuale:

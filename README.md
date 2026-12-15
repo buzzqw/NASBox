@@ -50,7 +50,7 @@ Most cloud drives ask you to trade convenience for control. NASBox keeps both.
 | **Chunk transfers** | Network deduplication, compression when useful, resumable checkpoints and bandwidth limits. The historical `rsync` backend remains available. |
 | **Safety tools** | Delete confirmation, cumulative guards, conflict history, integrity audits, persistent recovery intents and whole-tree **rewind** to a past date (preview first, then apply). |
 | **Consultation mode** | `nasbox-go -ghost gui` browses, downloads and uploads without starting the sync engine. |
-| **Online-only mount** | `nasbox-go mount` presents the whole NAS tree read-only (phase 1) with contents fetched into a bounded local cache on first open — browse everything, download on demand. |
+| **Online-only mount** | `nasbox-go mount` presents the whole NAS tree read-write with contents fetched into the synced folder on first open — browse everything, download on demand, edits sync like normal files. |
 | **Portable settings** | Export every client setting to one JSON file and import it on another PC with one click. The current configuration is backed up before import; private keys and sync state stay local. |
 
 ## Built for real life

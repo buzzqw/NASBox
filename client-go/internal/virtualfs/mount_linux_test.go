@@ -18,7 +18,7 @@ func TestMountReadOnlyFetchOnOpen(t *testing.T) {
 	fsys, err := New([]Entry{
 		{Path: "docs/readme.txt", Size: 5, MTimeNS: 1700000000000000000},
 		{Path: "root.txt", Size: 3, MTimeNS: 1700000000000000000},
-	}, cache, 0, fetch.fetch(cache))
+	}, Options{BackingDir: cache, SeparateCache: true, ReadOnly: true, Fetch: fetch.fetch(cache)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,5 +68,98 @@ func TestMountReadOnlyFetchOnOpen(t *testing.T) {
 	// Read-only: writes are refused by the kernel (ro mount).
 	if err := os.WriteFile(filepath.Join(mnt, "root.txt"), []byte("xx"), 0o644); err == nil {
 		t.Fatal("write on the read-only mount must fail")
+	}
+}
+
+// Read-write mount over a backing directory (the real synced folder in
+// production): creates/writes land in the backing tree, virtual-only
+// files materialize on open, rename/unlink/truncate work through FUSE.
+func TestMountReadWriteBackingSync(t *testing.T) {
+	backing := t.TempDir()
+	fetch := &fakeFetch{
+		contents: map[string]string{
+			"docs/readme.txt": "hello",
+			"gone.txt":        "gone-data",
+			"del.txt":         "delete-me",
+			"root.txt":        "abc",
+		},
+		calls: map[string]int{},
+	}
+	fsys, err := New([]Entry{
+		{Path: "docs/readme.txt", Size: 5, MTimeNS: 1700000000000000000},
+		{Path: "gone.txt", Size: 9, MTimeNS: 1700000000000000000},
+		{Path: "del.txt", Size: 9, MTimeNS: 1700000000000000000},
+		{Path: "root.txt", Size: 3, MTimeNS: 1700000000000000000},
+	}, Options{BackingDir: backing, Fetch: fetch.fetch(backing)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mnt := filepath.Join(t.TempDir(), "mnt")
+	handle, err := fsys.Mount(mnt)
+	if err != nil {
+		t.Skipf("FUSE non disponibile in questo ambiente: %v", err)
+	}
+	defer handle.Unmount()
+
+	// Create a new directory + file through the mount: lands in backing.
+	if err := os.Mkdir(filepath.Join(mnt, "newdir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mnt, "newdir", "file.txt"), []byte("nuovo"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(filepath.Join(backing, "newdir", "file.txt")); err != nil || string(content) != "nuovo" {
+		t.Fatalf("backing file: %q err=%v", content, err)
+	}
+	// Read a virtual-only file (materializes), then append through mount.
+	if content, err := os.ReadFile(filepath.Join(mnt, "docs", "readme.txt")); err != nil || string(content) != "hello" {
+		t.Fatalf("virtual read: %q err=%v", content, err)
+	}
+	f, err := os.OpenFile(filepath.Join(mnt, "docs", "readme.txt"), os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close() // before the deferred Unmount (LIFO)
+	if _, err := f.WriteString("!"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(filepath.Join(backing, "docs", "readme.txt")); err != nil || string(content) != "hello!" {
+		t.Fatalf("backing after append: %q err=%v", content, err)
+	}
+	// Truncate through the mount.
+	if err := os.Truncate(filepath.Join(mnt, "docs", "readme.txt"), 2); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Join(backing, "docs", "readme.txt")); err != nil || info.Size() != 2 {
+		t.Fatalf("backing after truncate: size err=%v info=%v", err, info)
+	}
+	// Rename a virtual-only file: materializes then renames in backing.
+	if err := os.Rename(filepath.Join(mnt, "gone.txt"), filepath.Join(mnt, "renamed.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(filepath.Join(backing, "renamed.txt")); err != nil || string(content) != "gone-data" {
+		t.Fatalf("renamed backing: %q err=%v", content, err)
+	}
+	if _, err := os.Stat(filepath.Join(mnt, "gone.txt")); !os.IsNotExist(err) {
+		t.Fatalf("gone.txt must disappear from the mount, stat err=%v", err)
+	}
+	// Unlink a virtual-only file: gone from listing and backing.
+	if err := os.Remove(filepath.Join(mnt, "del.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(backing, "del.txt")); !os.IsNotExist(err) {
+		t.Fatalf("del.txt backing must be gone, stat err=%v", err)
+	}
+	entries, err := os.ReadDir(mnt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() == "del.txt" || e.Name() == "gone.txt" {
+			t.Fatalf("deleted/renamed file reappeared in listing: %v", e.Name())
+		}
 	}
 }

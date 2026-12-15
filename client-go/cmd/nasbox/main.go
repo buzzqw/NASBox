@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"nasbox-go/internal/classify"
 	"nasbox-go/internal/config"
 	"nasbox-go/internal/deletesafety"
 	"nasbox-go/internal/diagnostics"
@@ -1430,14 +1431,18 @@ func prepareVirtualMountpoint(mountpoint string) error {
 	}
 	marker := filepath.Join(mountpoint, virtualMountMarker)
 	if _, err := os.Stat(marker); os.IsNotExist(err) {
-		return os.WriteFile(marker, []byte("mount virtuale NASBox (read-only, fase 1)\n"), 0o644)
+		return os.WriteFile(marker, []byte("mount virtuale NASBox\n"), 0o644)
 	}
 	return nil
 }
 
-// virtualMount serves the opt-in read-only online-only mount: the remote
-// tree from a manifest snapshot, contents fetched into a local cache on
-// first open. It runs until SIGINT/SIGTERM; remount to refresh the index.
+// virtualMount serves the opt-in online-only mount. Default (read-write)
+// mode backs the mount with the real synced folder: opening a
+// not-yet-materialized file downloads it into the synced folder (and
+// records its baseline, so the engine does not re-upload it), edits land
+// in the synced folder and propagate through the normal engine/watcher.
+// --read-only keeps the phase-1 behavior: separate cache, no writes.
+// The index refreshes whenever the NAS manifest revision moves.
 func virtualMount(args []string) {
 	cfgPath, rest := splitConfigFlag(args)
 	cfg, err := loadConfigFrom(cfgPath)
@@ -1449,6 +1454,7 @@ func virtualMount(args []string) {
 	mountpointFlag := flags.String("mountpoint", "", "cartella di mount (default: <local_root>-virtual)")
 	cacheFlag := flags.String("cache-dir", "", "cache locale dei contenuti (default: stato/virtual-cache)")
 	cacheMBFlag := flags.Int64("cache-size-mb", -1, "cap cache in MiB (0 = illimitata; default da config virtual_cache_max_mb, 2048)")
+	readOnlyFlag := flags.Bool("read-only", false, "mount sola lettura su cache separata (fase 1); default: read-write sul root sincronizzato")
 	if err := flags.Parse(rest); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -1476,17 +1482,26 @@ func virtualMount(args []string) {
 		fmt.Fprintln(os.Stderr, "manifest NAS non valido:", err)
 		os.Exit(1)
 	}
-	entries := make([]virtualfs.Entry, 0, len(manifest))
-	for p, st := range manifest {
-		if st.Kind != "FILE" {
-			continue
+	entriesFromManifest := func(m map[string]classify.RemoteState) []virtualfs.Entry {
+		out := make([]virtualfs.Entry, 0, len(m))
+		for p, st := range m {
+			if st.Kind != "FILE" {
+				continue
+			}
+			out = append(out, virtualfs.Entry{Path: p, Digest: st.Digest, Size: st.Size, MTimeNS: st.MTimeNS, Causal: st.Causal})
 		}
-		entries = append(entries, virtualfs.Entry{Path: p, Size: st.Size, MTimeNS: st.MTimeNS})
+		return out
 	}
+	entries := entriesFromManifest(manifest)
 	stateDir := virtualStateDir()
+	readOnly := *readOnlyFlag
 	cacheDir := *cacheFlag
-	if cacheDir == "" {
-		cacheDir = filepath.Join(stateDir, "virtual-cache")
+	backingDir := cfg.LocalRoot()
+	if readOnly {
+		if cacheDir == "" {
+			cacheDir = filepath.Join(stateDir, "virtual-cache")
+		}
+		backingDir = cacheDir
 	}
 	mountpoint := *mountpointFlag
 	if mountpoint == "" {
@@ -1521,16 +1536,47 @@ func virtualMount(args []string) {
 	if maxCache > 0 {
 		maxCacheBytes = maxCache << 20
 	}
-	// From here on this dedicated process fetches into the cache: pointing
-	// local_root at the cache makes the existing transfer backend write
-	// downloaded files exactly where the virtual FS serves them from.
-	if err := cfg.Set("local_root", cacheDir, false); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	// Fetch backend root: read-write mode fetches straight into the real
+	// synced folder (cfg already points there); read-only mode points it
+	// at the separate cache. This dedicated process may mutate cfg after
+	// bootstrap/manifest load — the GUI has its own process and config.
+	if readOnly {
+		if err := cfg.Set("local_root", backingDir, false); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	var store *state.Store
+	if !readOnly {
+		// Baseline recording on materialization (see hook below) needs the
+		// shared state store, opened with the original local_root.
+		opened, err := state.Open(cfg)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		store = opened
+		defer store.Close()
 	}
 	transfers := transfer.NewForConfig(cfg, client)
-	fsys, err := virtualfs.New(entries, cacheDir, maxCacheBytes, func(rel string) error {
-		return transfers.DownloadPath(rel)
+	fsys, err := virtualfs.New(entries, virtualfs.Options{
+		BackingDir:    backingDir,
+		ReadOnly:      readOnly,
+		SeparateCache: readOnly,
+		MaxCacheBytes: maxCacheBytes,
+		Fetch: func(rel string) error {
+			return transfers.DownloadPath(rel)
+		},
+		OnMaterialized: func(rel string, e virtualfs.Entry) {
+			if store == nil || e.Digest == "" {
+				return
+			}
+			if err := store.RecordEntry(cfg.LocalRepositoryID(), rel, state.EntryState{
+				Digest: e.Digest, Size: e.Size, MTimeNS: e.MTimeNS, Causal: e.Causal,
+			}); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: baseline %s non registrata: %v\n", rel, err)
+			}
+		},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -1542,8 +1588,68 @@ func virtualMount(args []string) {
 		os.Exit(1)
 	}
 	defer handle.Unmount()
-	fmt.Printf("mount virtuale read-only: %s (%d file indicizzati, cache %s)\n", mountpoint, len(entries), cacheDir)
-	fmt.Println("Ctrl+C per smontare. L'indice e una fotografia al mount: rimonta per aggiornarlo.")
+	mode := "read-write"
+	if readOnly {
+		mode = "read-only"
+	}
+	fmt.Printf("mount virtuale %s: %s (%d file indicizzati, backing %s)\n", mode, mountpoint, len(entries), backingDir)
+	fmt.Println("Ctrl+C o 'nasbox-go unmount' per smontare. L'indice si aggiorna da solo a ogni revisione NAS.")
+
+	// Index refresh: when the NAS manifest revision moves, replay the
+	// delta onto our manifest map and rebuild the FS index.
+	lastRev := 0
+	if status, statusErr := client.JournalStatus(); statusErr == nil {
+		lastRev, _ = strconv.Atoi(status["MANIFEST_REVISION"])
+	}
+	refreshSeconds := cfg.Int("virtual_refresh_seconds")
+	if refreshSeconds <= 0 {
+		refreshSeconds = 60
+	}
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(time.Duration(refreshSeconds) * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+			}
+			status, err := client.JournalStatus()
+			if err != nil {
+				continue
+			}
+			rev, _ := strconv.Atoi(status["MANIFEST_REVISION"])
+			if rev == lastRev {
+				continue
+			}
+			raw, err := client.ManifestExport(strconv.Itoa(lastRev))
+			if err != nil {
+				continue
+			}
+			delta, err := remote.ParseManifestDelta(raw)
+			if err != nil {
+				continue
+			}
+			if delta.FallbackFull || delta.BaseRevision != int64(lastRev) {
+				full, err := client.ManifestExport("")
+				if err != nil {
+					continue
+				}
+				parsed, err := remote.ParseManifest(full)
+				if err != nil {
+					continue
+				}
+				manifest = parsed
+			} else {
+				manifest = remote.MergeDelta(manifest, delta)
+			}
+			lastRev = rev
+			_ = fsys.Refresh(entriesFromManifest(manifest))
+		}
+	}()
+
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	go func() {

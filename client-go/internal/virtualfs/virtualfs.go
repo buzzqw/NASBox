@@ -1,9 +1,10 @@
-// Package virtualfs implements the opt-in read-only "online-only" mount:
-// the full remote tree is browseable (listing/stat come from the manifest
-// index, zero network), and file contents are fetched into a local cache
-// only on first open. Phase 1 is read-only and the index is a snapshot
-// taken at mount time (remount to refresh); writable support is a later
-// phase that reuses the same cache as sync backing store.
+// Package virtualfs implements the opt-in online-only mount: the full
+// remote tree is browseable (listing/stat come from the manifest index,
+// zero network), file contents are fetched into the backing directory on
+// first open, and writes through the mount land in the backing directory
+// so the normal sync engine (watcher on the backing tree) propagates them
+// with all its guards. Phase 2 (read-write) uses the real synced folder as
+// backing; phase 1 read-only mode used a separate cache directory.
 //
 // The index/cache logic in this file is platform-neutral and unit-tested;
 // the FUSE binding lives in mount_linux.go (other OSes get an unsupported
@@ -11,7 +12,10 @@
 package virtualfs
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -24,14 +28,15 @@ import (
 // Entry is one remote file as presented by the mount.
 type Entry struct {
 	Path    string // slash-separated, relative
+	Digest  string
 	Size    int64
 	MTimeNS int64
+	Causal  string
 }
 
-// FetchFunc materializes rel inside the cache directory (for example by
-// downloading it with a transfer backend rooted at the cache). It must be
-// atomic enough that a partial file is never mistaken for a complete one:
-// the FS verifies the resulting size against the index before serving.
+// FetchFunc materializes rel inside the backing directory (for example by
+// downloading it with a transfer backend rooted there). It must not leave
+// a partial file behind on failure.
 type FetchFunc func(rel string) error
 
 // MountHandle abstracts the running FUSE server.
@@ -40,88 +45,166 @@ type MountHandle interface {
 	Unmount() error
 }
 
+// Options configures an FS.
+type Options struct {
+	// BackingDir is the real directory holding materialized files. In
+	// read-write mode this is the synced local root itself; in separate
+	// cache (read-only phase 1) mode it is the cache directory.
+	BackingDir string
+	// ReadOnly refuses every mutating FUSE operation (phase 1 mode).
+	ReadOnly bool
+	// SeparateCache enables size-based eviction. Only safe when the
+	// backing tree is NOT the engine-watched synced folder (evicting a
+	// synced file would look like a local deletion to the engine).
+	SeparateCache bool
+	// MaxCacheBytes caps the backing tree when SeparateCache is set
+	// (0 = unlimited).
+	MaxCacheBytes int64
+	// Fetch materializes a remote file into BackingDir.
+	Fetch FetchFunc
+	// OnMaterialized, if set, is called after a successful fetch with the
+	// (possibly refreshed) entry, so the caller can record the sync
+	// baseline and the engine does not mistake the fetch for a new local
+	// edit. Called without FS locks held.
+	OnMaterialized func(rel string, e Entry)
+}
+
 type meta struct {
-	size  int64
-	mtime time.Time
-	isDir bool
-	ino   uint64
+	digest string
+	size   int64
+	mtime  time.Time
+	causal string
+	isDir  bool
+	ino    uint64
 }
 
 // FS is the mounted filesystem state.
 type FS struct {
-	cacheDir      string
-	maxCacheBytes int64
-	fetch         FetchFunc
+	backingDir     string
+	readOnly       bool
+	separateCache  bool
+	maxCacheBytes  int64
+	fetch          FetchFunc
+	onMaterialized func(rel string, e Entry)
 
 	mu         sync.Mutex
 	files      map[string]meta
 	children   map[string][]string
+	inoByPath  map[string]uint64
+	nextIno    uint64
 	pathLocks  map[string]*sync.Mutex
 	openCount  map[string]int
 	lastAccess map[string]time.Time
-	uid, gid   uint32 // set by Mount on Linux (display ownership)
+	// deleted remembers paths unlinked through the mount whose remote
+	// copy may still exist in the (stale) index snapshot: rel -> digest
+	// at deletion time. Refresh drops an entry when the remote digest
+	// changed (recreated elsewhere) .
+	deleted map[string]string
+
+	uid, gid uint32 // set by Mount on Linux (display ownership)
 }
 
 // New builds the filesystem over the given remote entries. Directories are
 // implicit (derived from file paths). Invalid paths are rejected.
-func New(entries []Entry, cacheDir string, maxCacheBytes int64, fetch FetchFunc) (*FS, error) {
-	if cacheDir == "" {
-		return nil, fmt.Errorf("cache directory vuota")
+func New(entries []Entry, opts Options) (*FS, error) {
+	if opts.BackingDir == "" {
+		return nil, fmt.Errorf("backing directory vuota")
 	}
-	if fetch == nil {
+	if opts.Fetch == nil {
 		return nil, fmt.Errorf("fetch function mancante")
 	}
 	f := &FS{
-		cacheDir:      cacheDir,
-		maxCacheBytes: maxCacheBytes,
-		fetch:         fetch,
-		files:         map[string]meta{".": {isDir: true, ino: 1}},
-		children:      map[string][]string{},
-		pathLocks:     map[string]*sync.Mutex{},
-		openCount:     map[string]int{},
-		lastAccess:    map[string]time.Time{},
+		backingDir:     opts.BackingDir,
+		readOnly:       opts.ReadOnly,
+		separateCache:  opts.SeparateCache,
+		maxCacheBytes:  opts.MaxCacheBytes,
+		fetch:          opts.Fetch,
+		onMaterialized: opts.OnMaterialized,
+		files:          map[string]meta{},
+		children:       map[string][]string{},
+		inoByPath:      map[string]uint64{".": 1},
+		nextIno:        2,
+		pathLocks:      map[string]*sync.Mutex{},
+		openCount:      map[string]int{},
+		lastAccess:     map[string]time.Time{},
+		deleted:        map[string]string{},
 	}
-	nextIno := uint64(2)
-	for _, e := range entries {
-		if err := validateRel(e.Path); err != nil {
-			return nil, fmt.Errorf("voce non valida %q: %w", e.Path, err)
-		}
-		if _, dup := f.files[e.Path]; dup {
-			continue
-		}
-		// Register implicit ancestor directories first.
-		parts := strings.Split(e.Path, "/")
-		for i := 1; i < len(parts); i++ {
-			dir := strings.Join(parts[:i], "/")
-			if _, ok := f.files[dir]; !ok {
-				f.files[dir] = meta{isDir: true, ino: nextIno}
-				nextIno++
-				parent := path.Dir(dir)
-				f.children[parent] = append(f.children[parent], parts[i-1])
-			}
-		}
-		f.files[e.Path] = meta{size: e.Size, mtime: time.Unix(0, e.MTimeNS), isDir: false, ino: nextIno}
-		nextIno++
-		parent := path.Dir(e.Path)
-		f.children[parent] = append(f.children[parent], parts[len(parts)-1])
-	}
-	for k := range f.children {
-		sort.Strings(f.children[k])
-		f.children[k] = uniqueSorted(f.children[k])
+	if err := f.loadIndex(entries); err != nil {
+		return nil, err
 	}
 	return f, nil
 }
 
-func uniqueSorted(in []string) []string {
-	out := in[:0]
-	var prev string
-	for i, s := range in {
-		if i == 0 || s != prev {
-			out = append(out, s)
+// loadIndex (re)builds files/children from entries, preserving inode
+// numbers already allocated for paths that remain.
+func (f *FS) loadIndex(entries []Entry) error {
+	files := map[string]meta{".": {isDir: true, ino: 1}}
+	children := map[string][]string{}
+	addChild := func(parent, name string) {
+		for _, existing := range children[parent] {
+			if existing == name {
+				return
+			}
 		}
-		prev = s
+		children[parent] = append(children[parent], name)
 	}
-	return out
+	for _, e := range entries {
+		if err := validateRel(e.Path); err != nil {
+			return fmt.Errorf("voce non valida %q: %w", e.Path, err)
+		}
+		if _, dup := files[e.Path]; dup {
+			continue
+		}
+		parts := strings.Split(e.Path, "/")
+		for i := 1; i < len(parts); i++ {
+			dir := strings.Join(parts[:i], "/")
+			if _, ok := files[dir]; !ok {
+				files[dir] = meta{isDir: true, ino: f.allocInoLocked(dir)}
+				addChild(path.Dir(dir), parts[i-1])
+			}
+		}
+		files[e.Path] = meta{
+			digest: e.Digest, size: e.Size, mtime: time.Unix(0, e.MTimeNS),
+			causal: e.Causal, ino: f.allocInoLocked(e.Path),
+		}
+		addChild(path.Dir(e.Path), parts[len(parts)-1])
+	}
+	for k := range children {
+		sort.Strings(children[k])
+	}
+	f.mu.Lock()
+	f.files = files
+	f.children = children
+	// Drop tombstones the remote no longer matches (recreated elsewhere).
+	for rel, digest := range f.deleted {
+		if m, ok := files[rel]; !ok || m.digest != digest {
+			delete(f.deleted, rel)
+		}
+	}
+	f.mu.Unlock()
+	return nil
+}
+
+// Refresh replaces the index snapshot (called when the NAS revision moves).
+func (f *FS) Refresh(entries []Entry) error {
+	return f.loadIndex(entries)
+}
+
+func (f *FS) allocInoLocked(p string) uint64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ino, ok := f.inoByPath[p]; ok {
+		return ino
+	}
+	ino := f.nextIno
+	f.nextIno++
+	f.inoByPath[p] = ino
+	return ino
+}
+
+// InoFor returns the stable inode number for rel, allocating if needed.
+func (f *FS) InoFor(rel string) uint64 {
+	return f.allocInoLocked(rel)
 }
 
 func validateRel(p string) error {
@@ -136,24 +219,153 @@ func validateRel(p string) error {
 	return nil
 }
 
-// LookupMeta reports the indexed metadata for rel without any fetch.
-func (f *FS) LookupMeta(rel string) (size int64, mtime time.Time, isDir, ok bool) {
+// Meta is the indexed metadata for rel (no fetch).
+func (f *FS) Meta(rel string) (Entry, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.isDeletedLocked(rel) {
+		return Entry{}, false
+	}
 	m, ok := f.files[rel]
-	return m.size, m.mtime, m.isDir, ok
+	if !ok {
+		return Entry{}, false
+	}
+	return Entry{Path: rel, Digest: m.digest, Size: m.size, MTimeNS: m.mtime.UnixNano(), Causal: m.causal}, true
 }
 
-// Children returns the sorted names under dir rel ("." for root).
-func (f *FS) Children(rel string) []string {
+func (f *FS) isDeletedLocked(rel string) bool {
+	_, ok := f.deleted[rel]
+	return ok
+}
+
+// IsDeleted reports a mount-local deletion tombstone.
+func (f *FS) IsDeleted(rel string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]string(nil), f.children[rel]...)
+	return f.isDeletedLocked(rel)
 }
 
-// CachePath returns the cache file path for rel.
-func (f *FS) CachePath(rel string) string {
-	return filepath.Join(f.cacheDir, filepath.FromSlash(rel))
+// MarkDeleted records a mount-local deletion of rel (indexed digest kept
+// for refresh reconciliation).
+func (f *FS) MarkDeleted(rel string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deleted[rel] = f.files[rel].digest
+}
+
+// ClearDeleted removes a mount-local deletion tombstone (e.g. the
+// destination of a rename, or a recreated file).
+func (f *FS) ClearDeleted(rel string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.deleted, rel)
+}
+
+// MarkDeletedTree marks rel and every indexed descendant deleted (used
+// after renaming a subtree: the index still lists the old paths until the
+// next refresh, but they must not reappear).
+func (f *FS) MarkDeletedTree(rel string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deleted[rel] = f.files[rel].digest
+	prefix := rel + "/"
+	for p, m := range f.files {
+		if strings.HasPrefix(p, prefix) {
+			f.deleted[p] = m.digest
+		}
+	}
+}
+
+// MaterializeTree fetches every indexed file under dir rel (used before
+// renaming a virtual-only directory so the backing rename is complete).
+func (f *FS) MaterializeTree(rel string) error {
+	f.mu.Lock()
+	var targets []string
+	prefix := rel + "/"
+	for p, m := range f.files {
+		if !m.isDir && strings.HasPrefix(p, prefix) && !f.isDeletedLocked(p) {
+			targets = append(targets, p)
+		}
+	}
+	f.mu.Unlock()
+	sort.Strings(targets)
+	for _, t := range targets {
+		if _, err := f.EnsureCached(t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// IndexChildren returns the indexed child names of dir rel.
+func (f *FS) IndexChildren(rel string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []string{}
+	for _, name := range f.children[rel] {
+		child := name
+		if rel != "." {
+			child = rel + "/" + name
+		}
+		if !f.isDeletedLocked(child) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// Children returns the union of indexed children and backing-directory
+// entries (newly created files that the index does not know yet), sorted.
+func (f *FS) Children(rel string) []string {
+	set := map[string]bool{}
+	for _, name := range f.IndexChildren(rel) {
+		set[name] = true
+	}
+	backing := f.BackingPath(rel)
+	if entries, err := os.ReadDir(backing); err == nil {
+		for _, e := range entries {
+			child := e.Name()
+			if rel != "." {
+				child = rel + "/" + e.Name()
+			}
+			f.mu.Lock()
+			deleted := f.isDeletedLocked(child)
+			f.mu.Unlock()
+			if !deleted {
+				set[e.Name()] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for name := range set {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// BackingPath returns the materialized file path for rel.
+func (f *FS) BackingPath(rel string) string {
+	return filepath.Join(f.backingDir, filepath.FromSlash(rel))
+}
+
+// CachePath is kept as a synonym for BackingPath (phase 1 naming).
+func (f *FS) CachePath(rel string) string { return f.BackingPath(rel) }
+
+// BackingStat returns os.FileInfo for rel in the backing tree, if present.
+func (f *FS) BackingStat(rel string) (os.FileInfo, bool) {
+	info, err := os.Lstat(f.BackingPath(rel))
+	if err != nil {
+		return nil, false
+	}
+	return info, true
+}
+
+// Materialized reports whether rel exists in the backing tree as a
+// regular file.
+func (f *FS) Materialized(rel string) bool {
+	info, ok := f.BackingStat(rel)
+	return ok && info.Mode().IsRegular()
 }
 
 func (f *FS) lockFor(rel string) *sync.Mutex {
@@ -167,20 +379,42 @@ func (f *FS) lockFor(rel string) *sync.Mutex {
 	return m
 }
 
-// EnsureCached returns the cache path for rel, fetching it on first use.
+func hashBackingFile(p string) (string, int64, time.Time, error) {
+	file, err := os.Open(p)
+	if err != nil {
+		return "", 0, time.Time{}, err
+	}
+	defer file.Close()
+	h := sha256.New()
+	size, err := io.Copy(h, file)
+	if err != nil {
+		return "", 0, time.Time{}, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return "", 0, time.Time{}, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), size, info.ModTime(), nil
+}
+
+// EnsureCached returns the backing path for rel, fetching it on first use.
 // Concurrent opens of the same file share one fetch. A cache hit is
-// validated by size against the index; a mismatch refetches.
+// validated by size against the index; a mismatch refetches. After a
+// fetch the downloaded bytes are hashed and the index entry refreshed, so
+// a file changed on the NAS since the snapshot is served correctly
+// instead of failing with EIO.
 func (f *FS) EnsureCached(rel string) (string, error) {
 	f.mu.Lock()
 	m, indexed := f.files[rel]
+	deleted := f.isDeletedLocked(rel)
 	f.mu.Unlock()
-	if !indexed || m.isDir {
+	if deleted || !indexed || m.isDir {
 		return "", fmt.Errorf("virtualfs: %q non e un file dell indice", rel)
 	}
 	lock := f.lockFor(rel)
 	lock.Lock()
 	defer lock.Unlock()
-	dst := f.CachePath(rel)
+	dst := f.BackingPath(rel)
 	if info, err := os.Stat(dst); err == nil && info.Mode().IsRegular() && info.Size() == m.size {
 		f.touch(rel)
 		return dst, nil
@@ -192,20 +426,26 @@ func (f *FS) EnsureCached(rel string) (string, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return "", fmt.Errorf("virtualfs: download %s non ha prodotto un file", rel)
 	}
-	if info.Size() != m.size {
-		// The file changed on the NAS after the mount-time snapshot. The
-		// fetch backend verified the downloaded bytes against the NAS's
-		// current state, so trust them and refresh the index entry
-		// instead of failing every open of a changed file.
-		f.mu.Lock()
-		cur := f.files[rel]
+	digest, size, mtime, hashErr := hashBackingFile(dst)
+	f.mu.Lock()
+	cur := f.files[rel]
+	if hashErr == nil {
+		cur.digest = digest
+		cur.size = size
+		cur.mtime = mtime
+	} else {
 		cur.size = info.Size()
 		cur.mtime = info.ModTime()
-		f.files[rel] = cur
-		f.mu.Unlock()
 	}
+	f.files[rel] = cur
+	f.mu.Unlock()
 	f.touch(rel)
-	f.evict()
+	if f.onMaterialized != nil {
+		f.onMaterialized(rel, Entry{Path: rel, Digest: cur.digest, Size: cur.size, MTimeNS: cur.mtime.UnixNano(), Causal: cur.causal})
+	}
+	if f.separateCache {
+		f.evict()
+	}
 	return dst, nil
 }
 
@@ -213,10 +453,9 @@ func (f *FS) touch(rel string) {
 	f.mu.Lock()
 	f.lastAccess[rel] = time.Now()
 	f.mu.Unlock()
-	// Best-effort atime update for external tooling/debugging.
-	st, err := os.Stat(f.CachePath(rel))
+	st, err := os.Stat(f.BackingPath(rel))
 	if err == nil {
-		_ = os.Chtimes(f.CachePath(rel), time.Now(), st.ModTime())
+		_ = os.Chtimes(f.BackingPath(rel), time.Now(), st.ModTime())
 	}
 }
 
@@ -239,10 +478,10 @@ func (f *FS) MarkClose(rel string) {
 	f.mu.Unlock()
 }
 
-// evict enforces the cache cap (0 = unlimited) oldest-access first,
-// skipping files currently open.
+// evict enforces the cache cap (separate-cache mode only) oldest-access
+// first, skipping files currently open.
 func (f *FS) evict() {
-	if f.maxCacheBytes <= 0 {
+	if !f.separateCache || f.maxCacheBytes <= 0 {
 		return
 	}
 	type cached struct {
@@ -251,12 +490,12 @@ func (f *FS) evict() {
 	}
 	var total int64
 	var all []cached
-	_ = filepath.Walk(f.cacheDir, func(p string, info os.FileInfo, err error) error {
+	_ = filepath.Walk(f.backingDir, func(p string, info os.FileInfo, err error) error {
 		if err != nil || !info.Mode().IsRegular() {
 			return nil
 		}
-		rel, err := filepath.Rel(f.cacheDir, p)
-		if err != nil || strings.HasSuffix(rel, ".tmp") || strings.Contains(rel, ".tmp-") {
+		rel, err := filepath.Rel(f.backingDir, p)
+		if err != nil || strings.Contains(rel, ".tmp-") {
 			return nil
 		}
 		all = append(all, cached{filepath.ToSlash(rel), info.Size()})
@@ -284,7 +523,7 @@ func (f *FS) evict() {
 		if open[c.rel] {
 			continue
 		}
-		if err := os.Remove(f.CachePath(c.rel)); err == nil {
+		if err := os.Remove(f.BackingPath(c.rel)); err == nil {
 			total -= c.size
 			f.mu.Lock()
 			delete(f.lastAccess, c.rel)

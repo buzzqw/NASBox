@@ -40,7 +40,7 @@ func newTestFS(t *testing.T, fetch *fakeFetch, maxCache int64) *FS {
 		{Path: "docs/nested/deep.txt", Size: 4, MTimeNS: 1700000000000000000},
 		{Path: "root.txt", Size: 3, MTimeNS: 1700000000000000000},
 	}
-	fsys, err := New(entries, cache, maxCache, fetch.fetch(cache))
+	fsys, err := New(entries, Options{BackingDir: cache, MaxCacheBytes: maxCache, SeparateCache: true, Fetch: fetch.fetch(cache)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,12 +55,12 @@ func TestIndexImplicitDirsAndChildren(t *testing.T) {
 	if got := fsys.Children("docs"); len(got) != 2 || got[0] != "nested" || got[1] != "readme.txt" {
 		t.Fatalf("docs children: %v", got)
 	}
-	size, _, isDir, ok := fsys.LookupMeta("docs/nested/deep.txt")
-	if !ok || isDir || size != 4 {
-		t.Fatalf("deep.txt meta: size=%d dir=%v ok=%v", size, isDir, ok)
+	entry, ok := fsys.Meta("docs/nested/deep.txt")
+	if !ok || entry.Size != 4 {
+		t.Fatalf("deep.txt meta: %+v ok=%v", entry, ok)
 	}
-	if _, _, isDir, ok := fsys.LookupMeta("docs/nested"); !ok || !isDir {
-		t.Fatalf("implicit dir docs/nested must exist: ok=%v dir=%v", ok, isDir)
+	if _, ok := fsys.Meta("docs/nested"); !ok {
+		t.Fatalf("implicit dir docs/nested must exist in the index")
 	}
 }
 
@@ -96,8 +96,8 @@ func TestEnsureCachedAcceptsChangedRemoteContent(t *testing.T) {
 	if err != nil || string(content) != "changed" {
 		t.Fatalf("content: %q err=%v", content, err)
 	}
-	if size, _, _, _ := fsys.LookupMeta("root.txt"); size != 7 {
-		t.Fatalf("index size must be refreshed to 7, got %d", size)
+	if entry, _ := fsys.Meta("root.txt"); entry.Size != 7 {
+		t.Fatalf("index size must be refreshed to 7, got %d", entry.Size)
 	}
 	// Second open is a cache hit with the refreshed size (no refetch).
 	if _, err := fsys.EnsureCached("root.txt"); err != nil {
@@ -136,7 +136,7 @@ func TestEvictionOldestFirstSkipsOpen(t *testing.T) {
 	fetch := &fakeFetch{contents: contents, calls: map[string]int{}}
 	fsys, err := New([]Entry{
 		{Path: "a.txt", Size: 4}, {Path: "b.txt", Size: 4}, {Path: "c.txt", Size: 4},
-	}, cache, 8, fetch.fetch(cache)) // cap = 2 files
+	}, Options{BackingDir: cache, MaxCacheBytes: 8, SeparateCache: true, Fetch: fetch.fetch(cache)}) // cap = 2 files
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestEvictionOldestFirstSkipsOpen(t *testing.T) {
 
 func TestNewRejectsBadPaths(t *testing.T) {
 	for _, bad := range []string{"", ".", "/abs", "../x", "a/../b", "a//b", "a\\b"} {
-		if _, err := New([]Entry{{Path: bad}}, t.TempDir(), 0, func(string) error { return nil }); err == nil {
+		if _, err := New([]Entry{{Path: bad}}, Options{BackingDir: t.TempDir(), Fetch: func(string) error { return nil }}); err == nil {
 			t.Fatalf("path %q must be rejected", bad)
 		}
 	}

@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 	"syscall"
+	"time"
 
 	vfs "github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
@@ -19,24 +22,23 @@ type serverHandle struct{ server *fuse.Server }
 func (h *serverHandle) Wait()          { h.server.Wait() }
 func (h *serverHandle) Unmount() error { return h.server.Unmount() }
 
-// Mount mounts the read-only virtual filesystem at mountpoint and serves
-// in the background (see go-fuse fs.Mount).
+// Mount mounts the virtual filesystem at mountpoint and serves in the
+// background (see go-fuse fs.Mount). ReadOnly comes from Options.
 func (f *FS) Mount(mountpoint string) (MountHandle, error) {
 	f.uid = uint32(os.Getuid())
 	f.gid = uint32(os.Getgid())
-	if err := os.MkdirAll(f.cacheDir, 0o755); err != nil {
+	if err := os.MkdirAll(f.backingDir, 0o755); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(mountpoint, 0o755); err != nil {
 		return nil, err
 	}
-	root := &vnode{fs: f, rel: ".", isDir: true}
-	server, err := vfs.Mount(filepath.Clean(mountpoint), root, &vfs.Options{
-		MountOptions: fuse.MountOptions{
-			FsName:  "nasbox-virtual",
-			Options: []string{"ro"},
-		},
-	})
+	root := &vnode{fs: f, rel: "."}
+	mountOpts := fuse.MountOptions{FsName: "nasbox-virtual"}
+	if f.readOnly {
+		mountOpts.Options = []string{"ro"}
+	}
+	server, err := vfs.Mount(filepath.Clean(mountpoint), root, &vfs.Options{MountOptions: mountOpts})
 	if err != nil {
 		return nil, fmt.Errorf("mount %s: %w", mountpoint, err)
 	}
@@ -45,104 +47,427 @@ func (f *FS) Mount(mountpoint string) (MountHandle, error) {
 
 type vnode struct {
 	vfs.Inode
-	fs    *FS
-	rel   string
-	isDir bool
+	fs  *FS
+	rel string
 }
 
-func (n *vnode) OnAdd(ctx context.Context) {
-	if !n.isDir {
-		return
+// resolve reports the effective state of rel: backing file takes
+// precedence (it is the materialized, possibly edited, copy), then the
+// index. Deleted tombstones hide the index entry.
+func (n *vnode) resolve(rel string) (entry Entry, backing os.FileInfo, isDir bool, exists bool) {
+	if info, ok := n.fs.BackingStat(rel); ok && !n.fs.IsDeleted(rel) {
+		return Entry{}, info, info.IsDir(), true
 	}
+	if e, ok := n.fs.Meta(rel); ok {
+		return e, nil, rel == "." || isIndexDir(n.fs, rel), true
+	}
+	// Implicit directory: exists in the index as a dir node.
 	n.fs.mu.Lock()
-	names := append([]string(nil), n.fs.children[n.rel]...)
-	files := n.fs.files
+	m, indexed := n.fs.files[rel]
 	n.fs.mu.Unlock()
-	for _, name := range names {
-		childRel := name
-		if n.rel != "." {
-			childRel = n.rel + "/" + name
-		}
-		m := files[childRel]
-		child := &vnode{fs: n.fs, rel: childRel, isDir: m.isDir}
-		// StableAttr.Mode decides the inode type for persistent inodes:
-		// without S_IFDIR the kernel treats directories as regular files.
-		mode := uint32(fuse.S_IFREG)
-		if m.isDir {
-			mode = fuse.S_IFDIR
-		}
-		ino := n.NewPersistentInode(ctx, child, vfs.StableAttr{Ino: m.ino, Mode: mode})
-		n.AddChild(name, ino, m.isDir)
+	if indexed && m.isDir {
+		return Entry{}, nil, true, true
 	}
+	return Entry{}, nil, false, false
 }
 
-func (n *vnode) Getattr(ctx context.Context, fh vfs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	n.fs.mu.Lock()
-	m, ok := n.fs.files[n.rel]
-	n.fs.mu.Unlock()
-	if !ok {
-		return syscall.ENOENT
+func isIndexDir(f *FS, rel string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m, ok := f.files[rel]
+	return ok && m.isDir
+}
+
+// fillAttr fills fuse.Attr for rel from backing stat or index.
+func (n *vnode) fillAttr(out *fuse.Attr, rel string) bool {
+	_, backing, isDir, exists := n.resolve(rel)
+	if !exists {
+		return false
 	}
-	out.Ino = m.ino
+	out.Ino = n.fs.InoFor(rel)
 	out.Uid = n.fs.uid
 	out.Gid = n.fs.gid
 	out.Nlink = 1
-	out.Mtime = uint64(m.mtime.Unix())
-	out.Mtimensec = uint32(m.mtime.Nanosecond())
-	if n.isDir {
+	if backing != nil {
+		out.Mode = uint32(backing.Mode().Perm())
+		out.Size = uint64(backing.Size())
+		out.Mtime = uint64(backing.ModTime().Unix())
+		out.Mtimensec = uint32(backing.ModTime().Nanosecond())
+		if backing.IsDir() {
+			out.Mode |= fuse.S_IFDIR
+			out.Size = 0
+		} else {
+			out.Mode |= fuse.S_IFREG
+		}
+		return true
+	}
+	e, _ := n.fs.Meta(rel)
+	out.Mtime = uint64(e.MTimeNS / 1e9)
+	out.Mtimensec = uint32(e.MTimeNS % 1e9)
+	if isDir {
 		out.Mode = fuse.S_IFDIR | 0o755
 		out.Size = 0
 	} else {
-		out.Mode = fuse.S_IFREG | 0o444
-		out.Size = uint64(m.size)
+		out.Mode = fuse.S_IFREG | 0o644
+		out.Size = uint64(e.Size)
+	}
+	return true
+}
+
+func (n *vnode) childRel(name string) string {
+	if n.rel == "." {
+		return name
+	}
+	return n.rel + "/" + name
+}
+
+func (n *vnode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*vfs.Inode, syscall.Errno) {
+	rel := n.childRel(name)
+	if _, _, _, exists := n.resolve(rel); !exists {
+		return nil, syscall.ENOENT
+	}
+	if !n.fillAttr(&out.Attr, rel) {
+		return nil, syscall.ENOENT
+	}
+	mode := out.Attr.Mode & syscall.S_IFMT
+	child := &vnode{fs: n.fs, rel: rel}
+	return n.NewInode(ctx, child, vfs.StableAttr{Ino: n.fs.InoFor(rel), Mode: mode}), 0
+}
+
+func (n *vnode) Getattr(ctx context.Context, fh vfs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	if !n.fillAttr(&out.Attr, n.rel) {
+		return syscall.ENOENT
 	}
 	return 0
 }
 
 func (n *vnode) Readdir(ctx context.Context) (vfs.DirStream, syscall.Errno) {
-	if !n.isDir {
+	_, _, isDir, exists := n.resolve(n.rel)
+	if !exists {
+		return nil, syscall.ENOENT
+	}
+	if !isDir {
 		return nil, syscall.ENOTDIR
 	}
-	n.fs.mu.Lock()
-	names := append([]string(nil), n.fs.children[n.rel]...)
-	files := n.fs.files
-	n.fs.mu.Unlock()
+	names := n.fs.Children(n.rel)
 	entries := make([]fuse.DirEntry, 0, len(names))
+	probe := &vnode{fs: n.fs, rel: n.rel}
 	for _, name := range names {
-		rel := name
-		if n.rel != "." {
-			rel = n.rel + "/" + name
+		childRel := probe.childRel(name)
+		_, backing, childIsDir, childExists := probe.resolve(childRel)
+		if !childExists {
+			continue
 		}
-		m := files[rel]
-		mode := uint32(fuse.S_IFREG | 0o444)
-		if m.isDir {
+		mode := uint32(fuse.S_IFREG | 0o644)
+		if childIsDir {
 			mode = fuse.S_IFDIR | 0o755
+		} else if backing != nil {
+			mode = fuse.S_IFREG | uint32(backing.Mode().Perm())
 		}
-		entries = append(entries, fuse.DirEntry{Name: name, Mode: mode, Ino: m.ino})
+		entries = append(entries, fuse.DirEntry{Name: name, Mode: mode, Ino: n.fs.InoFor(childRel)})
 	}
 	return vfs.NewListDirStream(entries), 0
 }
 
 func (n *vnode) Open(ctx context.Context, flags uint32) (vfs.FileHandle, uint32, syscall.Errno) {
-	if n.isDir {
+	_, backing, isDir, exists := n.resolve(n.rel)
+	if !exists {
+		return nil, 0, syscall.ENOENT
+	}
+	if isDir {
 		return nil, 0, syscall.EISDIR
 	}
-	path, err := n.fs.EnsureCached(n.rel)
-	if err != nil {
-		return nil, 0, syscall.EIO
+	acc := flags & syscall.O_ACCMODE
+	if n.fs.readOnly && acc != syscall.O_RDONLY {
+		return nil, 0, syscall.EROFS
 	}
-	f, err := os.Open(path)
+	if backing == nil {
+		// Virtual-only: materialize before serving (read or write).
+		if _, err := n.fs.EnsureCached(n.rel); err != nil {
+			return nil, 0, syscall.EIO
+		}
+	}
+	osFlags := 0
+	switch acc {
+	case syscall.O_RDONLY:
+		osFlags = os.O_RDONLY
+	case syscall.O_WRONLY:
+		osFlags = os.O_WRONLY
+	default:
+		osFlags = os.O_RDWR
+	}
+	if flags&syscall.O_TRUNC != 0 {
+		osFlags |= os.O_TRUNC
+	}
+	f, err := os.OpenFile(n.fs.BackingPath(n.rel), osFlags, 0o644)
 	if err != nil {
-		return nil, 0, syscall.EIO
+		return nil, 0, vfs.ToErrno(err)
 	}
 	n.fs.MarkOpen(n.rel)
-	return &fileHandle{File: f, fs: n.fs, rel: n.rel}, 0, 0
+	// O_APPEND is handled in Write (the backing fd is opened without it:
+	// os.File.WriteAt refuses append-mode files).
+	return &fileHandle{File: f, fs: n.fs, rel: n.rel, append: flags&syscall.O_APPEND != 0}, 0, 0
+}
+
+func (n *vnode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*vfs.Inode, vfs.FileHandle, uint32, syscall.Errno) {
+	if n.fs.readOnly {
+		return nil, nil, 0, syscall.EROFS
+	}
+	rel := n.childRel(name)
+	if n.fs.IsDeleted(rel) {
+		n.fs.ClearDeleted(rel)
+	}
+	backing := n.fs.BackingPath(rel)
+	if err := os.MkdirAll(filepath.Dir(backing), 0o755); err != nil {
+		return nil, nil, 0, vfs.ToErrno(err)
+	}
+	f, err := os.OpenFile(backing, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return nil, nil, 0, vfs.ToErrno(err)
+	}
+	if !n.fillAttr(&out.Attr, rel) {
+		// Just created in backing; fill from the fresh stat.
+		if info, err := os.Lstat(backing); err == nil {
+			out.Attr.Ino = n.fs.InoFor(rel)
+			out.Attr.Mode = fuse.S_IFREG | 0o644
+			out.Attr.Size = uint64(info.Size())
+			out.Attr.Uid = n.fs.uid
+			out.Attr.Gid = n.fs.gid
+			out.Attr.Nlink = 1
+		}
+	}
+	n.fs.MarkOpen(rel)
+	child := &vnode{fs: n.fs, rel: rel}
+	ino := n.NewInode(ctx, child, vfs.StableAttr{Ino: n.fs.InoFor(rel), Mode: fuse.S_IFREG})
+	return ino, &fileHandle{File: f, fs: n.fs, rel: rel}, 0, 0
+}
+
+func (n *vnode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*vfs.Inode, syscall.Errno) {
+	if n.fs.readOnly {
+		return nil, syscall.EROFS
+	}
+	rel := n.childRel(name)
+	if _, _, _, exists := n.resolve(rel); exists {
+		if info, ok := n.fs.BackingStat(rel); ok && info.IsDir() {
+			return nil, syscall.EEXIST
+		}
+		// Virtual dir being materialized as a real directory: fine.
+		if file, _, isDir, _ := n.resolve(rel); isDir && file.Path == "" {
+			// fall through to MkdirAll below
+		} else if isDir {
+			// indexed dir
+		} else {
+			return nil, syscall.EEXIST
+		}
+	}
+	backing := n.fs.BackingPath(rel)
+	if err := os.MkdirAll(filepath.Dir(backing), 0o755); err != nil {
+		return nil, vfs.ToErrno(err)
+	}
+	if err := os.Mkdir(backing, 0o755); err != nil && !os.IsExist(err) {
+		return nil, vfs.ToErrno(err)
+	}
+	n.fs.ClearDeleted(rel)
+	child := &vnode{fs: n.fs, rel: rel}
+	if !n.fillAttr(&out.Attr, rel) {
+		out.Attr.Ino = n.fs.InoFor(rel)
+		out.Attr.Mode = fuse.S_IFDIR | 0o755
+		out.Attr.Uid = n.fs.uid
+		out.Attr.Gid = n.fs.gid
+		out.Attr.Nlink = 1
+	}
+	return n.NewInode(ctx, child, vfs.StableAttr{Ino: n.fs.InoFor(rel), Mode: fuse.S_IFDIR}), 0
+}
+
+func (n *vnode) Unlink(ctx context.Context, name string) syscall.Errno {
+	if n.fs.readOnly {
+		return syscall.EROFS
+	}
+	rel := n.childRel(name)
+	_, backing, isDir, exists := n.resolve(rel)
+	if !exists {
+		return syscall.ENOENT
+	}
+	if isDir {
+		return syscall.EISDIR
+	}
+	if backing == nil {
+		// Virtual-only: materialize, then delete the backing copy. The
+		// sync engine sees the tracked file vanish from the real folder
+		// and propagates the deletion with its usual guards (for files
+		// this client tracks; purely virtual entries stay a mount-local
+		// tombstone until the next index refresh).
+		if _, err := n.fs.EnsureCached(rel); err != nil {
+			return syscall.EIO
+		}
+	}
+	if err := os.Remove(n.fs.BackingPath(rel)); err != nil {
+		return vfs.ToErrno(err)
+	}
+	if _, indexed := n.fs.Meta(rel); indexed || backing == nil {
+		n.fs.MarkDeleted(rel)
+	}
+	return 0
+}
+
+func (n *vnode) Rmdir(ctx context.Context, name string) syscall.Errno {
+	if n.fs.readOnly {
+		return syscall.EROFS
+	}
+	rel := n.childRel(name)
+	if len(n.fs.Children(rel)) > 0 {
+		// Indexed or backing children remain.
+		if entries, err := os.ReadDir(n.fs.BackingPath(rel)); err != nil || len(entries) > 0 {
+			if err == nil {
+				return syscall.ENOTEMPTY
+			}
+		}
+		if len(n.fs.IndexChildren(rel)) > 0 {
+			return syscall.ENOTEMPTY
+		}
+	}
+	backing := n.fs.BackingPath(rel)
+	if info, err := os.Lstat(backing); err == nil {
+		if !info.IsDir() {
+			return syscall.ENOTDIR
+		}
+		if err := os.Remove(backing); err != nil {
+			return vfs.ToErrno(err)
+		}
+	} else if _, _, isDir, exists := n.resolve(rel); !exists || !isDir {
+		return syscall.ENOENT
+	}
+	n.fs.MarkDeleted(rel)
+	return 0
+}
+
+func (n *vnode) Rename(ctx context.Context, name string, newParent vfs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	if n.fs.readOnly {
+		return syscall.EROFS
+	}
+	dstParent, ok := newParent.(*vnode)
+	if !ok {
+		return syscall.EXDEV
+	}
+	srcRel := n.childRel(name)
+	dstRel := dstParent.childRel(newName)
+	if srcRel == dstRel {
+		return 0
+	}
+	_, srcBacking, srcIsDir, srcExists := n.resolve(srcRel)
+	if !srcExists {
+		return syscall.ENOENT
+	}
+	_, _, _, dstExists := n.resolve(dstRel)
+	const renameNoReplace = 1 // FUSE_RENAME_NOREPLACE
+	if flags&renameNoReplace != 0 && dstExists {
+		return syscall.EEXIST
+	}
+	if srcIsDir {
+		// Materialize the subtree so the backing rename is complete.
+		if srcBacking == nil {
+			if err := n.fs.MaterializeTree(srcRel); err != nil {
+				return syscall.EIO
+			}
+			if err := os.MkdirAll(n.fs.BackingPath(srcRel), 0o755); err != nil {
+				return vfs.ToErrno(err)
+			}
+		}
+	} else if srcBacking == nil {
+		if _, err := n.fs.EnsureCached(srcRel); err != nil {
+			return syscall.EIO
+		}
+	}
+	srcPath := n.fs.BackingPath(srcRel)
+	dstPath := n.fs.BackingPath(dstRel)
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+		return vfs.ToErrno(err)
+	}
+	if err := os.Rename(srcPath, dstPath); err != nil {
+		return vfs.ToErrno(err)
+	}
+	n.fs.MarkDeletedTree(srcRel)
+	n.fs.ClearDeleted(dstRel)
+	return 0
+}
+
+func (n *vnode) Setattr(ctx context.Context, f vfs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if n.fs.readOnly {
+		return syscall.EROFS
+	}
+	applyToBacking := false
+	if info, ok := n.fs.BackingStat(n.rel); ok {
+		_ = info
+		applyToBacking = true
+	} else if _, indexed := n.fs.Meta(n.rel); indexed {
+		// Changing size or times of a virtual-only file materializes it
+		// first so the change lands on real bytes.
+		if in.Valid&(fuse.FATTR_SIZE|fuse.FATTR_MTIME|fuse.FATTR_ATIME|fuse.FATTR_MTIME_NOW|fuse.FATTR_ATIME_NOW) != 0 {
+			if _, err := n.fs.EnsureCached(n.rel); err != nil {
+				return syscall.EIO
+			}
+			applyToBacking = true
+		}
+	} else {
+		return syscall.ENOENT
+	}
+	backing := n.fs.BackingPath(n.rel)
+	if applyToBacking {
+		if in.Valid&fuse.FATTR_SIZE != 0 {
+			if err := os.Truncate(backing, int64(in.Size)); err != nil {
+				return vfs.ToErrno(err)
+			}
+		}
+		if in.Valid&fuse.FATTR_MODE != 0 {
+			_ = os.Chmod(backing, os.FileMode(in.Mode&0o777))
+		}
+		now := time.Now()
+		atime := now
+		mtime := now
+		info, statErr := os.Lstat(backing)
+		if statErr == nil {
+			atime = info.ModTime()
+			mtime = info.ModTime()
+		}
+		timesChanged := false
+		if in.Valid&fuse.FATTR_ATIME != 0 {
+			atime = time.Unix(int64(in.Atime), int64(in.Atimensec))
+			timesChanged = true
+		}
+		if in.Valid&fuse.FATTR_ATIME_NOW != 0 {
+			atime = now
+			timesChanged = true
+		}
+		if in.Valid&fuse.FATTR_MTIME != 0 {
+			mtime = time.Unix(int64(in.Mtime), int64(in.Mtimensec))
+			timesChanged = true
+		}
+		if in.Valid&fuse.FATTR_MTIME_NOW != 0 {
+			mtime = now
+			timesChanged = true
+		}
+		if timesChanged {
+			_ = os.Chtimes(backing, atime, mtime)
+		}
+	} else if in.Valid&fuse.FATTR_MTIME != 0 {
+		n.fs.mu.Lock()
+		if m, ok := n.fs.files[n.rel]; ok {
+			m.mtime = time.Unix(int64(in.Mtime), int64(in.Mtimensec))
+			n.fs.files[n.rel] = m
+		}
+		n.fs.mu.Unlock()
+	}
+	if !n.fillAttr(&out.Attr, n.rel) {
+		return syscall.ENOENT
+	}
+	return 0
 }
 
 type fileHandle struct {
 	*os.File
-	fs  *FS
-	rel string
+	fs     *FS
+	rel    string
+	append bool
 }
 
 func (h *fileHandle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
@@ -153,6 +478,26 @@ func (h *fileHandle) Read(ctx context.Context, dest []byte, off int64) (fuse.Rea
 	return fuse.ReadResultData(dest[:n]), 0
 }
 
+func (h *fileHandle) Write(ctx context.Context, data []byte, off int64) (uint32, syscall.Errno) {
+	if h.append {
+		if st, err := h.Stat(); err == nil {
+			off = st.Size()
+		}
+	}
+	n, err := h.WriteAt(data, off)
+	if err != nil {
+		return 0, vfs.ToErrno(err)
+	}
+	return uint32(n), 0
+}
+
+func (h *fileHandle) Flush(ctx context.Context) syscall.Errno {
+	if err := h.Sync(); err != nil {
+		return vfs.ToErrno(err)
+	}
+	return 0
+}
+
 func (h *fileHandle) Release(ctx context.Context) syscall.Errno {
 	h.fs.MarkClose(h.rel)
 	if err := h.Close(); err != nil {
@@ -160,3 +505,6 @@ func (h *fileHandle) Release(ctx context.Context) syscall.Errno {
 	}
 	return 0
 }
+
+var _ = strings.TrimSpace
+var _ = path.Dir

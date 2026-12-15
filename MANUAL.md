@@ -198,17 +198,26 @@ nasbox-go unmount                  # or Ctrl+C in the mount terminal
 ```
 
 Browsing and `stat` are served from the NAS manifest index (no network);
-a file's bytes are downloaded into a bounded local cache
-(`~/.local/state/sync-daemon/virtual-cache`) only on first open, then
-served locally. Listing thousands of files costs nothing, opening one
-photo costs one download. The cache cap is `virtual_cache_max_mb`
-(default 2048 MiB, 0 = unlimited); the least recently opened files are
-evicted first, never one that is currently open.
+a file's bytes are downloaded only on first open. By default the mount is
+**read-write on your real synced folder**: opening a not-yet-materialized
+file downloads it into `~/NASBox` (recording its sync baseline, so the
+engine does not re-upload it), and edits, creates, renames and deletes
+through the mount land in `~/NASBox` and sync through the normal engine
+with all its guards — exactly like editing the folder directly. The index
+refreshes itself whenever the NAS revision moves, so changes from other
+PCs appear without remounting. Two consequences to know: materialized
+files stay on disk (there is no evict-to-online-only yet — deleting a
+file from the backing folder is a normal local deletion), and in
+selectively-excluded folders writes affect only the local copy, as they
+would in the real folder.
 
-Phase 1 is **read-only** and the index is a snapshot taken at mount time:
-remount to see newer files. The mount is a separate path from your real
-synced folder, so it can run alongside the GUI safely; on Linux it needs
-FUSE (`fusermount3`). Your normal folder is untouched either way.
+With `--read-only` you get the earlier phase-1 behavior instead: a
+separate bounded cache (`~/.local/state/sync-daemon/virtual-cache`, cap
+`virtual_cache_max_mb`, default 2048 MiB, LRU eviction) and no writes.
+
+On Linux the mount needs FUSE (`fusermount3`). Run it in a terminal, or
+detached with `setsid nasbox-go mount &` so it survives terminal closure;
+it stops at reboot unless you autostart it. `nasbox-go unmount` stops it.
 
 ## 9. Consultation mode (ghost)
 
