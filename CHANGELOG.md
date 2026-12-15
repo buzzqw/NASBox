@@ -4,6 +4,11 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+- **CI test: pacchetto apt degli strumenti E2E corretto.** `flock` non è un
+  pacchetto Ubuntu (il binario sta in `util-linux`): il job `go` del workflow
+  test falliva al passo di installazione. Ora installa `util-linux` e
+  verifica esplicitamente `rsync flock sha256sum bash` con `command -v`.
+
 - **Workflow di package: un solo build Windows e timeout più ampio.** Il job
   sperimentale `windows` compilava il client due volte (una build "di verifica"
   e poi quella con `-H=windowsgui` per l'artefatto) e con `timeout-minutes: 10`
