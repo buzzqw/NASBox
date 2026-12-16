@@ -483,6 +483,93 @@ func TestPinTargetsRootExpandsLiveFilesAndSkipsLocal(t *testing.T) {
 	}
 }
 
+// Regression: a file materialized by the mount after the local scan snapshot
+// was taken (and after OnMaterialized dropped its virtual-only row) must not
+// be planned as a local deletion. applyVirtualOnly sees the regular backing
+// file and fingerprints it back into the local map.
+func TestApplyVirtualOnlyRecoversConcurrentMaterialization(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("virtual_files", true, false)
+	cfg.Set("delete_enabled", true, false)
+	repo := cfg.LocalRepositoryID()
+	when := time.Unix(1700000000, 0)
+	entry := state.EntryState{Digest: digest("data"), Size: 4, MTimeNS: when.UnixNano(), Causal: "dev-a:1"}
+	if err := store.RecordEntry(repo, "virt.txt", entry); err != nil {
+		t.Fatal(err)
+	}
+	// OnMaterialized removed the virtual_only row and marked it materialized
+	// while the scan snapshot did not contain it yet.
+	if err := store.MarkVirtualMaterialized(repo, "virt.txt", when); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "virt.txt"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(root, "virt.txt"), when, when); err != nil {
+		t.Fatal(err)
+	}
+	manifest := map[string]classify.RemoteState{
+		"virt.txt": {Kind: "FILE", Digest: entry.Digest, Size: 4, MTimeNS: entry.MTimeNS, Causal: entry.Causal},
+	}
+	entries := map[string]state.EntryState{"virt.txt": entry}
+	local := map[string]localFile{} // stale scan taken before materialization
+	if _, err := applyVirtualOnly(cfg, store, local, entries, manifest, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := local["virt.txt"]
+	if !ok || got.Digest != entry.Digest || got.Size != 4 || got.MTimeNS != entry.MTimeNS {
+		t.Fatalf("materialized backing file must be recovered into local scan: %+v", local)
+	}
+	// And a full pass over the same state never deletes or re-uploads it.
+	nas := &fakeNAS{config: nasConfig(), manifest: "NASBOX_MANIFEST_V1\n" +
+		manifestLine("virt.txt", entry.Digest, entry.Size, entry.MTimeNS, entry.Causal)}
+	result, err := SyncOnce(cfg, store, nas, &fakeTransfer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Deleted != 0 || result.Uploaded != 0 || len(nas.deleted) != 0 {
+		t.Fatalf("materialized file must stay untouched on the NAS: %+v deleted=%v", result, nas.deleted)
+	}
+}
+
+// Regression: with an incremental snapshot missing the freshly materialized
+// file, the unchanged baseline metadata must be absorbed instead of forcing
+// a complete walk (which kept CPU pinned while files were fetched).
+func TestIncrementalScanAbsorbsUnchangedMaterializedFile(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("virtual_files", true, false)
+	repo := cfg.LocalRepositoryID()
+	when := time.Unix(1700000000, 0)
+	entry := state.EntryState{Digest: digest("data"), Size: 4, MTimeNS: when.UnixNano(), Causal: "dev-a:1"}
+	if err := store.RecordEntry(repo, "virt.txt", entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "virt.txt"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(root, "virt.txt"), when, when); err != nil {
+		t.Fatal(err)
+	}
+	previous := &LocalSnapshot{
+		files: map[string]localFile{}, FullAt: time.Now(), Complete: true,
+	}
+	entries := map[string]state.EntryState{"virt.txt": entry}
+	manifest := map[string]classify.RemoteState{
+		"virt.txt": {Kind: "FILE", Digest: entry.Digest, Size: 4, MTimeNS: entry.MTimeNS, Causal: entry.Causal},
+	}
+	files, _, mode, err := localScan(cfg, nil,
+		&ScanScope{Previous: previous}, entries, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode == "completa" {
+		t.Fatal("unchanged materialized file must not force a complete scan")
+	}
+	if got, ok := files["virt.txt"]; !ok || got.Digest != entry.Digest {
+		t.Fatalf("materialized file must be absorbed with its baseline: %+v", files)
+	}
+}
+
 func TestRecordMaterializedBaselineMissingFile(t *testing.T) {
 	cfg, store, _ := setupTest(t)
 	if _, err := RecordMaterializedBaseline(cfg, store, "missing.txt"); !errors.Is(err, errBackingMissing) {

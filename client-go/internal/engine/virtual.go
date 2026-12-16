@@ -925,10 +925,54 @@ func applyVirtualOnly(
 		}
 		synthesized[path] = true
 	}
+	if err := recoverConcurrentMaterializations(cfg, store, local, manifest, identities); err != nil {
+		return synthesized, err
+	}
 	if err := registerNewRemotePlaceholders(cfg, store, local, entries, manifest, virtual, synthesized); err != nil {
 		return synthesized, err
 	}
 	return synthesized, nil
+}
+
+// recoverConcurrentMaterializations protects files the mount fetched into
+// the backing tree while this pass was already scanning (or right after the
+// registry row was cleared): the scan snapshot does not contain them yet,
+// and treating them as local deletions would delete the NAS copy only to
+// re-upload the same bytes on the next pass. Any manifest file missing from
+// the scan but present as a regular backing file is fingerprinted here and
+// put back into the local map before planning.
+func recoverConcurrentMaterializations(
+	cfg *config.Config, store *state.Store,
+	local map[string]localFile, manifest map[string]classify.RemoteState,
+	identities map[string]state.Identity,
+) error {
+	repository := cfg.LocalRepositoryID()
+	root := cfg.LocalRoot()
+	for path, remoteState := range manifest {
+		if remoteState.Kind != "FILE" || excluded(cfg, path) || Issues.Held(path) || hasParentComponent(path) {
+			continue
+		}
+		if _, ok := local[path]; ok {
+			continue
+		}
+		backingFile := filepath.Join(root, filepath.FromSlash(path))
+		info, err := os.Lstat(backingFile)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		file, scanErr := scanFile(backingFile, path, info, identities)
+		if scanErr != nil {
+			// Present but not readable right now: hold it instead of letting
+			// the planner turn the stale snapshot into a remote deletion.
+			Issues.Report(path, PhaseRead, scanErr.Error())
+			continue
+		}
+		local[path] = file
+		if err := store.DeleteVirtualOnly(repository, path); err != nil {
+			return fmt.Errorf("virtual: rimozione registro materializzato %s: %w", path, err)
+		}
+	}
+	return nil
 }
 
 // registerNewRemotePlaceholders turns remote files this PC has never seen

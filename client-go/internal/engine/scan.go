@@ -128,25 +128,44 @@ func removeTree(files map[string]localFile, rel string) {
 // could get dangerously wrong: a file the snapshot thinks is gone. Every
 // known path missing from the result is verified on disk; if any exists the
 // snapshot is stale and the caller falls back to a complete walk.
+//
+// In virtual mode the mount materializes files directly into the watched
+// backing tree. When such a file is missing from the snapshot but still
+// matches its recorded baseline metadata, it is absorbed into the map with
+// the baseline digest instead of forcing a complete walk: the file was
+// fetched, not edited, and the next pass still detects any real change
+// because size/mtime would no longer match.
 func incrementalConsistent(
 	cfg *config.Config, files map[string]localFile,
 	entries map[string]state.EntryState, manifest map[string]classify.RemoteState,
 ) bool {
 	root := cfg.LocalRoot()
-	check := func(rel string) bool {
+	adoptBaseline := cfg.Bool("virtual_files")
+	check := func(rel string, entry state.EntryState) bool {
 		if _, ok := files[rel]; ok || skipLocalPath(cfg, rel) {
 			return true
 		}
-		_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
-		return os.IsNotExist(err)
+		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+		if os.IsNotExist(err) {
+			return true
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+		if adoptBaseline && entry.Digest != "" && info.Size() == entry.Size &&
+			info.ModTime().UnixNano() == entry.MTimeNS {
+			files[rel] = localFile{Digest: entry.Digest, Size: entry.Size, MTimeNS: entry.MTimeNS}
+			return true
+		}
+		return false
 	}
 	for rel, entry := range entries {
-		if entry.Digest != "" && !check(rel) {
+		if entry.Digest != "" && !check(rel, entry) {
 			return false
 		}
 	}
 	for rel, remote := range manifest {
-		if remote.Kind == "FILE" && !check(rel) {
+		if remote.Kind == "FILE" && !check(rel, state.EntryState{}) {
 			return false
 		}
 	}

@@ -19,6 +19,26 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.7 - 2026-12-16
+
+Client 1.44.7, daemon 3.45.0 (unchanged).
+
+- **Cartella virtuale: niente più cancellazioni/ricariche dei file appena materializzati.**
+  Una passata di sync che aveva già scansionato la cartella prima che il mount
+  scaricasse un file poteva vederlo assente dalla snapshot ma non più in
+  `virtual_only` (`OnMaterialized` l'aveva già rimossa): il pianificatore lo
+  trattava come cancellazione locale e lo eliminava dal NAS, salvo poi
+  ricaricarlo alla passata successiva. Ora `applyVirtualOnly` rileva i file
+  regolari presenti nel backing e li re-inserisce nella mappa locale prima del
+  planning; `OnMaterialized` allinea anche la `local_observation` alla baseline
+  (nessun causal locale inventato).
+- **Cartella virtuale: CPU e scansioni complete continue eliminate.** Il
+  watcher ignora gli eventi dei file virtuali materializzati con metadati
+  identici alla baseline (non sono modifiche utente); la scansione
+  incrementale assorbe i file materializzati invariati senza forzare una
+  scansione completa; l'aggiunta dei watch per una nuova cartella percorre
+  solo il nuovo sottoalbero invece di ri-walkare l'intero albero a ogni evento.
+
 ## 1.44.6 - 2026-12-16
 
 Client 1.44.6, daemon 3.45.0 (unchanged).

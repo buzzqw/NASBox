@@ -94,14 +94,22 @@ func (w *Watcher) Run(ctx context.Context) {
 			}
 		}
 	}
-	addDirectories := func() {
-		_ = filepath.WalkDir(w.root, func(path string, entry os.DirEntry, err error) error {
+	// addTree registers watches only for start and its descendants. Initial
+	// startup walks the whole root; a newly created directory walks just its
+	// own subtree instead of re-walking the entire synced tree for every
+	// materialized folder (the old behavior turned virtual-folder fetches
+	// into repeated full directory walks).
+	var addTree func(start string)
+	addTree = func(start string) {
+		_ = filepath.WalkDir(start, func(path string, entry os.DirEntry, err error) error {
 			if err != nil || !entry.IsDir() {
 				return nil
 			}
-			rel, _ := filepath.Rel(w.root, path)
-			if rel != "." && w.excluded != nil && w.excluded(filepath.ToSlash(rel)) {
-				return filepath.SkipDir
+			if path != w.root {
+				rel, relErr := filepath.Rel(w.root, path)
+				if relErr == nil && rel != "." && w.excluded != nil && w.excluded(filepath.ToSlash(rel)) {
+					return filepath.SkipDir
+				}
 			}
 			if err := fsw.Add(path); err != nil {
 				// Typically fs.inotify.max_user_watches reached.
@@ -110,7 +118,7 @@ func (w *Watcher) Run(ctx context.Context) {
 			return nil
 		})
 	}
-	addDirectories()
+	addTree(w.root)
 	for {
 		select {
 		case event, ok := <-fsw.Events:
@@ -127,7 +135,7 @@ func (w *Watcher) Run(ctx context.Context) {
 			}
 			if event.Op&fsnotify.Create != 0 {
 				if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
-					addDirectories()
+					addTree(event.Name)
 				}
 			}
 			if strings.HasPrefix(rel, ".sync-trash/") {

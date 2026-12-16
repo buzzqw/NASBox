@@ -48,6 +48,45 @@ func (s *Store) RecordVirtualObservation(repository, path string, entry EntrySta
 	return err
 }
 
+// VirtualBaselineFor returns the recorded baseline of path when the path is
+// currently tracked as a virtual-only placeholder or as an auto-materialized
+// backing file. The watcher uses it to recognise the mount's own fetches:
+// those writes land with the exact baseline fingerprint and metadata and must
+// not wake a sync pass as if the user had edited the file.
+func (s *Store) VirtualBaselineFor(repository, path string) (EntryState, bool, error) {
+	row := s.db.QueryRow(`
+		SELECT e.digest, e.size, e.mtime_ns, e.causal
+		FROM entry e
+		WHERE e.repository = ? AND e.path = ?
+		  AND (
+		    EXISTS (SELECT 1 FROM virtual_materialized m WHERE m.repository = e.repository AND m.path = e.path)
+		    OR EXISTS (SELECT 1 FROM virtual_only v WHERE v.repository = e.repository AND v.path = e.path)
+		  )
+	`, repository, path)
+	var digest, causal sql.NullString
+	var size, mtimeNS sql.NullInt64
+	if err := row.Scan(&digest, &size, &mtimeNS, &causal); err != nil {
+		if err == sql.ErrNoRows {
+			return EntryState{}, false, nil
+		}
+		return EntryState{}, false, err
+	}
+	entry := EntryState{}
+	if digest.Valid {
+		entry.Digest = digest.String
+	}
+	if causal.Valid {
+		entry.Causal = causal.String
+	}
+	if size.Valid {
+		entry.Size = size.Int64
+	}
+	if mtimeNS.Valid {
+		entry.MTimeNS = mtimeNS.Int64
+	}
+	return entry, true, nil
+}
+
 // VirtualOnlySnapshot returns every registered placeholder fingerprint.
 func (s *Store) VirtualOnlySnapshot(repository string) (map[string]EntryState, error) {
 	rows, err := s.db.Query(`

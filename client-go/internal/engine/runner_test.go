@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"nasbox-go/internal/config"
+	"nasbox-go/internal/state"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,6 +105,54 @@ func TestRunnerRequeuesWorkAfterFailedPass(t *testing.T) {
 	paths, remoteOnly = runner.takeDirty()
 	if len(paths) != 1 || paths[0] != "a.txt" || !remoteOnly {
 		t.Fatalf("lavoro non rimesso in coda: paths=%v remote=%v", paths, remoteOnly)
+	}
+}
+
+func TestRunnerFiltersVirtualMaterializationEvents(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	cfg.Set("virtual_files", true, false)
+	repo := cfg.LocalRepositoryID()
+	when := time.Unix(1700000000, 0)
+	content := []byte("data")
+	entry := state.EntryState{
+		Digest: digest("data"), Size: int64(len(content)), MTimeNS: when.UnixNano(), Causal: "dev-a:1",
+	}
+	if err := store.RecordEntry(repo, "virt.txt", entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkVirtualMaterialized(repo, "virt.txt", when); err != nil {
+		t.Fatal(err)
+	}
+	full := filepath.Join(root, "virt.txt")
+	if err := os.WriteFile(full, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(full, when, when); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "local.txt"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runner := NewRunner(cfg, store, &fakeNAS{}, &fakeTransfer{})
+	got := runner.filterVirtualMaterializationEvents([]string{"virt.txt", "local.txt", "dir", "missing.txt"})
+	want := []string{"local.txt", "dir", "missing.txt"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("filtered batch = %v, want %v", got, want)
+	}
+	// A real edit changes metadata: its event must pass through.
+	if err := os.WriteFile(full, []byte("edit"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	later := when.Add(time.Minute)
+	if err := os.Chtimes(full, later, later); err != nil {
+		t.Fatal(err)
+	}
+	got = runner.filterVirtualMaterializationEvents([]string{"virt.txt"})
+	if len(got) != 1 || got[0] != "virt.txt" {
+		t.Fatalf("edited materialized file must not be filtered: %v", got)
 	}
 }
 

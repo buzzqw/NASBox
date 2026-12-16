@@ -1695,10 +1695,18 @@ func virtualMount(args []string) {
 				return
 			}
 			repository := cfg.LocalRepositoryID()
-			if err := store.RecordEntry(repository, rel, state.EntryState{
+			baseline := state.EntryState{
 				Digest: e.Digest, Size: e.Size, MTimeNS: e.MTimeNS, Causal: e.Causal,
-			}); err != nil {
+			}
+			if err := store.RecordEntry(repository, rel, baseline); err != nil {
 				fmt.Fprintf(os.Stderr, "virtualfs: baseline %s non registrata: %v\n", rel, err)
+				return
+			}
+			// Align the local observation with the freshly recorded baseline:
+			// the fetched bytes were not a local edit, so the next pass must
+			// reuse this causal instead of inventing a newer local version.
+			if err := store.RecordVirtualObservation(repository, rel, baseline); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: osservazione %s non allineata: %v\n", rel, err)
 				return
 			}
 			// Materialized: it is a real backing file now, no longer a

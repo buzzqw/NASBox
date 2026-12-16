@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -419,6 +420,45 @@ func (r *Runner) excluded(relative string) bool {
 	return excluded(r.cfg, relative)
 }
 
+// filterVirtualMaterializationEvents drops watcher paths that are existing
+// regular files still matching the recorded baseline of a virtual-only or
+// auto-materialized path. The mount writes fetched copies into the synced
+// backing tree with exactly that fingerprint and metadata: those writes are
+// not user edits and must not wake sync passes (each one used to trigger a
+// complete scan and, in the worst case, a delete/re-upload loop on the NAS).
+// Directories, deletions and real edits are kept.
+func (r *Runner) filterVirtualMaterializationEvents(paths []string) []string {
+	if !r.cfg.Bool("virtual_files") || r.cfg.Ghost() {
+		return paths
+	}
+	root := r.cfg.LocalRoot()
+	repository := r.cfg.LocalRepositoryID()
+	kept := paths[:0]
+	for _, raw := range paths {
+		if raw == "" {
+			kept = append(kept, raw)
+			continue
+		}
+		rel := strings.Trim(path.Clean("/"+filepath.ToSlash(raw)), "/")
+		if rel == "" || rel == "." {
+			kept = append(kept, raw)
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil || !info.Mode().IsRegular() {
+			kept = append(kept, raw)
+			continue
+		}
+		baseline, tracked, err := r.store.VirtualBaselineFor(repository, rel)
+		if err == nil && tracked && baseline.Digest != "" &&
+			baseline.Size == info.Size() && baseline.MTimeNS == info.ModTime().UnixNano() {
+			continue
+		}
+		kept = append(kept, raw)
+	}
+	return kept
+}
+
 // reportSkipped logs each non-regular local entry (symlink, fifo, socket) that
 // the scan ignored, once per path. The Python client logged them as
 // UNSUPPORTED: skipping is correct, but a file that silently never syncs must
@@ -519,7 +559,10 @@ func (r *Runner) Run(ctx context.Context) error {
 					break drain
 				}
 			}
-			r.markDirtyAll(batch)
+			batch = r.filterVirtualMaterializationEvents(batch)
+			if len(batch) > 0 {
+				r.markDirtyAll(batch)
+			}
 		case <-connTicker.C:
 			r.refreshConnection()
 		case <-ticker.C:
