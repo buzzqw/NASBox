@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -80,6 +81,35 @@ func TestEnsureCachedFetchesOnce(t *testing.T) {
 	}
 	if fetch.calls["docs/readme.txt"] != 1 {
 		t.Fatalf("fetch calls = %d, want 1", fetch.calls["docs/readme.txt"])
+	}
+}
+
+// Accessing an already materialized file must not rewrite backing metadata:
+// utimensat changes ctime and wakes the sync watcher on every open/read.
+func TestEnsureCachedDoesNotTouchBackingMetadata(t *testing.T) {
+	fetch := &fakeFetch{contents: map[string]string{"docs/readme.txt": "hello"}, calls: map[string]int{}}
+	fsys := newTestFS(t, fetch, 0)
+	if _, err := fsys.EnsureCached("docs/readme.txt"); err != nil {
+		t.Fatal(err)
+	}
+	path := fsys.BackingPath("docs/readme.txt")
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if _, err := fsys.EnsureCached("docs/readme.txt"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !before.ModTime().Equal(after.ModTime()) {
+		t.Fatalf("mtime changed: before=%v after=%v", before.ModTime(), after.ModTime())
+	}
+	if before.Sys().(*syscall.Stat_t).Ctim != after.Sys().(*syscall.Stat_t).Ctim {
+		t.Fatalf("ctime changed: before=%v after=%v (touch wrote timestamps)", before.Sys(), after.Sys())
 	}
 }
 

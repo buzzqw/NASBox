@@ -19,6 +19,24 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.6 - 2026-12-16
+
+Client 1.44.6, daemon 3.45.0 (unchanged).
+
+- **CPU alta con la cartella virtuale: niente più sync a ogni lettura di un
+  file.** `virtualfs.touch()` riscriveva i timestamp del file nel backing a
+  ogni apertura/lettura: `utimensat` cambia il ctime e genera un evento
+  inotify (`IN_ATTRIB`) nella cartella sorvegliata dal motore di sync, quindi
+  ogni accesso a un file già materializzato avviava una passata (scansione
+  completa inclusa) e teneva la CPU occupata. L'ultimo accesso resta ora
+  tracciato in memoria e in SQLite dall'hook `OnAccess`, senza toccare il
+  file su disco.
+- **Watcher: eventi di soli metadati ignorati e burst coalesciati.** Gli
+  eventi `Chmod` senza scrittura/creazione/rimozione non avviano più una
+  passata (NASBox non sincronizza i permessi). Gli eventi accumulati in una
+  finestra di debounce vengono drenati in un unico batch dal runner: una
+  raffica di path non produce più una passata completa per ciascun percorso.
+
 ## 1.44.5 - 2026-12-15
 
 Client 1.44.5, daemon 3.45.0 (unchanged).

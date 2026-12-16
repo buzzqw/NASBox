@@ -133,6 +133,14 @@ func (w *Watcher) Run(ctx context.Context) {
 			if strings.HasPrefix(rel, ".sync-trash/") {
 				continue
 			}
+			// Permissions/timestamps-only inotify events (IN_ATTRIB,
+			// mapped to Chmod by fsnotify) cannot change file contents and
+			// NASBox does not sync modes: a touch/chmod must not wake a
+			// full sync pass.
+			if event.Op&fsnotify.Chmod != 0 &&
+				event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) == 0 {
+				continue
+			}
 			pending[rel] = time.Now()
 		case err, ok := <-fsw.Errors:
 			if ok && err != nil {

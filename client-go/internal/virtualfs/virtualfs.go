@@ -632,10 +632,11 @@ func (f *FS) touch(rel string) {
 	f.mu.Lock()
 	f.lastAccess[rel] = time.Now()
 	f.mu.Unlock()
-	st, err := os.Stat(f.BackingPath(rel))
-	if err == nil {
-		_ = os.Chtimes(f.BackingPath(rel), time.Now(), st.ModTime())
-	}
+	// Never touch the backing file's timestamps here: utimensat changes its
+	// ctime and emits an IN_ATTRIB event in the watched synced folder, so
+	// every read/open of a materialized virtual file woke the sync engine
+	// for a spurious pass. Eviction uses lastAccess above, while the
+	// persisted last-access timestamp is updated by the OnAccess hook.
 }
 
 // MarkOpen/MarkClose track in-flight readers so eviction never pulls a

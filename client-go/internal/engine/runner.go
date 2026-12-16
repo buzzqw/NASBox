@@ -506,7 +506,20 @@ func (r *Runner) Run(ctx context.Context) error {
 	for {
 		select {
 		case path := <-watcher.Events():
-			r.markDirty(path)
+			// The watcher flushes a debounce window as one burst; drain the
+			// whole queue so a burst becomes a single coalesced pass instead
+			// of one full pass per path.
+			batch := []string{path}
+		drain:
+			for len(batch) < 4096 {
+				select {
+				case more := <-watcher.Events():
+					batch = append(batch, more)
+				default:
+					break drain
+				}
+			}
+			r.markDirtyAll(batch)
 		case <-connTicker.C:
 			r.refreshConnection()
 		case <-ticker.C:
