@@ -19,6 +19,17 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.9 - 2026-12-17
+
+Client 1.44.9, daemon 3.45.0 (unchanged).
+
+- **Notifiche desktop: scompaiono dopo 10 secondi.** Fyne chiamava il demone
+  freedesktop con `expire_timeout=0` («mai scadere»), quindi i popup di NASBox
+  restavano sullo schermo finché non venivano chiusi a mano. Su Linux ora la
+  notifica viene inviata direttamente su D-Bus con timeout di 10 secondi e,
+  per i demoni che lo ignorano, viene chiusa esplicitamente dopo 10 secondi;
+  se D-Bus non è disponibile resta il fallback di Fyne.
+
 ## 1.44.8 - 2026-12-17
 
 Client 1.44.8, daemon 3.45.0 (unchanged).

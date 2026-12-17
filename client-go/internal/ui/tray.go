@@ -304,9 +304,5 @@ func (c *clientApp) notify(key, title, body string, interval time.Duration) {
 	}
 	c.lastNotify[key] = now
 	c.notifyMu.Unlock()
-	fyne.Do(func() {
-		if app := fyne.CurrentApp(); app != nil {
-			app.SendNotification(&fyne.Notification{Title: title, Content: body})
-		}
-	})
+	fyne.Do(func() { sendDesktopNotification(title, body) })
 }

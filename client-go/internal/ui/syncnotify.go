@@ -109,11 +109,6 @@ func (c *clientApp) sendSyncNotification(counts engine.SyncCounts, passes int) {
 	}
 	body := syncDigestBody(counts, passes)
 	fyne.Do(func() {
-		if app := fyne.CurrentApp(); app != nil {
-			app.SendNotification(&fyne.Notification{
-				Title:   tr("ui.notify.sync_digest_title", nil),
-				Content: body,
-			})
-		}
+		sendDesktopNotification(tr("ui.notify.sync_digest_title", nil), body)
 	})
 }
