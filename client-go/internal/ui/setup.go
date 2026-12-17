@@ -61,11 +61,6 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 	status := widget.NewLabel(tr("setup.detect_optional", nil))
 	status.Wrapping = fyne.TextWrapWord
 
-	// Virtual-folder choice (declared before apply(), which reads it):
-	// created below, defaulted on when the chosen folder is new/empty.
-	var virtualCheck *widget.Check
-	virtualChosen := false
-
 	apply := func() error {
 		root := strings.TrimSpace(localEntry.Text)
 		host := strings.TrimSpace(hostEntry.Text)
@@ -80,17 +75,19 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 		if err != nil || port <= 0 || port > 65535 {
 			port = 22
 		}
-		virtualChosen = virtualCheck != nil && virtualCheck.Checked && !cfg.Ghost() && folderEmptyOrMissing(root)
-		if virtualChosen {
-			// Virtual-first setup: the folder the person picked becomes
-			// the mountpoint; the engine root is the hidden backing.
-			_ = cfg.Set("local_root", virtualBackingDir(), false)
-			_ = cfg.Set("virtual_files", true, false)
-			_ = cfg.Set("virtual_mountpoint", root, false)
-		} else {
+		if cfg.Ghost() {
+			// Consultation mode never syncs: the chosen folder is just the
+			// download/upload destination.
 			_ = cfg.Set("local_root", root, false)
 			_ = cfg.Set("virtual_files", false, false)
 			_ = cfg.Set("virtual_mountpoint", "", false)
+		} else {
+			// Virtual folder is the only normal mode: the chosen folder
+			// becomes the mountpoint; the engine root is the hidden backing.
+			_ = cfg.Set("local_root", virtualBackingDir(), false)
+			_ = cfg.Set("virtual_files", true, false)
+			_ = cfg.Set("virtual_mountpoint", root, false)
+			_ = cfg.Set("virtual_legacy_physical", false, false)
 		}
 		_ = cfg.Set("nas_lan", host, false)
 		_ = cfg.Set("nas_user", user, false)
@@ -101,21 +98,17 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 	}
 
 	persist := func() error {
-		if err := os.MkdirAll(strings.TrimSpace(localEntry.Text), 0o700); err != nil {
-			return err
-		}
-		if virtualChosen {
-			if err := os.MkdirAll(cfg.String("local_root"), 0o700); err != nil {
+		root := strings.TrimSpace(localEntry.Text)
+		if cfg.Ghost() {
+			if err := os.MkdirAll(root, 0o700); err != nil {
 				return err
 			}
+		} else if err := prepareVirtualSetup(root, cfg.String("local_root")); err != nil {
+			return err
 		}
-		// Virtual keys persist unconditionally: apply() sets them false/""
-		// when the physical mode is chosen, and leaving a stale
-		// virtual_files=true from an earlier run would half-migrate the
-		// config on next launch.
 		keys := []string{
 			"local_root", "nas_lan", "nas_user", "ssh_port", "remote_prefix", "remote_server_script",
-			"virtual_files", "virtual_mountpoint",
+			"virtual_files", "virtual_mountpoint", "virtual_legacy_physical",
 		}
 		for _, key := range keys {
 			if err := cfg.Set(key, cfg.Get(key), true); err != nil {
@@ -133,14 +126,6 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 			localEntry.SetText(uri.Path())
 		}, window)
 	})
-
-	virtualCheck = widget.NewCheck(tr("ui.virtual.wizard_option", nil), func(checked bool) {})
-	if !cfg.Ghost() && folderEmptyOrMissing(strings.TrimSpace(localEntry.Text)) {
-		virtualCheck.SetChecked(true)
-	}
-	if cfg.Ghost() {
-		virtualCheck.Hide()
-	}
 
 	// ---- three simple steps instead of one long form -------------------------
 	// 1. where the files live on this PC   2. connect to the NAS   3. start.
@@ -335,7 +320,7 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 							return
 						}
 					}
-					if virtualChosen {
+					if !cfg.Ghost() {
 						startVirtualService(cfg)
 					}
 					onDone()
@@ -358,10 +343,10 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 	showStep = func(step int) {
 		switch step {
 		case 1:
-			titleIT := "Dove tieni i file"
-			titleEN := "Where your files live"
-			noteIT := "Scegli la cartella del tuo PC che NASBox terrà allineata con il NAS. Se non esiste la creo io."
-			noteEN := "Pick the folder on this PC that NASBox keeps in line with the NAS. I create it if it does not exist."
+			titleIT := "Cartella virtuale"
+			titleEN := "Virtual folder"
+			noteIT := "Scegli dove vuoi vedere i file del NAS su questo PC. La cartella è virtuale: tutti i file compaiono subito e si scaricano quando li apri; quelli che non usi restano solo sul NAS."
+			noteEN := "Pick where you want the NAS files on this PC. The folder is virtual: every file appears right away and downloads when you open it; the ones you do not use stay on the NAS only."
 			if cfg.Ghost() {
 				titleIT, titleEN = "Cartella di download e caricamento", "Download and upload folder"
 				noteIT = "Scegli la cartella dove NASBox mette i file che scarichi e da cui carica quelli che scegli. Nessun altro file del NAS verrà copiato qui."
@@ -369,7 +354,6 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 			}
 			setStep(1, lt(titleIT, titleEN), cnote(lt(noteIT, noteEN)),
 				container.NewBorder(nil, nil, nil, browse, localEntry),
-				virtualCheck,
 				container.NewHBox(plainButton(lt("Avanti", "Next"), theme.NavigateNextIcon(), lt("Passa al collegamento con il NAS", "Go on to connect to the NAS"),
 					widget.HighImportance, func() {
 						if strings.TrimSpace(localEntry.Text) == "" {
@@ -399,9 +383,9 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 			)
 			search()
 		default:
-			readyIT := fmt.Sprintf("Collegato a %s. I file di %s verranno sincronizzati con il NAS: i nuovi si caricano, quelli degli altri PC si scaricano.",
+			readyIT := fmt.Sprintf("Collegato a %s. La cartella %s mostrerà tutti i file del NAS come cartella virtuale: si scaricano quando li apri e puoi rimetterli solo online quando vuoi.",
 				cfg.String("nas_lan"), strings.TrimSpace(localEntry.Text))
-			readyEN := fmt.Sprintf("Connected to %s. The files in %s will be synced with the NAS: new ones upload, other PCs' files download.",
+			readyEN := fmt.Sprintf("Connected to %s. The folder %s will show every NAS file as a virtual folder: files download when you open them and can be put back online-only whenever you like.",
 				cfg.String("nas_lan"), strings.TrimSpace(localEntry.Text))
 			if cfg.Ghost() {
 				readyIT = fmt.Sprintf("Collegato a %s in modalità consultazione: %s è solo la cartella di download/caricamento. Nessuna sincronizzazione automatica.",
@@ -433,15 +417,52 @@ func showSetupWizard(fyneApp fyne.App, window fyne.Window, cfg *config.Config, o
 	))))
 }
 
-// folderEmptyOrMissing reports whether path does not exist yet or is an
-// empty directory (the only cases where switching straight to the
-// virtual mount at wizard time is lossless).
-func folderEmptyOrMissing(path string) bool {
-	entries, err := os.ReadDir(path)
-	if os.IsNotExist(err) {
-		return true
+// prepareVirtualSetup prepares the chosen folder as the virtual mountpoint
+// and the hidden backing directory that holds the real synced tree. A folder
+// that already contains files (for example from an older installation) is
+// moved into the backing on the same filesystem, so nothing is lost; the
+// chosen path is then recreated empty for the mount service.
+func prepareVirtualSetup(root, backing string) error {
+	root = filepath.Clean(strings.TrimSpace(root))
+	backing = filepath.Clean(strings.TrimSpace(backing))
+	if root == "." || root == string(filepath.Separator) || backing == "." || backing == string(filepath.Separator) {
+		return fmt.Errorf("cartella non valida")
 	}
-	return err == nil && len(entries) == 0
+	if root == backing || strings.HasPrefix(root, backing+string(filepath.Separator)) || strings.HasPrefix(backing, root+string(filepath.Separator)) {
+		return fmt.Errorf("cartelle sovrapposte non ammesse: %s e %s", root, backing)
+	}
+	entries, err := os.ReadDir(root)
+	switch {
+	case os.IsNotExist(err), err == nil && len(entries) == 0:
+		// New or empty folder: nothing to move.
+	case err != nil:
+		return err
+	default:
+		// Existing physical folder: move its contents into the hidden
+		// backing so converting it to virtual loses nothing.
+		backingEntries, berr := os.ReadDir(backing)
+		if berr == nil && len(backingEntries) > 0 {
+			return fmt.Errorf("la cartella virtuale %s contiene già dati: scegli un'altra cartella", backing)
+		}
+		if berr != nil && !os.IsNotExist(berr) {
+			return berr
+		}
+		if berr == nil {
+			if err := os.Remove(backing); err != nil {
+				return err
+			}
+		}
+		if err := os.MkdirAll(filepath.Dir(backing), 0o700); err != nil {
+			return err
+		}
+		if err := os.Rename(root, backing); err != nil {
+			return fmt.Errorf("spostamento di %s in %s non riuscito (devono stare sullo stesso filesystem): %w", root, backing, err)
+		}
+	}
+	if err := os.MkdirAll(backing, 0o700); err != nil {
+		return err
+	}
+	return os.MkdirAll(root, 0o755)
 }
 
 // virtualBackingDir is the hidden backing directory used in

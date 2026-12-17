@@ -50,7 +50,7 @@ Most cloud drives ask you to trade convenience for control. NASBox keeps both.
 | **Chunk transfers** | Network deduplication, compression when useful, resumable checkpoints and bandwidth limits. The historical `rsync` backend remains available. |
 | **Safety tools** | Delete confirmation, cumulative guards, conflict history, integrity audits, persistent recovery intents and **rewind** to a past date — the whole tree, or just the file/folder you right-clicked in *Files* (preview first, then apply). |
 | **Consultation mode** | `nasbox-go -ghost gui` browses, downloads and uploads without starting the sync engine. |
-| **Online-only mount** | With virtual files (offered by the first-run wizard, or `nasbox-go virtual-setup` on an existing PC), your folder *is* a read-write mount of the whole NAS tree: files are placeholders fetched on first open and evicted back to online-only with **Make online-only**, while **Keep on this PC** pins them locally. Edits sync like normal files; ghost mode is the same mount read-only. |
+| **Virtual folder (the only mode)** | The folder you choose on each PC *is* a read-write mount of the whole NAS tree: files are placeholders fetched on first open and evicted back to online-only with **Make online-only**, while **Keep on this PC** pins them locally. Edits sync like normal files through a hidden local backing. Ghost mode is the same mount read-only. |
 | **Portable settings** | Export every client setting to one JSON file and import it on another PC with one click. The current configuration is backed up before import; private keys and sync state stay local. |
 
 ## Built for real life
@@ -110,9 +110,9 @@ never be something you have to debug.
 Press **Ctrl+K** to find a file, folder or action from anywhere. Search in
 *Files* asks the NAS manifest first (so it finds every file on the NAS, even
 those never downloaded on this PC) and falls back to the local index when the
-nas is unreachable. In virtual mode, a file opened online-only stays local
-while unchanged; if you edit it, it returns online-only within 24 hours after
-the edit is synced — pinned files are never touched. With `nasbox-go integrate`
+nas is unreachable. A file opened online-only stays local while unchanged; if
+you edit it, it returns online-only within 24 hours after the edit is synced —
+pinned files are never touched. With `nasbox-go integrate`
 the same pin/evict/versions/rewind actions live in the file manager's
 right-click menu, including multi-file selections.
 
@@ -192,10 +192,15 @@ reinstalls; on a PC with the virtual folder it also points the mount service at
 the installed program and restarts it.
 
 Start **NASBox** from the menu. The first-run wizard asks for the NAS address and
-SSH user, sets up the key and chooses the local folder. Leave **Virtual folder
-(online-only, recommended)** ticked for an online-only folder: the whole NAS tree is visible at once and files
-download on first open; the wizard also starts the mount service. Drop a file
-into the folder: the other PCs follow.
+SSH user, sets up the key and asks where you want the NAS files on this PC (for
+example `~/NASBox`). That folder is a **virtual folder**: the whole NAS tree is
+visible at once, files are placeholders that download on first open, and the
+wizard starts the mount service that keeps the folder mounted at every login.
+If the folder already contains files (for example from an older installation),
+they are moved into the hidden local backing, so nothing is lost. A PC updated
+from an older physical-folder release is converted automatically the first time
+the GUI starts; a backup of the configuration is written first. Drop a file into
+the folder: the other PCs follow.
 
 #### Coming from the old `.deb`
 
@@ -236,6 +241,9 @@ Use it at home, behind a VPN or behind an HTTPS reverse proxy. Do not expose por
 
 NASBox is deliberately lean:
 
+- **Virtual folder first.** The synced tree lives in a hidden local backing and the
+  folder you use is a FUSE mount of it: online-only placeholders download on open,
+  eviction frees space without deleting anything on the NAS.
 - **Event-driven sync**, not a scheduled copy job. The 12-hour daemon timer is only
   housekeeping: retention, drift audit and chunk maintenance.
 - **Chunk protocol by default.** Files are split into content-addressed chunks;
@@ -293,7 +301,7 @@ nasbox-go reveal <path...>          # show the file in the Files view
 nasbox-go integrate                 # file-manager actions (Thunar/Nautilus/Nemo/Dolphin)
 nasbox-go rewind --to <date> [--path <file-or-folder>] [--execute]
                                     # roll back (preview unless --execute)
-nasbox-go virtual-setup             # turn the folder into an online-only mount
+nasbox-go virtual-setup             # (re)convert an old physical folder to the virtual layout
 nasbox-go virtual-service           # (re)install the mount service on a virtual PC
 nasbox-go virtual-evict <path>      # make a file/folder online-only
 nasbox-go mount | unmount           # start/stop the virtual mount manually
@@ -320,8 +328,9 @@ Run `nasbox-go` without arguments for the full client command list.
 - **NAS:** Linux, ARM64 or x86-64, reachable over SSH with a key and a shared folder
   for the data (typically `/volume1/NASBox` on Synology).
 - **PC:** Linux with `ssh`; the desktop app supports X11 and Wayland.
-  The virtual-files mount additionally needs FUSE (`fusermount3`, package `fuse3`).
-  No root is needed to install or update the app.
+  The virtual folder needs FUSE (`fusermount3`, package `fuse3`) and a user
+  systemd session for the mount service (otherwise start `nasbox-go mount` at
+  login). No root is needed to install or update the app.
 - **Windows:** experimental client build, not yet validated on real Windows hardware
   and without automatic updates.
 - **Optional:** `rsync` is needed only when the `rsync` backend is selected. The

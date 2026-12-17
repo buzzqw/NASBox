@@ -61,19 +61,6 @@ func virtualMigrate(args []string) {
 	defer filelock.Unlock(lockFile)
 
 	oldRoot := cfg.LocalRoot()
-	if oldRoot == "" {
-		fmt.Fprintln(os.Stderr, "local_root non configurato")
-		os.Exit(1)
-	}
-	if info, err := os.Stat(oldRoot); err != nil || !info.IsDir() {
-		fmt.Fprintf(os.Stderr, "local_root non accessibile: %s\n", oldRoot)
-		os.Exit(1)
-	}
-	repositoryID := cfg.RepositoryID()
-	if repositoryID == "" {
-		fmt.Fprintln(os.Stderr, "repository_id mancante: avvia una volta la GUI per completare il setup")
-		os.Exit(1)
-	}
 	backing := *backingFlag
 	if backing == "" {
 		backing = filepath.Join(stateDir, "virtual-backing")
@@ -82,24 +69,45 @@ func virtualMigrate(args []string) {
 	if mountpoint == "" {
 		mountpoint = oldRoot
 	}
-	if entries, err := os.ReadDir(backing); err == nil && len(entries) > 0 {
-		fmt.Fprintf(os.Stderr, "backing %s non vuota: migrazione gia fatta o residuo da rimuovere a mano\n", backing)
+	if err := migrateVirtualLayout(cfg, oldRoot, backing, mountpoint); err != nil {
+		fmt.Fprintln(os.Stderr, "virtual-migrate:", err)
 		os.Exit(1)
+	}
+	fmt.Printf("Migrazione completata:\n  backing fisico: %s\n  cartella utente (mount): %s\n", backing, mountpoint)
+	fmt.Println("Ora: avvia la GUI (il motore usera il backing) e poi: nasbox-go mount")
+}
+
+// migrateVirtualLayout performs the layout switch itself (assumes the caller
+// already quiesced GUI and mount): the physical synced folder is renamed to
+// the hidden backing directory, the original path becomes the FUSE mountpoint
+// and the config is rewritten to virtual-files mode. It backs up the config
+// before the rename and reports the recovery steps if a later step fails.
+func migrateVirtualLayout(cfg *config.Config, oldRoot, backing, mountpoint string) error {
+	if oldRoot == "" {
+		return fmt.Errorf("local_root non configurato")
+	}
+	if info, err := os.Stat(oldRoot); err != nil || !info.IsDir() {
+		return fmt.Errorf("local_root non accessibile: %s", oldRoot)
+	}
+	repositoryID := cfg.RepositoryID()
+	if repositoryID == "" {
+		return fmt.Errorf("repository_id mancante: avvia una volta la GUI per completare il setup")
+	}
+	if entries, err := os.ReadDir(backing); err == nil && len(entries) > 0 {
+		return fmt.Errorf("backing %s non vuota: migrazione gia fatta o residuo da rimuovere a mano", backing)
 	}
 	if mountpoint != oldRoot {
 		if entries, err := os.ReadDir(mountpoint); err == nil && len(entries) > 0 {
-			fmt.Fprintf(os.Stderr, "mountpoint %s non vuota: scegli una cartella vuota\n", mountpoint)
-			os.Exit(1)
+			return fmt.Errorf("mountpoint %s non vuota: scegli una cartella vuota", mountpoint)
 		}
 	}
 	// Canonical disjointness before anything moves: backing and
 	// mountpoint must never overlap (mountpoint inside backing would
 	// nest the FUSE tree inside the synced tree).
 	if err := validateDisjointDirs(backing, mountpoint); err != nil {
-		fmt.Fprintln(os.Stderr, "virtual-migrate:", err)
-		os.Exit(1)
+		return err
 	}
-	configFile := cfgPath
+	configFile := cfg.Path
 	if configFile == "" {
 		configFile = config.DefaultPath()
 	}
@@ -110,38 +118,84 @@ func virtualMigrate(args []string) {
 		configBackup = configFile + ".pre-virtual-" + time.Now().Format("20060102-150405")
 		_ = os.WriteFile(configBackup, content, 0o600)
 	}
+	if err := os.MkdirAll(filepath.Dir(backing), 0o700); err != nil {
+		return err
+	}
+	// The backing may exist as an empty directory (created by a previous
+	// failed setup): remove it so the rename can replace the path cleanly.
+	if info, err := os.Stat(backing); err == nil && info.IsDir() {
+		_ = os.Remove(backing)
+	}
 	if err := os.Rename(oldRoot, backing); err != nil {
-		fmt.Fprintf(os.Stderr, "spostamento %s -> %s fallito: %v\n", oldRoot, backing, err)
-		fmt.Fprintln(os.Stderr, "suggerimento: backing e root devono stare sullo stesso filesystem (sposta a mano e riprova)")
-		os.Exit(1)
+		return fmt.Errorf("spostamento %s -> %s fallito: %w (backing e root devono stare sullo stesso filesystem)", oldRoot, backing, err)
 	}
 	// Point of no return: from here, failures print recovery instructions.
 	recoverMsg := fmt.Sprintf("RECUPERO: rinomina %s in %s e ripristina il backup %s", backing, oldRoot, configBackup)
-	fail := func(err error) {
-		fmt.Fprintln(os.Stderr, "migrazione interrotta:", err)
-		fmt.Fprintln(os.Stderr, recoverMsg)
-		os.Exit(1)
+	fail := func(err error) error {
+		return fmt.Errorf("migrazione interrotta: %w\n%s", err, recoverMsg)
 	}
 	if err := os.MkdirAll(mountpoint, 0o755); err != nil {
-		fail(err)
+		return fail(err)
 	}
 	if err := prepareVirtualMountpoint(mountpoint); err != nil {
-		fail(err)
+		return fail(err)
 	}
 	if err := cfg.Set("local_root", backing, true); err != nil {
-		fail(err)
+		return fail(err)
 	}
 	if err := cfg.Set("virtual_files", true, true); err != nil {
-		fail(err)
+		return fail(err)
 	}
 	if err := cfg.Set("virtual_mountpoint", mountpoint, true); err != nil {
-		fail(err)
+		return fail(err)
+	}
+	if err := cfg.Set("virtual_legacy_physical", false, true); err != nil {
+		return fail(err)
 	}
 	if err := repository.RebindMovedRoot(backing, repositoryID); err != nil {
-		fail(err)
+		return fail(err)
 	}
-	fmt.Printf("Migrazione completata:\n  backing fisico: %s\n  cartella utente (mount): %s\n", backing, mountpoint)
-	fmt.Println("Ora: avvia la GUI (il motore usera il backing) e poi: nasbox-go mount")
+	return nil
+}
+
+// autoVirtualizeExisting converts a legacy physical installation to the
+// virtual-folder layout at GUI startup. Virtual mode is the client's only
+// mode, so an old config (virtual_files=false) is migrated once: the folder
+// becomes the mountpoint and its files move to the hidden backing. It is
+// deliberately conservative: it does nothing when the folder is missing
+// (unmounted volume), the config was never bootstrapped, a virtual mount is
+// running, or the user explicitly opted out with virtual-demigrate
+// (virtual_legacy_physical). On failure the physical folder is left untouched
+// so the app keeps working.
+func autoVirtualizeExisting(cfg *config.Config) (bool, error) {
+	if cfg == nil || runtime.GOOS != "linux" || cfg.Ghost() || cfg.Bool("virtual_files") || cfg.Bool("virtual_legacy_physical") {
+		return false, nil
+	}
+	oldRoot := cfg.LocalRoot()
+	if oldRoot == "" || cfg.RepositoryID() == "" {
+		return false, nil
+	}
+	if info, err := os.Stat(oldRoot); err != nil || !info.IsDir() {
+		return false, nil
+	}
+	stateDir := virtualStateDir()
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return false, err
+	}
+	lockFile, err := os.OpenFile(filepath.Join(stateDir, "virtual-mount.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return false, err
+	}
+	defer lockFile.Close()
+	if err := filelock.Lock(lockFile, true, true); err != nil {
+		return false, fmt.Errorf("mount virtuale attivo")
+	}
+	defer filelock.Unlock(lockFile)
+	backing := filepath.Join(stateDir, "virtual-backing")
+	if err := migrateVirtualLayout(cfg, oldRoot, backing, oldRoot); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // demigrateCore performs the layout reversal itself (assumes the caller
@@ -181,6 +235,11 @@ func demigrateCore(cfg *config.Config, backing, mountpoint string) error {
 		return recover(err)
 	}
 	if err := cfg.Set("virtual_mountpoint", "", true); err != nil {
+		return recover(err)
+	}
+	// Legacy escape hatch: keep the automatic startup conversion from
+	// switching this PC back to virtual after an explicit demigrate.
+	if err := cfg.Set("virtual_legacy_physical", true, true); err != nil {
 		return recover(err)
 	}
 	if err := repository.RebindMovedRoot(mountpoint, cfg.RepositoryID()); err != nil {
@@ -386,6 +445,9 @@ func installVirtualService(exe, cfgPath string) error {
 	if err := exec.Command("systemctl", "--user", "enable", "--now", "nasbox-virtual.service").Run(); err != nil {
 		return fmt.Errorf("systemctl enable --now: %w", err)
 	}
+	// The unit may already be active from an earlier layout or binary:
+	// restart it so the new unit/env is picked up. Best effort.
+	_ = exec.Command("systemctl", "--user", "try-restart", "nasbox-virtual.service").Run()
 	return nil
 }
 

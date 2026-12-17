@@ -60,6 +60,8 @@ SOURCE="${1:-$HERE/nasbox-go}"
 "$SOURCE" version >/dev/null || { echo "il binario non parte: $SOURCE" >&2; exit 1; }
 
 command -v ssh >/dev/null || echo "attenzione: 'ssh' non installato (necessario)." >&2
+command -v fusermount3 >/dev/null || command -v fusermount >/dev/null || \
+    echo "attenzione: 'fusermount3' non installato: serve per la cartella virtuale (pacchetto fuse3)." >&2
 command -v rsync >/dev/null || echo "opzionale: 'rsync' non installato; serve solo con il backend rsync, non con chunks." >&2
 
 if $migrate; then

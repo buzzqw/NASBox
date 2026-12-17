@@ -19,6 +19,34 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.11 - 2026-12-17
+
+Client 1.44.11, daemon 3.45.0 (unchanged).
+
+- **La cartella virtuale è l'unica modalità del client (Linux).**
+  - **Wizard di prima installazione:** niente più scelta tra cartella fisica
+    e virtuale. La cartella scelta diventa sempre il mount online-only
+    (l'albero completo del NAS è visibile subito, i file si scaricano
+    all'apertura, il wizard avvia `nasbox-virtual.service`). Se la cartella
+    contiene già file (per esempio da un'installazione precedente) vengono
+    spostati nel backing nascosto sullo stesso filesystem: non si perde
+    nulla.
+  - **PC già in modalità fisica:** al primo avvio della GUI dopo
+    l'aggiornamento la cartella fisica viene convertita automaticamente in
+    cartella virtuale (rename nel backing, backup
+    `client.json.pre-virtual-*`, marker del repository riassociato, servizio
+    del mount installato). Se la conversione non è possibile (volume non
+    montato, backing già occupata, mount attivo) la cartella fisica resta
+    intatta e il client continua a funzionare.
+  - **`virtual-demigrate` resta solo come recupero manuale:** imposta
+    `virtual_legacy_physical` in `client.json` così la conversione
+    automatica non riparte; basta rimuovere la chiave per tornare al
+    virtuale.
+  - **README e MANUAL aggiornati:** la cartella virtuale è descritta come la
+    modalità unica (FUSE richiesto, backing nascosto, conversione delle
+    installazioni fisiche), non più come opzione consigliata con fallback
+    fisico. `install.sh` avvisa se manca `fusermount3`.
+
 ## 1.44.10 - 2026-12-17
 
 Client 1.44.10, daemon 3.45.0 (unchanged).

@@ -1111,6 +1111,18 @@ func gui(args []string) {
 			os.Exit(1)
 		}
 	}
+	// Virtual folder is the client's only mode: an existing physical
+	// installation is converted on the first GUI start after the update.
+	// Failure is non-fatal: the physical folder keeps working until fixed.
+	if migrated, err := autoVirtualizeExisting(cfg); err != nil {
+		fmt.Fprintln(os.Stderr, "cartella virtuale: conversione automatica non riuscita:", err)
+	} else if migrated {
+		if exe, exeErr := os.Executable(); exeErr == nil {
+			if installErr := installVirtualService(exe, cfg.Path); installErr != nil {
+				fmt.Fprintln(os.Stderr, "servizio del mount virtuale non installato:", installErr)
+			}
+		}
+	}
 	if cfg.LocalRoot() != "" {
 		if err := bootstrapConfig(cfg); err != nil {
 			// A PC already bound to a repository starts anyway (NAS off,

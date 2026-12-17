@@ -120,6 +120,97 @@ func TestDemigrateCoreRestoresPhysicalFolder(t *testing.T) {
 	}
 }
 
+func TestAutoVirtualizeExistingConvertsPhysicalPC(t *testing.T) {
+	base := t.TempDir()
+	state := filepath.Join(base, "state")
+	t.Setenv("XDG_STATE_HOME", state)
+	root := filepath.Join(base, "NASBox")
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "a.txt"), []byte("ciao"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Initialize(root, "repoXYZ"); err != nil {
+		t.Fatal(err)
+	}
+	cfgFile := filepath.Join(base, "client.json")
+	raw, _ := json.Marshal(map[string]any{
+		"local_root": root, "virtual_files": false, "repository_id": "repoXYZ",
+	})
+	if err := os.WriteFile(cfgFile, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadFrom(cfgFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrated, err := autoVirtualizeExisting(cfg)
+	if err != nil || !migrated {
+		t.Fatalf("autoVirtualizeExisting = %v, %v; want true, nil", migrated, err)
+	}
+	backing := filepath.Join(state, "sync-daemon", "virtual-backing")
+	content, err := os.ReadFile(filepath.Join(backing, "docs", "a.txt"))
+	if err != nil || string(content) != "ciao" {
+		t.Fatalf("file not moved to backing: %q err=%v", content, err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != virtualMountMarker {
+		t.Fatalf("mountpoint must contain only the mount marker, got %v", entries)
+	}
+	reloaded, err := config.LoadFrom(cfgFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reloaded.Bool("virtual_files") || reloaded.LocalRoot() != backing || reloaded.String("virtual_mountpoint") != root {
+		t.Fatalf("config after migration: virtual=%v root=%s mount=%s",
+			reloaded.Bool("virtual_files"), reloaded.LocalRoot(), reloaded.String("virtual_mountpoint"))
+	}
+	if err := repository.Validate(backing, "repoXYZ", true); err != nil {
+		t.Fatalf("repository marker not rebound to backing: %v", err)
+	}
+	matches, _ := filepath.Glob(cfgFile + ".pre-virtual-*")
+	if len(matches) == 0 {
+		t.Fatal("config backup before migration missing")
+	}
+	again, err := autoVirtualizeExisting(reloaded)
+	if err != nil || again {
+		t.Fatalf("second autoVirtualizeExisting = %v, %v; want false, nil", again, err)
+	}
+}
+
+func TestAutoVirtualizeExistingHonoursOptOutAndGhost(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(base, "state"))
+	root := filepath.Join(base, "NASBox")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"virtual_legacy_physical", "mode"} {
+		cfg := config.New("")
+		cfg.Set("local_root", root, false)
+		cfg.Set("repository_id", "repoXYZ", false)
+		if key == "virtual_legacy_physical" {
+			cfg.Set(key, true, false)
+		} else {
+			cfg.Set(key, "ghost", false)
+		}
+		migrated, err := autoVirtualizeExisting(cfg)
+		if err != nil || migrated {
+			t.Fatalf("%s: autoVirtualizeExisting = %v, %v; want false, nil", key, migrated, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "a.txt")); err != nil {
+		t.Fatalf("physical folder must be untouched: %v", err)
+	}
+}
+
 func TestExpandEvictTargets(t *testing.T) {
 	entries := map[string]state.EntryState{
 		"a.txt":          {Digest: "d1"},

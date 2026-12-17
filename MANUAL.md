@@ -80,10 +80,21 @@ Start **NASBox**. On first run a wizard asks for:
 
 1. the NAS address and user (it finds the NAS by itself on your local network);
 2. your password, **once only** — it is used to install the SSH key on the NAS;
-3. the local folder to synchronize.
+3. where you want to see the NAS files on this PC (for example `~/NASBox`).
+
+That folder is a **virtual folder**: a read-write mount of the whole NAS tree
+where files appear immediately and download on first open. The real local copy
+lives in the hidden backing `~/.local/state/sync-daemon/virtual-backing`. The
+wizard installs and starts the mount service (`nasbox-virtual.service`), which
+remounts the folder at every login and restarts it if it stalls. If you pick a
+folder that already contains files (for example from an older installation),
+they are moved into the backing on the same filesystem, so nothing is lost. A
+PC updated from an older physical-folder release is converted automatically the
+first time the GUI starts (the configuration is backed up first).
 
 After that it runs by itself and lives in the system tray. On a second PC repeat the
-same steps and pick the same NAS.
+same steps and pick the same NAS. The virtual folder needs FUSE
+(`fusermount3`, package `fuse3`).
 
 > **Windows**: an *experimental* build is attached to each release
 > (`…-windows-amd64-sperimentale.exe`). It has not been tested thoroughly yet: there
@@ -97,7 +108,7 @@ By default the window shows three areas, designed for everyday use:
 |---|---|
 | **Status** | Tells you whether everything is in sync, what changed recently, the NAS free space and the **maximum speed**. **What needs you** lists conflicts, held deletions, waiting files and audit differences with the action that resolves each one. |
 | **Activity** | One timeline of transfers, your actions and the few things that need a decision, with the filters *Everything*, *Transfers*, *Waiting* and *Problems*. The technical log is one click away. |
-| **Files** | One list to browse and search the NAS, download or upload and rename. Right-click any file or folder for *Open*, *Previous versions*, *Keep on this PC* / *Make online-only* (virtual folders) and *Rewind to a date…* for that item only. Conflicts, deleted & previous versions and integrity differences open as dialogs, reached from the *What needs you* card, the tray or **Ctrl+K**. Files can also be dragged onto the window. |
+| **Files** | One list to browse and search the NAS, download or upload and rename. Right-click any file or folder for *Open*, *Previous versions*, *Keep on this PC* / *Make online-only* and *Rewind to a date…* for that item only. Conflicts, deleted & previous versions and integrity differences open as dialogs, reached from the *What needs you* card, the tray or **Ctrl+K**. Files can also be dragged onto the window. |
 | **NAS** | Monitor, devices and storage details. |
 | **Settings** | Language and theme, NAS connection, safety, integrity, folders and mirrors, advanced options, version information and updates. Every tab is always available. |
 
@@ -190,60 +201,26 @@ everywhere if you prefer the blunt rule.
 
 Excluding a folder **never deletes** what is already there.
 
-### Online-only files (virtual mount)
+### The virtual folder
 
-Selective sync decides per folder: mirrored or absent. The virtual mount
-instead shows the *whole* NAS tree without downloading it:
+On every normal PC the folder chosen at setup (for example `~/NASBox`) is a
+**virtual folder**: a read-write FUSE mount that shows the *whole* NAS tree
+without downloading it. The engine keeps the real local copy in a hidden
+backing directory, `~/.local/state/sync-daemon/virtual-backing`; browsing and
+`stat` are served from the NAS manifest index (no network), and a file's
+bytes are downloaded only on first open. The index refreshes itself whenever
+the NAS revision moves, so changes from other PCs appear without remounting.
 
-```bash
-nasbox-go mount                    # mounts at ~/NASBox-virtual (default)
-nasbox-go mount --mountpoint DIR --cache-size-mb 4096
-nasbox-go unmount                  # or Ctrl+C in the mount terminal
-```
-
-Browsing and `stat` are served from the NAS manifest index (no network);
-a file's bytes are downloaded only on first open. By default the mount is
-**read-write on your real synced folder**: opening a not-yet-materialized
-file downloads it into `~/NASBox` (recording its sync baseline, so the
-engine does not re-upload it), and edits, creates, renames and deletes
-through the mount land in `~/NASBox` and sync through the normal engine
-with all its guards — exactly like editing the folder directly. The index
-refreshes itself whenever the NAS revision moves, so changes from other
-PCs appear without remounting. Two consequences to know: materialized
-files stay on disk until you evict them (`virtual-evict`, below — deleting
-a file from the backing folder by hand is a normal local deletion and
-propagates), and in selectively-excluded folders writes affect only the
-local copy, as they would in the real folder. Mutations under excluded
-paths are refused by the mount itself (reads stay allowed).
-
-With `--read-only` you get the earlier phase-1 behavior instead: a
-separate bounded cache (`~/.local/state/sync-daemon/virtual-cache`, cap
-`virtual_cache_max_mb`, default 2048 MiB, LRU eviction) and no writes.
-
-### Working only in the virtual folder (no physical copy)
-
-The mode above still keeps a real `~/NASBox` folder as backing. To work
-*only* in the virtual folder — no physical tree, files materialize on
-open and can be put back online-only — switch this PC to virtual-files
-mode (one-way-ish, reversible by hand):
-
-```bash
-# 1. quit the GUI and unmount any virtual mount
-nasbox-go unmount
-# 2. migrate: the physical folder becomes the hidden backing cache
-nasbox-go virtual-migrate
-# 3. start the GUI again (its engine now watches the hidden backing),
-#    then mount your folder itself:
-nasbox-go mount        # mounts ~/NASBox from config virtual_mountpoint
-```
-
-After migration `~/NASBox` **is** the mount: there is no second physical
-tree. The engine knows placeholder files (`virtual_only` registry): a
-file that exists only on the NAS is not read as a local deletion, and if
-it changes on the NAS the placeholder simply follows (no download).
-Deleting a file in the mount still deletes it everywhere (with the usual
-guards); to free disk space *without* deleting, evict instead of
-removing:
+Opening a not-yet-materialized file downloads it into the backing and records
+its sync baseline, so the engine does not re-upload it. Edits, creates,
+renames and deletes through the folder land in the backing and sync through
+the normal engine with all its guards — exactly like editing the folder
+directly (deleting a file deletes it everywhere, with the usual guards). The
+engine knows placeholder files (`virtual_only` registry): a file that exists
+only on the NAS is not read as a local deletion, and if it changes on the NAS
+the placeholder simply follows (no download). Materialized files stay on disk
+until you evict them; eviction frees space *without* deleting anything on the
+NAS:
 
 ```bash
 nasbox-go virtual-evict path/to/file [...more paths]
@@ -251,45 +228,70 @@ nasbox-go virtual-evict path/to/folder   # whole folder, recursively
 nasbox-go virtual-evict .                # everything tracked on this PC
 ```
 
-In the app, the same actions live in the *Files* tab next to the other
-selection buttons: **Keep on this PC** (pin: download now, also for a
-whole folder) and **Make online-only (free space)** (evict). The *NAS*
-tab shows whether the virtual folder is mounted and responding, with a
-restart button if it is stuck. New installs offer the virtual folder in
-the first-run wizard (recommended, preselected for a new/empty folder);
-the physical folder remains the fallback for existing setups, and
-consultation (ghost) mode mounts the virtual folder read-only.
+In the app, the same actions live in *Files*: **Keep on this PC** (pin:
+download now, also for a whole folder) and **Make online-only (free space)**
+(evict). The *NAS* area shows whether the virtual folder is mounted and
+responding, with a restart button if it is stuck. On a normal PC the mount
+runs as the systemd user service `nasbox-virtual.service` (restarted at login
+and if it stalls); `nasbox-go virtual-service` installs or refreshes it. The
+mount can also be started by hand:
+
+```bash
+nasbox-go mount                    # start the mount process manually
+nasbox-go mount --mountpoint DIR --cache-size-mb 4096
+nasbox-go unmount                  # or Ctrl+C in the mount terminal
+```
+
+With `--read-only` the mount uses a separate bounded cache
+(`~/.local/state/sync-daemon/virtual-cache`, cap `virtual_cache_max_mb`,
+default 2048 MiB, LRU eviction) and refuses writes; consultation (ghost)
+mode always mounts the virtual folder read-only. Mutations under excluded
+paths are refused by the mount itself (reads stay allowed).
 
 Eviction refuses files with unsynced local edits. Files in
-selectively-excluded folders are shown and materialize for reading, but
-— as with the physical folder — their edits/deletes are not propagated
-unless the folder is included in sync; including it is a Settings change
-that applies to the backing tree as usual.
+selectively-excluded folders are shown and materialize for reading, but their
+edits/deletes are not propagated unless the folder is included in sync;
+including it is a Settings change that applies to the backing tree as usual.
 
-On Linux the mount needs FUSE (`fusermount3`). Run it in a terminal, or
-detached with `setsid nasbox-go mount &` so it survives terminal closure;
-it stops at reboot unless you autostart it. `nasbox-go unmount` stops it.
-To go back to a plain physical folder, quit the GUI and run
-`nasbox-go virtual-demigrate`: it stops the mount service, renames the
-backing tree back to your folder and rewires the configuration (a backup
-of the config is written first). In the app, the *Files* tab also has
-**Keep on this PC** and **Make online-only** buttons for the selected
-file/folder and for the folder you are browsing; the *NAS* tab shows the
-virtual mount state with a restart button when it is stuck. The *Files*
-section is a single list (like Dropbox): right-click any file or folder —
-in the list or in search results — for **Open**, **Previous versions**,
-**Keep on this PC** / **Make online-only** and **Rewind to a date…**, which
-rolls back just that file or folder to its state on a chosen date (preview
-first, then confirm). Conflicts, Deleted & previous versions and integrity
-Differences open as dialogs from the Home attention card, the tray or the
-command palette (`Ctrl+K`); nothing was removed, they are just no longer
-permanent tabs. The same per-item rewind is available from a terminal as
-`nasbox-go rewind --path <path>` (opens the dialog) or with `--to`/`--execute`.
-The mount also heals itself: fetching an online-only file is bounded to
-30 seconds per operation (the program gets an error and stays alive while
-the download finishes in the background), and if the mountpoint ever stops
-responding the mount process exits and the service restarts it — a file
-manager must never be left hanging on the folder.
+On Linux the mount needs FUSE (`fusermount3`, package `fuse3`). If a systemd
+user session is not available, run the mount in a terminal or detached with
+`setsid nasbox-go mount &`; `nasbox-go unmount` stops it. The *Files* section
+is a single list (like Dropbox): right-click any file or folder — in the list
+or in search results — for **Open**, **Previous versions**, **Keep on this
+PC** / **Make online-only** and **Rewind to a date…**, which rolls back just
+that file or folder to its state on a chosen date (preview first, then
+confirm). Conflicts, Deleted & previous versions and integrity Differences
+open as dialogs from the Home attention card, the tray or the command palette
+(`Ctrl+K`); nothing was removed, they are just no longer permanent tabs. The
+same per-item rewind is available from a terminal as `nasbox-go rewind --path
+<path>` (opens the dialog) or with `--to`/`--execute`. The mount also heals
+itself: fetching an online-only file is bounded to 30 seconds per operation
+(the program gets an error and stays alive while the download finishes in the
+background), and if the mountpoint ever stops responding the mount process
+exits and the service restarts it — a file manager must never be left hanging
+on the folder.
+
+### Converting an old physical installation
+
+Before the virtual folder became the only mode, the client kept a plain
+physical `~/NASBox` folder. Those PCs are converted automatically the first
+time the GUI starts after the update: the physical folder is renamed to the
+hidden backing, the original path becomes the mountpoint, the configuration
+is backed up as `client.json.pre-virtual-*` and the mount service is
+installed. The same conversion can be done by hand while the GUI is closed:
+
+```bash
+nasbox-go unmount
+nasbox-go virtual-migrate
+# or, from anywhere: close the GUI, migrate, install the service and reopen
+nasbox-go virtual-setup
+```
+
+`nasbox-go virtual-demigrate` remains only as a manual emergency recovery: it
+stops the service, renames the backing tree back to your folder and rewires
+the configuration. The automatic conversion does not run again on that PC
+(`virtual_legacy_physical` in `client.json`); remove that key to convert it
+back to the virtual folder.
 
 **Automatic cleanup of materialized files.** A file downloaded automatically
 because you opened it online-only stays on this PC as long as you do not
@@ -565,9 +567,11 @@ nasbox-go remote-history           history entries stored on the NAS
 nasbox-go remote-restore <p> <sfx> restore a NAS history version locally
 nasbox-go prune-trash              empty the local trash
 nasbox-go prune-tombstones         forget old deletion markers
-nasbox-go mount [--mountpoint D]   online-only virtual mount (read-write, read-only in ghost)
-nasbox-go unmount [D]              unmount the virtual mount
-nasbox-go pin <path...>            keep on this PC (download + pin in virtual mode)
+nasbox-go mount [--mountpoint D]   start the virtual folder mount manually
+nasbox-go unmount [D]              unmount the virtual folder
+nasbox-go virtual-setup            convert a legacy physical folder to virtual and install the service
+nasbox-go virtual-service          (re)install the mount service
+nasbox-go pin <path...>            keep on this PC (download into the backing)
 nasbox-go evict <path...>          make online-only (alias: virtual-evict)
 nasbox-go reveal <path...>         show the file in the NASBox Files view
 nasbox-go rewind --to <data> [--path <item>] [--execute]  preview/apply a rewind to a past date (one item only with --path)
@@ -587,7 +591,7 @@ download or upload; some mutating commands are refused).
 |---|---|
 | PC configuration | `~/.config/sync-daemon/client.json` |
 | PC state, log and trash | `~/.local/state/sync-daemon/` |
-| Auto-eviction grace (virtual mode) | `virtual_auto_evict_hours` in `client.json` (default 24; `0` disables) |
+| Auto-eviction grace (online-only files) | `virtual_auto_evict_hours` in `client.json` (default 24; `0` disables) |
 | NAS configuration | `server.conf` (next to the program) |
 
 On the NAS the useful commands are `--status`, `--print-config`, `--self-check`, `--restart`, `--stop`

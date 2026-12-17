@@ -6407,10 +6407,6 @@
     "en": "Rewind to a date…",
     "it": "Riavvolgi a una data…"
   },
-  "ui.virtual.wizard_option": {
-    "en": "Virtual folder (online-only, recommended): see everything, download on open",
-    "it": "Cartella virtuale (solo online, consigliata): vedi tutto, scarichi all'apertura"
-  },
   "ui.recent.downloaded": {
     "en": "Downloaded",
     "it": "Scaricato"
