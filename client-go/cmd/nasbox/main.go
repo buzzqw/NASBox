@@ -1844,13 +1844,25 @@ func virtualMount(args []string) {
 		lastRev = revBefore
 	}
 	go func() {
-		ticker := time.NewTicker(time.Duration(refreshSeconds) * time.Second)
-		defer ticker.Stop()
+		// Wake on the NAS change feed (same primitive the sync engine uses)
+		// so a remote change reaches the mount within a second or two; if
+		// the feed is unavailable fall back to polling every
+		// refreshSeconds, exactly as before.
 		for {
 			select {
 			case <-done:
 				return
-			case <-ticker.C:
+			default:
+			}
+			wait, waitErr := client.WaitForRevision(lastRev, 55)
+			if waitErr != nil {
+				select {
+				case <-done:
+					return
+				case <-time.After(time.Duration(refreshSeconds) * time.Second):
+				}
+			} else if wait.Result == "TIMEOUT" {
+				continue
 			}
 			rev, err := statusRev()
 			if err != nil {

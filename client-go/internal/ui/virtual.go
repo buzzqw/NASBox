@@ -576,6 +576,7 @@ func (c *clientApp) refreshVirtualMountLabel() {
 	} else if !responsive {
 		state = 2
 	}
+	c.healVirtualMount(state)
 	fyne.Do(func() {
 		c.virtualMountState = state
 		if c.virtualMountLabel != nil {
@@ -593,6 +594,42 @@ func (c *clientApp) refreshVirtualMountLabel() {
 		}
 		c.refreshNeeds()
 	})
+}
+
+const (
+	virtualAutoMaxTries = 3
+	virtualAutoInterval = 60 * time.Second
+)
+
+// healVirtualMount is the GUI half of the mount's self-healing (the mount
+// process's own watchdog plus systemd Restart=always is the other half).
+// After two consecutive bad probes it restarts the mount by itself, at
+// most virtualAutoMaxTries times a minute apart; if the mount is still
+// down after that it raises a desktop notification, throttled to one per
+// half hour. A healthy probe resets everything.
+func (c *clientApp) healVirtualMount(state int) {
+	c.virtualMu.Lock()
+	if state == 0 {
+		c.virtualBadCount, c.virtualAutoTry = 0, 0
+		c.virtualMu.Unlock()
+		return
+	}
+	c.virtualBadCount++
+	restart := c.virtualBadCount >= 2 && c.virtualAutoTry < virtualAutoMaxTries &&
+		time.Since(c.virtualAutoAt) >= virtualAutoInterval
+	giveUp := c.virtualAutoTry >= virtualAutoMaxTries
+	if restart {
+		c.virtualAutoTry++
+		c.virtualAutoAt = time.Now()
+	}
+	c.virtualMu.Unlock()
+	if restart {
+		c.onVirtualMountRestart()
+		return
+	}
+	if giveUp {
+		c.notify("virtual-mount-down", tr("ui.virtual.mount_down_title", nil), tr("ui.virtual.mount_down_body", nil), 30*time.Minute)
+	}
 }
 
 // onVirtualMountRestart restarts the mount keeper: the systemd user

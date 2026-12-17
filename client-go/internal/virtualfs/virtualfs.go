@@ -111,6 +111,9 @@ type FS struct {
 	onUnlink       func(rel string)
 	onRename       func(srcRel, dstRel string)
 	onAccess       func(rel string)
+	// notify tells the kernel that an entry changed behind its back (set
+	// by Mount; nil when not mounted). removed=true for deletions.
+	notify func(rel string, removed bool)
 
 	mu         sync.Mutex
 	files      map[string]meta
@@ -249,8 +252,50 @@ func (f *FS) loadIndex(entries []Entry) error {
 			delete(f.deleted, rel)
 		}
 	}
+	notify := f.notify
 	f.mu.Unlock()
+	if notify != nil {
+		go notifyIndexChanges(notify, oldFiles, files)
+	}
 	return nil
+}
+
+// maxKernelNotifications bounds the invalidations sent after one index
+// refresh: a huge delta is not worth thousands of /dev/fuse writes, and
+// entries the kernel never looked up need no notification anyway.
+const maxKernelNotifications = 5000
+
+// notifyIndexChanges reports to the kernel every path whose presence or
+// metadata differs between two index snapshots, so cached dentries and
+// attributes (and, for deletions, file-manager watches) follow the NAS
+// instead of waiting for the next lookup.
+func notifyIndexChanges(notify func(rel string, removed bool), oldFiles, newFiles map[string]meta) {
+	sent := 0
+	for rel, om := range oldFiles {
+		if rel == "." {
+			continue
+		}
+		if _, ok := newFiles[rel]; !ok {
+			if sent++; sent > maxKernelNotifications {
+				return
+			}
+			notify(rel, true)
+		}
+		_ = om
+	}
+	for rel, nm := range newFiles {
+		if rel == "." {
+			continue
+		}
+		om, existed := oldFiles[rel]
+		if existed && om.isDir == nm.isDir && om.digest == nm.digest && om.size == nm.size && om.mtime.Equal(nm.mtime) {
+			continue
+		}
+		if sent++; sent > maxKernelNotifications {
+			return
+		}
+		notify(rel, false)
+	}
 }
 
 // Refresh replaces the index snapshot (called when the NAS revision moves).

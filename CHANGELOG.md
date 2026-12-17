@@ -4,6 +4,17 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+- **Cartella virtuale: aggiornamento in tempo reale e auto-ripristino.**
+  (1) L'indice del mount si risveglia sul change feed del NAS
+  (`--wait-for-revision`) invece di interrogare ogni 60 s; se il feed non è
+  disponibile torna al polling. (2) Dopo ogni aggiornamento dell'indice il
+  mount notifica al kernel le voci aggiunte, cambiate o rimosse (invalidazione
+  di dentry/attributi, `NotifyDelete` per le cancellazioni), così i file
+  manager non restano su una vista vecchia. (3) La GUI, dopo due controlli
+  consecutivi falliti, riavvia da sola il mount (al massimo 3 tentativi a
+  distanza di un minuto); se non si ripristina mostra una notifica desktop
+  (una ogni 30 minuti).
+
 ## 1.44.15 - 2026-12-17
 
 Client 1.44.15 e server 3.45.0.

@@ -6375,6 +6375,14 @@
     "en": "Restart mount",
     "it": "Riavvia mount"
   },
+  "ui.virtual.mount_down_title": {
+    "en": "NASBox: folder unavailable",
+    "it": "NASBox: cartella non disponibile"
+  },
+  "ui.virtual.mount_down_body": {
+    "en": "The NASBox folder mount did not recover by itself after several attempts. Open NASBox and press Restart, or check the nasbox-virtual service.",
+    "it": "Il mount della cartella NASBox non si è ripristinato da solo dopo vari tentativi. Apri NASBox e premi Riavvia, oppure controlla il servizio nasbox-virtual."
+  },
   "ui.virtual.mount_stale": {
     "en": "Virtual folder: mounted but not responding — restart it",
     "it": "Cartella virtuale: montata ma non risponde — riavviala"

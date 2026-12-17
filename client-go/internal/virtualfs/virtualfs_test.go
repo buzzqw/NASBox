@@ -316,3 +316,29 @@ func TestLoadIndexLargeDirectory(t *testing.T) {
 		t.Fatalf("figli: len=%d", len(got))
 	}
 }
+
+func TestNotifyIndexChanges(t *testing.T) {
+	oldIdx := map[string]meta{
+		".":      {isDir: true},
+		"gone":   {digest: "a", size: 1},
+		"same":   {digest: "b", size: 2},
+		"edited": {digest: "c", size: 3},
+	}
+	newIdx := map[string]meta{
+		".":      {isDir: true},
+		"same":   {digest: "b", size: 2},
+		"edited": {digest: "d", size: 3},
+		"fresh":  {digest: "e", size: 4},
+	}
+	got := map[string]bool{}
+	notifyIndexChanges(func(rel string, removed bool) { got[rel] = removed }, oldIdx, newIdx)
+	want := map[string]bool{"gone": true, "edited": false, "fresh": false}
+	if len(got) != len(want) {
+		t.Fatalf("notifiche %v, attese %v", got, want)
+	}
+	for k, v := range want {
+		if g, ok := got[k]; !ok || g != v {
+			t.Fatalf("notifiche %v, attese %v", got, want)
+		}
+	}
+}

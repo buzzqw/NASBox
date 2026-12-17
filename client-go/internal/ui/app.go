@@ -254,7 +254,13 @@ type clientApp struct {
 	virtualMountBtn     *tipButton
 	// virtualMountState caches the last off-thread mount probe for the
 	// needs card: 0 ok/unknown, 1 inactive, 2 stale (mounted, unresponsive).
-	virtualMountState   int
+	virtualMountState int
+	// Self-healing of the virtual mount: consecutive bad probes, automatic
+	// restart attempts made by the GUI and when the last one happened.
+	virtualMu           sync.Mutex
+	virtualBadCount     int
+	virtualAutoTry      int
+	virtualAutoAt       time.Time
 	diskValue           *widget.Label
 	diskBar             *widget.ProgressBar
 	loadValue           *widget.Label

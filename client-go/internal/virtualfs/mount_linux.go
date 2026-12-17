@@ -46,7 +46,32 @@ func (f *FS) Mount(mountpoint string) (MountHandle, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mount %s: %w", mountpoint, err)
 	}
+	f.mu.Lock()
+	f.notify = func(rel string, removed bool) { notifyKernel(&root.Inode, rel, removed) }
+	f.mu.Unlock()
 	return &serverHandle{server}, nil
+}
+
+// notifyKernel invalidates rel in the kernel's dentry/attribute cache
+// (and, for a deletion, tells watchers the entry vanished). Only inodes
+// the kernel already knows are touched: GetChild walks the in-memory
+// tree built by earlier lookups and returns nil for anything else.
+func notifyKernel(root *vfs.Inode, rel string, removed bool) {
+	parts := strings.Split(rel, "/")
+	parent := root
+	for _, part := range parts[:len(parts)-1] {
+		if parent = parent.GetChild(part); parent == nil {
+			return
+		}
+	}
+	name := parts[len(parts)-1]
+	if removed {
+		if child := parent.GetChild(name); child != nil {
+			parent.NotifyDelete(name, child)
+			return
+		}
+	}
+	parent.NotifyEntry(name)
 }
 
 type vnode struct {
