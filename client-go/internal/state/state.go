@@ -686,6 +686,46 @@ func (s *Store) ForgetPaths(repository string, paths []string) error {
 	return tx.Commit()
 }
 
+// SaveIdentities persists the identities of files that were just hashed, so
+// the next scan (incremental or after a restart) can reuse the digest instead
+// of reading the whole content again. Only the supplied paths are written.
+func (s *Store) SaveIdentities(repository string, identities map[string]Identity) error {
+	if len(identities) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`
+		INSERT INTO file_identity(repository, path, dev, ino, ctime_ns, size, mtime_ns, digest, observed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(repository, path) DO UPDATE SET
+			dev=excluded.dev, ino=excluded.ino, ctime_ns=excluded.ctime_ns,
+			size=excluded.size, mtime_ns=excluded.mtime_ns,
+			digest=excluded.digest,
+			observed_at=excluded.observed_at
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	now := float64(time.Now().UnixNano()) / 1e9
+	for path, id := range identities {
+		if id.Digest == "" {
+			continue
+		}
+		if _, err := stmt.Exec(
+			repository, path, id.Dev, id.Ino, id.CtimeNS,
+			id.Size, id.MTimeNS, id.Digest, now,
+		); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // BackfillIdentities records lstat identity for the whole local tree, without
 // hashing file contents. Digests already known in `entry` are preserved.
 func (s *Store) BackfillIdentities(

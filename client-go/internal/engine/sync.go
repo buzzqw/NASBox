@@ -259,10 +259,16 @@ func syncPass(
 		return result, err
 	}
 	timer.mark("state")
-	local, snapshot, scanMode, err := localScan(cfg, identities, scope, entries, manifest)
+	hashed := map[string]state.Identity{}
+	local, snapshot, scanMode, err := localScanTracked(cfg, identities, scope, entries, manifest, hashed)
 	result.Local = snapshot
 	if err != nil {
 		return result, err
+	}
+	if len(hashed) > 0 {
+		if err := store.SaveIdentities(cfg.LocalRepositoryID(), hashed); err != nil {
+			return result, err
+		}
 	}
 	// Virtual-only placeholders (phase 3): inject synthesized local
 	// entries for files present only on the NAS, so the planner does not
@@ -1099,17 +1105,21 @@ func guardMessage(cfg *config.Config, report classify.Report, confirmed bool) st
 }
 
 func scanLocal(cfg *config.Config, identities map[string]state.Identity, skipped *[]string) (map[string]localFile, error) {
+	return scanLocalTracked(cfg, identities, skipped, nil)
+}
+
+func scanLocalTracked(cfg *config.Config, identities map[string]state.Identity, skipped *[]string, hashed map[string]state.Identity) (map[string]localFile, error) {
 	result := make(map[string]localFile)
 	Scan.begin()
 	defer Scan.end()
-	return result, scanTree(cfg, identities, "", result, skipped)
+	return result, scanTree(cfg, identities, "", result, skipped, hashed)
 }
 
 // scanTree walks the subtree at rel ("" = whole repository) into result,
 // with the same fail-closed rules as a full scan for regular files.
 func scanTree(
 	cfg *config.Config, identities map[string]state.Identity, start string,
-	result map[string]localFile, skipped *[]string,
+	result map[string]localFile, skipped *[]string, hashed map[string]state.Identity,
 ) error {
 	root := cfg.LocalRoot()
 	base := root
@@ -1162,7 +1172,7 @@ func scanTree(
 			return nil
 		}
 		Scan.visited.Add(1)
-		file, err := scanFile(path, rel, info, identities)
+		file, err := scanFile(path, rel, info, identities, hashed)
 		if err != nil {
 			Issues.Report(rel, PhaseRead, err.Error())
 			return nil
@@ -1185,7 +1195,7 @@ func skipLocalPath(cfg *config.Config, rel string) bool {
 // scanFile fingerprints one regular file, reusing the stored digest when
 // size, mtime and ctime are unchanged and failing closed if the file changes
 // while it is being read.
-func scanFile(path, rel string, info os.FileInfo, identities map[string]state.Identity) (localFile, error) {
+func scanFile(path, rel string, info os.FileInfo, identities map[string]state.Identity, hashed map[string]state.Identity) (localFile, error) {
 	before := statOf(info)
 	if known, ok := identities[rel]; ok && known.Size == before.size &&
 		known.MTimeNS == before.mtimeNS && known.CtimeNS == before.ctimeNS && known.Digest != "" {
@@ -1204,6 +1214,16 @@ func scanFile(path, rel string, info os.FileInfo, identities map[string]state.Id
 	if after := statOf(afterInfo); before != after {
 		return localFile{}, fmt.Errorf("file instabile durante la lettura, sync interrotto: %s", rel)
 	}
+	identity := state.Identity{
+		Dev: before.dev, Ino: before.ino, CtimeNS: before.ctimeNS,
+		Size: before.size, MTimeNS: before.mtimeNS, Digest: sum,
+	}
+	if identities != nil {
+		identities[rel] = identity
+	}
+	if hashed != nil {
+		hashed[rel] = identity
+	}
 	return localFile{Digest: sum, Size: before.size, MTimeNS: before.mtimeNS}, nil
 }
 
@@ -1220,7 +1240,7 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
-type fileStat struct{ size, mtimeNS, ctimeNS int64 }
+type fileStat struct{ size, mtimeNS, ctimeNS, dev, ino int64 }
 
 // localDeleteGuard blocks a pass that would remove more local files than the
 // configured batch limit because of NAS deletions (for example a NAS folder

@@ -47,7 +47,7 @@ func (s *LocalSnapshot) clone() map[string]localFile {
 // folders are rescanned as subtrees, files are fingerprinted again.
 func scanIncremental(
 	cfg *config.Config, identities map[string]state.Identity, previous *LocalSnapshot, dirty []string,
-	skipped *[]string,
+	skipped *[]string, hashed map[string]state.Identity,
 ) (map[string]localFile, error) {
 	root := cfg.LocalRoot()
 	files := previous.clone()
@@ -69,7 +69,7 @@ func scanIncremental(
 			continue
 		}
 		if info.IsDir() {
-			if err := scanTree(cfg, identities, rel, files, skipped); err != nil {
+			if err := scanTree(cfg, identities, rel, files, skipped, hashed); err != nil {
 				return nil, err
 			}
 			continue
@@ -81,7 +81,7 @@ func scanIncremental(
 			}
 			continue
 		}
-		file, err := scanFile(filepath.Join(root, filepath.FromSlash(rel)), rel, info, identities)
+		file, err := scanFile(filepath.Join(root, filepath.FromSlash(rel)), rel, info, identities, hashed)
 		if err != nil {
 			Issues.Report(rel, PhaseRead, err.Error())
 			continue
@@ -189,9 +189,22 @@ func localScan(
 	cfg *config.Config, identities map[string]state.Identity, scope *ScanScope,
 	entries map[string]state.EntryState, manifest map[string]classify.RemoteState,
 ) (map[string]localFile, *LocalSnapshot, string, error) {
+	return localScanTracked(cfg, identities, scope, entries, manifest, nil)
+}
+
+// localScanTracked is localScan that also reports the identities of files
+// whose content was hashed during this scan (and therefore whose stored
+// ctime/inode/digest cache entry must be refreshed). Without persisting these
+// entries every later scan hashed the same files again: a directory rescanned
+// after a mirror pass (or a full walk after a restart) read all 70 GB again.
+func localScanTracked(
+	cfg *config.Config, identities map[string]state.Identity, scope *ScanScope,
+	entries map[string]state.EntryState, manifest map[string]classify.RemoteState,
+	hashed map[string]state.Identity,
+) (map[string]localFile, *LocalSnapshot, string, error) {
 	if scope != nil && !scope.Full && scope.Previous != nil && scope.Previous.Complete {
 		skipped := carrySkipped(scope.Previous, scope.Dirty)
-		files, err := scanIncremental(cfg, identities, scope.Previous, scope.Dirty, &skipped)
+		files, err := scanIncremental(cfg, identities, scope.Previous, scope.Dirty, &skipped, hashed)
 		if err == nil && incrementalConsistent(cfg, files, entries, manifest) {
 			return files, &LocalSnapshot{
 					files: cloneLocalFiles(files), FullAt: scope.Previous.FullAt, Complete: true, Skipped: skipped,
@@ -200,7 +213,7 @@ func localScan(
 		}
 	}
 	skipped := make([]string, 0)
-	files, err := scanLocal(cfg, identities, &skipped)
+	files, err := scanLocalTracked(cfg, identities, &skipped, hashed)
 	if err != nil {
 		return nil, nil, "completa", err
 	}

@@ -60,6 +60,38 @@ func TestIncrementalScanEqualsFullScan(t *testing.T) {
 	}
 }
 
+// Hashing a file must persist its filesystem identity, so the next scan (a
+// mirror directory rescan or a full walk after restart) reuses the digest
+// instead of reading the content again.
+func TestHashedScanIdentitiesArePersistedAndReused(t *testing.T) {
+	cfg, store, root := setupTest(t)
+	writeLocal(t, root, "a.txt", "hello")
+	hashed := map[string]state.Identity{}
+	if _, _, _, err := localScanTracked(cfg, map[string]state.Identity{}, nil, nil, nil, hashed); err != nil {
+		t.Fatal(err)
+	}
+	if len(hashed) != 1 || hashed["a.txt"].Digest == "" {
+		t.Fatalf("hashed identities = %+v", hashed)
+	}
+	if err := store.SaveIdentities(cfg.LocalRepositoryID(), hashed); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := store.IdentitySnapshot(cfg.LocalRepositoryID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(identities) != 1 {
+		t.Fatalf("stored identities = %+v", identities)
+	}
+	hashedAgain := map[string]state.Identity{}
+	if _, _, _, err := localScanTracked(cfg, identities, nil, nil, nil, hashedAgain); err != nil {
+		t.Fatal(err)
+	}
+	if len(hashedAgain) != 0 {
+		t.Fatalf("second scan hashed again: %+v", hashedAgain)
+	}
+}
+
 // A stale snapshot (a file the watcher never reported) must never make a
 // present file look deleted: the pass falls back to a complete walk.
 func TestIncrementalScanFallsBackWhenSnapshotIsStale(t *testing.T) {

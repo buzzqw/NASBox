@@ -19,6 +19,17 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.13 - 2026-12-17
+
+Client 1.44.13, daemon 3.45.0 (unchanged).
+
+- **Cache delle identità locali aggiornata dopo l'hash.** Dopo aver calcolato
+  il digest di un file, la scansione non salvava la nuova identità
+  (`ctime`/inode/digest) in `file_identity`: ogni passaggio che rileggeva la
+  cartella (mirror hardlink, riavvio, cambio in una sottocartella) ricalcolava
+  tutti i digest, rileggendo anche 70 GB a ogni giro. Ora le identità dei file
+  hashati vengono persistite e le scansioni successive riusano il digest.
+
 ## 1.44.12 - 2026-12-17
 
 Client 1.44.12, daemon 3.45.0 (unchanged).

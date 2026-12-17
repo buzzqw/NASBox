@@ -878,7 +878,7 @@ func applyVirtualOnly(
 				// Fetch landed between scan and now: fingerprint the
 				// real file so the planner sees the materialized copy
 				// instead of synthesizing (or worse, deleting) it.
-				if lf, scanErr := scanFile(backingFile, path, info, identities); scanErr == nil {
+				if lf, scanErr := scanFile(backingFile, path, info, identities, nil); scanErr == nil {
 					local[path] = lf
 					if err := store.DeleteVirtualOnly(repository, path); err != nil {
 						return synthesized, fmt.Errorf("virtual: rimozione registro %s: %w", path, err)
@@ -960,7 +960,7 @@ func recoverConcurrentMaterializations(
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		file, scanErr := scanFile(backingFile, path, info, identities)
+		file, scanErr := scanFile(backingFile, path, info, identities, nil)
 		if scanErr != nil {
 			// Present but not readable right now: hold it instead of letting
 			// the planner turn the stale snapshot into a remote deletion.
