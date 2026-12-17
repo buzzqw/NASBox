@@ -4,6 +4,10 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.44.16 - 2026-12-17
+
+Client 1.44.16 e server 3.45.0.
+
 - **Cartella virtuale: aggiornamento in tempo reale e auto-ripristino.**
   (1) L'indice del mount si risveglia sul change feed del NAS
   (`--wait-for-revision`) invece di interrogare ogni 60 s; se il feed non è
