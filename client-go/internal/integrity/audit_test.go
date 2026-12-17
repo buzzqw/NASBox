@@ -11,7 +11,44 @@ import (
 
 	"nasbox-go/internal/classify"
 	"nasbox-go/internal/config"
+	"nasbox-go/internal/state"
 )
+
+// Online-only placeholders of the virtual folder live on the NAS, not in the
+// local backing: the audit must not report them as missing_local.
+func TestRunSkipsVirtualOnlyPlaceholders(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "present.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.New("")
+	cfg.Set("local_root", root, false)
+	cfg.Set("repository_id", "repo1", false)
+	cfg.Set("virtual_files", true, false)
+	store, err := state.Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetVirtualOnly(cfg.LocalRepositoryID(), "online.txt", state.EntryState{Digest: "d1", Size: 3}); err != nil {
+		store.Close()
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	manifest := map[string]classify.RemoteState{
+		"online.txt":  {Kind: "FILE", Digest: "d1", Size: 3},
+		"present.txt": {Kind: "FILE", Digest: "wrong", Size: 5},
+	}
+	report := Run(cfg, manifest, "1.44.14", nil)
+	if report.FilesChecked != 2 || len(report.Differences) != 1 {
+		t.Fatalf("bad report: %+v", report)
+	}
+	if report.Differences[0].Path != "present.txt" || report.Differences[0].Detail != "content_mismatch" {
+		t.Fatalf("unexpected difference: %+v", report.Differences[0])
+	}
+}
 
 func TestRunDetectsChecksumDifference(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())

@@ -26,6 +26,7 @@ import (
 	"nasbox-go/internal/classify"
 	"nasbox-go/internal/config"
 	"nasbox-go/internal/excludes"
+	"nasbox-go/internal/state"
 )
 
 const (
@@ -497,6 +498,21 @@ func Run(cfg *config.Config, manifest map[string]classify.RemoteState, version s
 		return report
 	}
 	root := cfg.LocalRoot()
+	// Online-only placeholders of the virtual folder are deliberately absent
+	// from the backing tree: their content lives on the NAS and is fetched on
+	// first open. Without this registry the audit flagged every placeholder as
+	// "missing_local" (hundreds of false differences on an online-only PC).
+	virtualOnly := map[string]bool{}
+	if cfg.Bool("virtual_files") {
+		if store, err := state.Open(cfg); err == nil {
+			if snapshot, snapErr := store.VirtualOnlySnapshot(cfg.LocalRepositoryID()); snapErr == nil {
+				for path := range snapshot {
+					virtualOnly[path] = true
+				}
+			}
+			_ = store.Close()
+		}
+	}
 	candidates := make([]string, 0, len(manifest))
 	excludedCount := 0
 	for relative, state := range manifest {
@@ -520,6 +536,9 @@ func Run(cfg *config.Config, manifest map[string]classify.RemoteState, version s
 	for index, relative := range candidates {
 		localPath := filepath.Join(root, filepath.FromSlash(relative))
 		if _, err := os.Stat(localPath); err != nil {
+			if virtualOnly[relative] {
+				continue
+			}
 			report.Differences = append(report.Differences, Difference{Path: relative, Detail: "missing_local"})
 			continue
 		}

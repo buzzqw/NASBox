@@ -19,6 +19,16 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.14 - 2026-12-17
+
+Client 1.44.14, daemon 3.45.0 (unchanged).
+
+- **Differenze: i file solo-online della cartella virtuale non sono più
+  segnalati come «manca in locale».** L'audit di integrità non conosceva il
+  registro `virtual_only`: su un PC virtuale con file non materializzati
+  segnalava centinaia di `missing_local` (falsi problemi). Ora i placeholder
+  registrati vengono saltati e restano segnalate solo le differenze reali.
+
 ## 1.44.13 - 2026-12-17
 
 Client 1.44.13, daemon 3.45.0 (unchanged).
