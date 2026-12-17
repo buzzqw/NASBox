@@ -4,6 +4,10 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.44.15 - 2026-12-17
+
+Client 1.44.15 e server 3.45.0.
+
 - **Cartella virtuale: quattro correzioni dalla revisione del mount FUSE.**
   (1) L'indicizzazione dei figli di una cartella faceva una scansione lineare
   per ogni voce (quadratica): con decine di migliaia di file in una sola
