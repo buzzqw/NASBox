@@ -292,3 +292,27 @@ func TestNewRejectsBadPaths(t *testing.T) {
 		}
 	}
 }
+
+// A single directory with many entries must index quickly (addChild used a
+// linear duplicate scan, quadratic in the directory size) and keep the
+// children sorted and de-duplicated.
+func TestLoadIndexLargeDirectory(t *testing.T) {
+	const n = 40000
+	entries := make([]Entry, 0, n+1)
+	for i := 0; i < n; i++ {
+		entries = append(entries, Entry{Path: fmt.Sprintf("big/f%06d.txt", i), Size: 1})
+	}
+	entries = append(entries, Entry{Path: "big/f000000.txt", Size: 1}) // duplicate
+	start := time.Now()
+	f, err := New(entries, Options{BackingDir: t.TempDir(), Fetch: func(string) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("indicizzazione troppo lenta: %v", d)
+	}
+	got := f.IndexChildren("big")
+	if len(got) != n || got[0] != "f000000.txt" || got[n-1] != fmt.Sprintf("f%06d.txt", n-1) {
+		t.Fatalf("figli: len=%d", len(got))
+	}
+}

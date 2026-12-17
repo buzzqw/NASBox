@@ -179,12 +179,15 @@ func (f *FS) loadIndex(entries []Entry) error {
 	f.mu.Unlock()
 	files := map[string]meta{".": {isDir: true, ino: 1}}
 	children := map[string][]string{}
+	// seen makes addChild O(1): a linear scan per insert was quadratic for
+	// directories with tens of thousands of entries.
+	seen := map[string]struct{}{}
 	addChild := func(parent, name string) {
-		for _, existing := range children[parent] {
-			if existing == name {
-				return
-			}
+		key := parent + "\x00" + name
+		if _, ok := seen[key]; ok {
+			return
 		}
+		seen[key] = struct{}{}
 		children[parent] = append(children[parent], name)
 	}
 	for _, e := range entries {

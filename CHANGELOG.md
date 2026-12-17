@@ -4,6 +4,20 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+- **Cartella virtuale: quattro correzioni dalla revisione del mount FUSE.**
+  (1) L'indicizzazione dei figli di una cartella faceva una scansione lineare
+  per ogni voce (quadratica): con decine di migliaia di file in una sola
+  cartella ogni refresh dell'indice si bloccava; ora è O(1) per voce.
+  (2) `RENAME_EXCHANGE` veniva trattato come rinomina semplice e sovrascriveva
+  la destinazione perdendone il contenuto: ora le flag non supportate sono
+  rifiutate con `EINVAL`. (3) `Create`/`Mkdir` ignoravano il mode richiesto
+  (script e binari compilati nascevano senza bit eseguibile): ora il mode è
+  rispettato. (4) `Flush` faceva `fsync` a ogni `close`, molto lento sui dischi
+  rotanti con tanti file piccoli: ora l'`fsync` avviene solo su richiesta
+  esplicita. Il test FUSE reale (opt-in `NASBOX_TEST_FUSE=1`) era rimasto
+  indietro rispetto al prefetch del listing ed è stato riallineato; aggiunti
+  test per indice grande, mode e rename exchange.
+
 - **CI test: pacchetto apt degli strumenti E2E corretto.** `flock` non è un
   pacchetto Ubuntu (il binario sta in `util-linux`): il job `go` del workflow
   test falliva al passo di installazione. Ora installa `util-linux` e

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 // requireFuseTest gates the real-mount tests: CI runners typically lack
@@ -55,10 +57,12 @@ func TestMountReadOnlyFetchOnOpen(t *testing.T) {
 		t.Fatalf("stat: size=%d dir=%v", info.Size(), info.IsDir())
 	}
 	fetch.mu.Lock()
-	callsAfterStat := len(fetch.calls)
+	callsAfterStat := fetch.calls["docs/readme.txt"]
 	fetch.mu.Unlock()
+	// Listing the root may prefetch its small files (PrefetchDir, by design),
+	// but stat of a file in another folder must never fetch it.
 	if callsAfterStat != 0 {
-		t.Fatalf("listing/stat must not fetch, got calls=%v", fetch.calls)
+		t.Fatalf("stat must not fetch, got calls=%v", fetch.calls)
 	}
 	content, err := os.ReadFile(filepath.Join(mnt, "docs", "readme.txt"))
 	if err != nil {
@@ -187,5 +191,53 @@ func TestMountReadWriteBackingSync(t *testing.T) {
 	fetch.mu.Unlock()
 	if delFetches != 0 {
 		t.Fatalf("virtual-only unlink must not fetch, got %d fetches", delFetches)
+	}
+}
+
+func TestCreatePerm(t *testing.T) {
+	if got := createPerm(0o755, 0o644); got != 0o755 {
+		t.Fatalf("0o755 -> %v", got)
+	}
+	if got := createPerm(0, 0o644); got != 0o644 {
+		t.Fatalf("0 -> %v", got)
+	}
+	if got := createPerm(0o100000|0o640, 0o644); got != 0o640 {
+		t.Fatalf("tipo file nel mode -> %v", got)
+	}
+}
+
+// Created files keep the requested mode bits, and RENAME_EXCHANGE (not
+// implemented) is refused instead of silently overwriting the destination.
+func TestMountCreateModeAndRenameExchange(t *testing.T) {
+	requireFuseTest(t)
+	backing := t.TempDir()
+	fetch := &fakeFetch{contents: map[string]string{}, calls: map[string]int{}}
+	fsys, err := New(nil, Options{BackingDir: backing, Fetch: fetch.fetch(backing)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mnt := filepath.Join(t.TempDir(), "mnt")
+	handle, err := fsys.Mount(mnt)
+	if err != nil {
+		t.Skipf("FUSE non disponibile in questo ambiente: %v", err)
+	}
+	defer handle.Unmount()
+
+	exe := filepath.Join(mnt, "run.sh")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(exe); err != nil || info.Mode().Perm()&0o100 == 0 {
+		t.Fatalf("bit eseguibile perso: %v %v", info, err)
+	}
+	a, b := filepath.Join(mnt, "a.txt"), filepath.Join(mnt, "b.txt")
+	_ = os.WriteFile(a, []byte("A"), 0o644)
+	_ = os.WriteFile(b, []byte("B"), 0o644)
+	err = unix.Renameat2(unix.AT_FDCWD, a, unix.AT_FDCWD, b, unix.RENAME_EXCHANGE)
+	if err == nil {
+		t.Fatal("RENAME_EXCHANGE deve essere rifiutato")
+	}
+	if got, _ := os.ReadFile(b); string(got) != "B" {
+		t.Fatalf("destinazione sovrascritta: %q", got)
 	}
 }

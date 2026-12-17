@@ -242,7 +242,7 @@ func (n *vnode) Create(ctx context.Context, name string, flags uint32, mode uint
 	if err := os.MkdirAll(filepath.Dir(backing), 0o755); err != nil {
 		return nil, nil, 0, vfs.ToErrno(err)
 	}
-	f, err := os.OpenFile(backing, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
+	f, err := os.OpenFile(backing, os.O_RDWR|os.O_CREATE|os.O_TRUNC, createPerm(mode, 0o644))
 	if err != nil {
 		return nil, nil, 0, vfs.ToErrno(err)
 	}
@@ -291,7 +291,7 @@ func (n *vnode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.E
 	if err := os.MkdirAll(filepath.Dir(backing), 0o755); err != nil {
 		return nil, vfs.ToErrno(err)
 	}
-	if err := os.Mkdir(backing, 0o755); err != nil && !os.IsExist(err) {
+	if err := os.Mkdir(backing, createPerm(mode, 0o755)); err != nil && !os.IsExist(err) {
 		return nil, vfs.ToErrno(err)
 	}
 	n.fs.ClearDeleted(rel)
@@ -409,7 +409,15 @@ func (n *vnode) Rename(ctx context.Context, name string, newParent vfs.InodeEmbe
 		return syscall.ENOENT
 	}
 	_, _, _, dstExists := n.resolve(dstRel)
-	const renameNoReplace = 1 // FUSE_RENAME_NOREPLACE
+	const (
+		renameNoReplace = 1 // RENAME_NOREPLACE
+		renameSupported = renameNoReplace
+	)
+	// RENAME_EXCHANGE / RENAME_WHITEOUT are not implemented: treating an
+	// exchange as a plain rename would overwrite and lose the destination.
+	if flags&^uint32(renameSupported) != 0 {
+		return syscall.EINVAL
+	}
 	if flags&renameNoReplace != 0 && dstExists {
 		return syscall.EEXIST
 	}
@@ -547,11 +555,26 @@ func (h *fileHandle) Write(ctx context.Context, data []byte, off int64) (uint32,
 	return uint32(n), 0
 }
 
-func (h *fileHandle) Flush(ctx context.Context) syscall.Errno {
+// Flush runs on every close(2) (also of dup'd descriptors); POSIX does not
+// require durability there, and an fsync per close made saving many small
+// files very slow on rotational disks. Durability is on explicit fsync.
+func (h *fileHandle) Flush(ctx context.Context) syscall.Errno { return 0 }
+
+func (h *fileHandle) Fsync(ctx context.Context, flags uint32) syscall.Errno {
 	if err := h.Sync(); err != nil {
 		return vfs.ToErrno(err)
 	}
 	return 0
+}
+
+// createPerm keeps the permission bits the caller asked for (the kernel has
+// already applied the umask), so compiled binaries and scripts stay
+// executable. A zero mode falls back to def.
+func createPerm(mode uint32, def os.FileMode) os.FileMode {
+	if p := os.FileMode(mode & 0o777); p != 0 {
+		return p
+	}
+	return def
 }
 
 func (h *fileHandle) Release(ctx context.Context) syscall.Errno {
