@@ -86,49 +86,12 @@ var internalDirNames = map[string]bool{
 // the rationale behind individual entries.
 var systemExcludes = excludes.System
 
-// latexSourceExtensions are the source files a LaTeX run compiles.
-var latexSourceExtensions = []string{".tex", ".ltx"}
-
-// latexBuildLogSuffixes are the two LaTeX intermediates whose names other
-// programs use as well: "report.log" may be a LaTeX build log or an
-// application log, and "build.out" may be a compiler output. Excluding them
-// globally (as every version up to 1.30 did) silently stopped real logs from
-// syncing.
-var latexBuildLogSuffixes = []string{".log", ".out"}
-
 // latexBuildLog reports whether path is a LaTeX by-product because its
-// document is right there: beside "foo.log" the directory holds "foo.tex" (or
-// "foo.ltx"). The check needs the local tree, so it only applies where a path
-// can be looked at; the pure pattern rules stay filesystem-free.
+// document is right there. The rule lives in package excludes so the sync
+// scan and the integrity audit skip exactly the same files; see
+// excludes.LatexBuildLog for the rationale.
 func latexBuildLog(root, normalized string) bool {
-	if root == "" || !hasLatexBuildLogSuffix(normalized) {
-		return false
-	}
-	stem := normalized[:len(normalized)-4]
-	if stem == "" {
-		return false
-	}
-	for _, extension := range latexSourceExtensions {
-		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(stem+extension))); err == nil && info.Mode().IsRegular() {
-			return true
-		}
-	}
-	return false
-}
-
-// hasLatexBuildLogSuffix is the cheap gate in front of the stat calls: only
-// names ending in .log or .out can be LaTeX by-products.
-func hasLatexBuildLogSuffix(normalized string) bool {
-	if len(normalized) < 5 {
-		return false
-	}
-	tail := normalized[len(normalized)-4:]
-	for _, suffix := range latexBuildLogSuffixes {
-		if strings.EqualFold(tail, suffix) {
-			return true
-		}
-	}
-	return false
+	return excludes.LatexBuildLog(root, normalized)
 }
 
 // transferTemporarySuffixes name this client's own staging files. A big

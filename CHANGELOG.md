@@ -19,6 +19,27 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.10 - 2026-12-17
+
+Client 1.44.10, daemon 3.45.0 (unchanged).
+
+- **Differenze: i log di build LaTeX non sono più segnalati per sempre.**
+  La scansione di sync salta un `.log`/`.out` quando il documento `.tex`/`.ltx`
+  è nella stessa cartella (ogni compilazione lo riscrive e non va mai
+  caricato), ma l'audit di integrità non applicava questa regola: confrontava
+  il file con il digest sul NAS a ogni giro e segnalava
+  `SADE-Incantesimi-vol2.log` come «contenuto diverso» in modo permanente,
+  senza che sincronizzare, caricare o scaricare potesse risolvere. Ora la
+  regola sta nel pacchetto `excludes` e vale per entrambi: l'audit la salta e
+  i referti già scritti nascondono quelle voci. Un log applicativo senza un
+  documento LaTeX accanto continua a essere sincronizzato e controllato.
+- **Differenze: «Ignora», «Verifica» e le risoluzioni in massa ora valgono
+  anche dopo il riavvio.** Le voci risolte/ignorate venivano solo nascoste
+  nella sessione corrente: al riavvio della GUI il vecchio referto le
+  mostrava di nuovo. Ora vengono rimosse dall'ultimo referto su disco; il
+  successivo audit scrive un referto nuovo e segnala di nuovo ciò che è
+  ancora diverso.
+
 ## 1.44.9 - 2026-12-17
 
 Client 1.44.9, daemon 3.45.0 (unchanged).

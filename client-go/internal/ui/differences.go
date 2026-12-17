@@ -209,11 +209,7 @@ func (c *clientApp) showDifferenceDialog(diff integrity.Difference) {
 		}, c.setHint)
 	ignore := plainButton(tr("ui.differences.ignore", nil), theme.CancelIcon(),
 		tr("ui.differences.ignore_hint", nil), widget.LowImportance, func() {
-			if c.ignoredDiffs == nil {
-				c.ignoredDiffs = map[string]bool{}
-			}
-			c.ignoredDiffs[diff.Path] = true
-			c.refreshDifferences()
+			c.markDifferencesResolved([]string{diff.Path})
 		}, c.setHint)
 
 	content := container.NewVBox(
@@ -270,13 +266,7 @@ func (c *clientApp) verifyDifference(relative string) string {
 	case !known:
 		return tr("ui.differences.verify_not_on_nas", nil)
 	case nasDigest == localDigest:
-		fyne.Do(func() {
-			if c.ignoredDiffs == nil {
-				c.ignoredDiffs = map[string]bool{}
-			}
-			c.ignoredDiffs[relative] = true
-			c.refreshDifferences()
-		})
+		fyne.Do(func() { c.markDifferencesResolved([]string{relative}) })
 		return tr("ui.differences.verify_same", nil)
 	default:
 		return tr("ui.differences.verify_diff", nil)
@@ -429,6 +419,10 @@ func (c *clientApp) ignoreAllDifferences() {
 
 // markDifferencesResolved retires the entries we just fixed (or ignored), so
 // the list reflects the action immediately instead of waiting for an audit.
+// The retirement is also written to the last report on disk: keeping it only
+// in memory brought the same entries back at every GUI restart, which made
+// a resolved warning look unresolvable. The next audit writes a fresh
+// report, so anything that really is still different is listed again.
 func (c *clientApp) markDifferencesResolved(paths []string) {
 	if c.ignoredDiffs == nil {
 		c.ignoredDiffs = map[string]bool{}
@@ -436,5 +430,6 @@ func (c *clientApp) markDifferencesResolved(paths []string) {
 	for _, path := range paths {
 		c.ignoredDiffs[path] = true
 	}
+	_ = integrity.RetireDifferences(paths)
 	c.refreshDifferences()
 }

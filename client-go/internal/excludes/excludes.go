@@ -6,7 +6,9 @@
 package excludes
 
 import (
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -40,13 +42,62 @@ var System = []string{
 // rules as the sync matcher: a pattern without "/" matches any single path
 // component, a pattern with "/" matches the repository-relative path. It does
 // not touch the filesystem; the LaTeX .log/.out rule needs the local tree and
-// stays in the sync engine.
+// lives in LatexBuildLog below, which every caller that has a local root
+// (sync scan and integrity audit alike) applies on top of Static.
 func Static(relative string) bool {
 	clean := strings.TrimPrefix(strings.ReplaceAll(relative, `\`, "/"), "./")
 	if clean == "" || clean == "." {
 		return false
 	}
 	return compiled.match(clean)
+}
+
+// LatexSourceExtensions are the source files a LaTeX run compiles.
+var LatexSourceExtensions = []string{".tex", ".ltx"}
+
+// LatexBuildLogSuffixes are the two LaTeX intermediates whose names other
+// programs use as well: "report.log" may be a LaTeX build log or an
+// application log, and "build.out" may be a compiler output. Excluding them
+// globally (as every version up to 1.30 did) silently stopped real logs from
+// syncing.
+var LatexBuildLogSuffixes = []string{".log", ".out"}
+
+// LatexBuildLog reports whether relative (repository-relative, slash
+// separated) is a LaTeX by-product because its document sits under root:
+// beside "foo.log" the folder holds "foo.tex" (or "foo.ltx"). The check
+// needs the local tree, so callers without a root get false. The sync scan
+// and the integrity audit must both apply it: the scan skips these files, so
+// an audit that compared them with the NAS digest reported a permanent
+// "content_mismatch" that no sync could ever resolve.
+func LatexBuildLog(root, relative string) bool {
+	if root == "" {
+		return false
+	}
+	clean := strings.TrimPrefix(strings.ReplaceAll(relative, `\`, "/"), "./")
+	if len(clean) < 5 {
+		return false
+	}
+	tail := clean[len(clean)-4:]
+	matched := false
+	for _, suffix := range LatexBuildLogSuffixes {
+		if strings.EqualFold(tail, suffix) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false
+	}
+	stem := clean[:len(clean)-4]
+	if stem == "" {
+		return false
+	}
+	for _, extension := range LatexSourceExtensions {
+		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(stem+extension))); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
 }
 
 type matcher struct {

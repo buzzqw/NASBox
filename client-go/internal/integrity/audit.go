@@ -182,6 +182,44 @@ func Save(report Report) error {
 	if len(history) > MaxReports {
 		history = history[len(history)-MaxReports:]
 	}
+	return writeReports(history)
+}
+
+// RetireDifferences drops the listed paths from the newest report on disk.
+// The UI calls it when the user ignores a difference, verifies that the
+// copies now match, or resolves it by upload/download: without it those
+// actions only hid the entry for the rest of the session and the same stale
+// report resurfaced at the next GUI start, so the warning could never be
+// cleared short of a fresh audit. A new audit still creates a brand-new
+// report, so a difference that comes back is reported again.
+func RetireDifferences(paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	reports := Load()
+	if len(reports) == 0 {
+		return nil
+	}
+	retire := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		retire[path] = true
+	}
+	last := reports[len(reports)-1]
+	kept := make([]Difference, 0, len(last.Differences))
+	for _, diff := range last.Differences {
+		if !retire[diff.Path] {
+			kept = append(kept, diff)
+		}
+	}
+	if len(kept) == len(last.Differences) {
+		return nil
+	}
+	reports[len(reports)-1].Differences = kept
+	return writeReports(reports)
+}
+
+// writeReports stores history in the shared {"reports": [...]} format.
+func writeReports(history []Report) error {
 	path, err := reportPath()
 	if err != nil {
 		return err
@@ -370,6 +408,13 @@ func isExcluded(cfg *config.Config, relative string) bool {
 	}
 	if cfg == nil {
 		return false
+	}
+	// A LaTeX build log beside its .tex/.ltx document is skipped by the sync
+	// scan (each compile rewrites it locally and it is never uploaded), so
+	// comparing it with the NAS digest flagged the same file on every audit
+	// with no way for the user to resolve it. Apply the scan's rule here too.
+	if excludes.LatexBuildLog(cfg.LocalRoot(), clean) {
+		return true
 	}
 	for _, key := range []string{"exclude_patterns", "selective_sync_excludes"} {
 		patterns, ok := cfg.Get(key).([]any)

@@ -110,6 +110,76 @@ func TestDifferencesHideInternalPathsAndExplain(t *testing.T) {
 	}
 }
 
+// A report written before the audit skipped LaTeX build logs can still list
+// one (SADE-Incantesimi-vol2.log beside its .tex). The sync scan never
+// uploads those files, so the difference could never be resolved: hide it
+// like the other excluded paths instead of asking the user to choose.
+func TestDifferencesHideLatexBuildLogs(t *testing.T) {
+	c := newTestClient(t)
+	root := t.TempDir()
+	c.cfg.Set("local_root", root, false)
+	for _, relative := range []string{"SADE/SADE-Incantesimi-vol2.tex", "SADE/SADE-Incantesimi-vol2.log"} {
+		path := filepath.Join(root, filepath.FromSlash(relative))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := filepath.Join(os.Getenv("XDG_STATE_HOME"), "sync-daemon")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	report := fmt.Sprintf(`{"reports":[{"status":"differences","started_at":%d,"finished_at":%d,`+
+		`"duration_seconds":3,"files_checked":500,"differences":[`+
+		`{"path":"SADE/SADE-Incantesimi-vol2.log","detail":"content_mismatch"},`+
+		`{"path":"Documenti/reale.txt","detail":"content_mismatch"}]}]}`,
+		time.Now().Add(-24*time.Hour).Unix(), time.Now().Add(-time.Hour).Unix())
+	if err := os.WriteFile(filepath.Join(dir, "integrity-audit.json"), []byte(report), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.refreshDifferences()
+	if len(c.diffEntries) != 1 || c.diffEntries[0].Path != "Documenti/reale.txt" {
+		t.Fatalf("voci visibili = %+v, atteso solo il file reale", c.diffEntries)
+	}
+	if c.diffHidden != 1 {
+		t.Fatalf("voci nascoste = %d, atteso 1 (il log LaTeX)", c.diffHidden)
+	}
+}
+
+// "Ignore all" must empty the list immediately, not after the next audit,
+// and stay emptied after a restart: the retirement is written to the last
+// report on disk, not kept only in the session's ignoredDiffs map.
+func TestDifferencesIgnoreAllStaysResolvedAfterRestart(t *testing.T) {
+	c := newTestClient(t)
+	dir := filepath.Join(os.Getenv("XDG_STATE_HOME"), "sync-daemon")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	report := fmt.Sprintf(`{"reports":[{"status":"differences","started_at":%d,"finished_at":%d,`+
+		`"duration_seconds":3,"files_checked":12,"differences":[`+
+		`{"path":"Documenti/a.txt","detail":"content_mismatch"}]}]}`,
+		time.Now().Add(-time.Hour).Unix(), time.Now().Unix())
+	if err := os.WriteFile(filepath.Join(dir, "integrity-audit.json"), []byte(report), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.refreshDifferences()
+	if len(c.diffEntries) != 1 {
+		t.Fatalf("differenze caricate = %d, attese 1", len(c.diffEntries))
+	}
+	c.ignoreAllDifferences()
+	if len(c.diffEntries) != 0 {
+		t.Fatalf("dopo Ignora tutti restano %d voci", len(c.diffEntries))
+	}
+	// Simulate a GUI restart: the in-memory ignore set is gone.
+	c.ignoredDiffs = nil
+	c.refreshDifferences()
+	if len(c.diffEntries) != 0 {
+		t.Fatalf("dopo il riavvio la voce ignorata è tornata: %+v", c.diffEntries)
+	}
+}
+
 // "Ignore all" must empty the list immediately, not after the next audit.
 func TestDifferencesIgnoreAllEmptiesTheList(t *testing.T) {
 	c := newTestClient(t)

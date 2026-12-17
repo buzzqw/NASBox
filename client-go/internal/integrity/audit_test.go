@@ -63,6 +63,92 @@ func TestRunSkipsLibreOfficeLockFiles(t *testing.T) {
 	}
 }
 
+func TestRunSkipsLatexBuildLogs(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	write := func(relative, content string) {
+		path := filepath.Join(root, filepath.FromSlash(relative))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("SADE/SADE-Incantesimi-vol2.tex", "doc")
+	write("SADE/SADE-Incantesimi-vol2.log", "local build log")
+	write("notes/other.log", "application log")
+	write("a.txt", "hello")
+	cfg := config.New("")
+	cfg.Set("local_root", root, false)
+	// The LaTeX log is on the NAS (uploaded before the scan skipped it, or by
+	// the other PC) but the sync scan never uploads its local changes, so its
+	// digest can never match again: auditing it flagged the same file at
+	// every run. A plain application log must still be audited.
+	manifest := map[string]classify.RemoteState{
+		"a.txt":                          {Kind: "FILE", Digest: "wrong", Size: 5},
+		"SADE/SADE-Incantesimi-vol2.log": {Kind: "FILE", Digest: "wrong", Size: 15},
+		"notes/other.log":                {Kind: "FILE", Digest: "wrong", Size: 15},
+	}
+	report := Run(cfg, manifest, "1.44.10", nil)
+	if report.FilesChecked != 2 || len(report.Differences) != 2 {
+		t.Fatalf("latex build log was audited: %+v", report)
+	}
+	for _, diff := range report.Differences {
+		if diff.Path == "SADE/SADE-Incantesimi-vol2.log" {
+			t.Fatalf("latex build log reported: %+v", report.Differences)
+		}
+	}
+	if report.Checks["excluded_manifest_paths"] != 1 {
+		t.Fatalf("excluded count = %d, want 1", report.Checks["excluded_manifest_paths"])
+	}
+	if !IsExcludedBy(cfg, "SADE/SADE-Incantesimi-vol2.log") {
+		t.Fatal("an old report entry for a latex build log must be hidden, not shown")
+	}
+	if IsExcludedBy(cfg, "notes/other.log") {
+		t.Fatal("a plain application log must not be hidden")
+	}
+}
+
+func TestRetireDifferencesDropsPathsFromLastReportOnly(t *testing.T) {
+	stateFile(t)
+	older := Report{
+		Status: "differences", StartedAt: 100, FinishedAt: 101, FilesChecked: 3,
+		Differences: []Difference{{Path: "a.txt"}, {Path: "b.txt"}},
+	}
+	last := Report{
+		Status: "differences", StartedAt: 200, FinishedAt: 201, FilesChecked: 3,
+		Differences: []Difference{{Path: "b.txt"}, {Path: "c.txt"}},
+	}
+	if err := Save(older); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(last); err != nil {
+		t.Fatal(err)
+	}
+	if err := RetireDifferences([]string{"b.txt", "inesistente.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	loaded := Load()
+	if len(loaded) != 2 {
+		t.Fatalf("reports = %d, want 2", len(loaded))
+	}
+	if len(loaded[0].Differences) != 2 {
+		t.Fatalf("older report must be untouched: %+v", loaded[0].Differences)
+	}
+	if len(loaded[1].Differences) != 1 || loaded[1].Differences[0].Path != "c.txt" {
+		t.Fatalf("retired entry still in last report: %+v", loaded[1].Differences)
+	}
+	// Retiring everything leaves an empty list the UI can show as resolved.
+	if err := RetireDifferences([]string{"c.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	loaded = Load()
+	if len(loaded[1].Differences) != 0 {
+		t.Fatalf("last report not emptied: %+v", loaded[1].Differences)
+	}
+}
+
 func stateFile(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
