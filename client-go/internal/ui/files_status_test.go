@@ -61,6 +61,57 @@ func TestBrowseFileStatus(t *testing.T) {
 	}
 }
 
+func TestRefreshConflictsSkipsExcludedTrees(t *testing.T) {
+	c := newTestClient(t)
+	root := c.cfg.LocalRoot()
+	write := func(rel, body string) {
+		t.Helper()
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.cfg.Set("exclude_patterns", []any{"sync-daemon/"}, false); err != nil {
+		t.Fatal(err)
+	}
+	write("docs/report.txt", "original")
+	write("docs/report (conflitto da pc2 abcdef12).txt", "copy")
+	write(".git/refs/heads/master (conflitto da pc2 abcdef12)", "copy")
+	write("sync-daemon/.git/refs/heads/master (conflitto da pc2 abcdef12)", "copy")
+
+	c.refreshConflicts()
+	if len(c.confGroups) != 1 || c.confGroups[0].Original != "docs/report.txt" {
+		t.Fatalf("conflicts in excluded paths were reported: %+v", c.confGroups)
+	}
+	if c.conflictBanner == nil || !c.conflictBanner.Visible() || c.conflictBannerLbl.Text != tr("ui.needs.conflicts_one", nil) {
+		t.Fatalf("banner should show one conflict: visible=%v text=%q", c.conflictBanner != nil && c.conflictBanner.Visible(), c.conflictBannerLbl.Text)
+	}
+	c.confGroups = nil
+	c.updateConflictBanner()
+	if c.conflictBanner.Visible() {
+		t.Fatal("banner should hide without conflicts")
+	}
+}
+
+func TestConflictSelectionPrefersExistingCopy(t *testing.T) {
+	c := newTestClient(t)
+	c.buildConflictPane()
+	candidate := "doc.txt (conflitto da pc2 abcdef12).txt"
+	if err := os.WriteFile(filepath.Join(c.cfg.LocalRoot(), filepath.FromSlash(candidate)), []byte("copy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.selectConflictGroup(conflicts.Group{Original: "doc.txt", Candidates: []string{candidate}})
+	if c.selectedConflict != candidate {
+		t.Fatalf("selected = %q, want existing copy %q", c.selectedConflict, candidate)
+	}
+	if c.keepBothBtn.Disabled() {
+		t.Fatal("Keep both should be enabled for a conflict copy")
+	}
+}
+
 func TestBrowseFileStatusSkipsDirectoriesAndFinishedTransfers(t *testing.T) {
 	c := &clientApp{cfg: config.New("")}
 	if got := c.browseFileStatus("dir", remote.BrowseEntry{Kind: "DIR"}); got.Label != "" {

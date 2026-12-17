@@ -198,6 +198,8 @@ type clientApp struct {
 	// the heap near its GC ceiling. UI-thread only (set inside fyne.Do).
 	logRefreshPending bool
 	confGroups        []conflicts.Group
+	conflictBanner    *fyne.Container
+	conflictBannerLbl *widget.Label
 	confList          *widget.List
 	confChoices       []string
 	confChoiceList    *widget.List
@@ -1599,7 +1601,13 @@ func (c *clientApp) refreshStats() {
 }
 
 func (c *clientApp) refreshConflicts() {
-	groups, err := conflicts.Scan(c.cfg.LocalRoot(), nil)
+	// Conflict copies inside excluded trees (.git, node_modules, user
+	// exclude_patterns, selective folders) are not synced and cannot be
+	// resolved by the engine: reporting them left a permanent badge with no
+	// actionable files.
+	groups, err := conflicts.Scan(c.cfg.LocalRoot(), func(rel string) bool {
+		return integrity.IsExcludedBy(c.cfg, rel)
+	})
 	if err != nil {
 		return
 	}
@@ -1611,6 +1619,7 @@ func (c *clientApp) refreshConflicts() {
 				tr("ui.tray.conflicts", map[string]any{"count": len(groups)}), 10*time.Minute)
 		}
 		c.updateNavBadges()
+		c.updateConflictBanner()
 		c.refreshNeeds()
 		c.refreshTray()
 		copies := []string{}

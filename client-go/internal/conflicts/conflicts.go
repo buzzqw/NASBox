@@ -88,6 +88,9 @@ func Scan(root string, excluded func(string) bool) ([]Group, error) {
 			if _, internal := internalDirs[entry.Name()]; internal {
 				return filepath.SkipDir
 			}
+			if excluded != nil && excluded(rel) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if excluded != nil && excluded(rel) {

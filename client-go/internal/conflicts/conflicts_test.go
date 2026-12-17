@@ -32,6 +32,25 @@ func TestScanAndResolveConflictGroup(t *testing.T) {
 	}
 }
 
+func TestScanHonorsExcludedPathsAndDirectories(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "keep.txt", "a")
+	writeTestFile(t, root, "keep (conflitto da pc2 abcdef12).txt", "b")
+	writeTestFile(t, root, "skip/a.txt", "a")
+	writeTestFile(t, root, "skip/a (conflitto da pc2 abcdef12).txt", "b")
+	writeTestFile(t, root, ".git/refs/heads/master (conflitto da pc2 abcdef12)", "b")
+
+	groups, err := Scan(root, func(rel string) bool {
+		return rel == "skip" || rel == ".git"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 || groups[0].Original != "keep.txt" {
+		t.Fatalf("excluded conflict copies leaked into scan: %+v", groups)
+	}
+}
+
 func TestKeepBothPreservesOriginal(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()

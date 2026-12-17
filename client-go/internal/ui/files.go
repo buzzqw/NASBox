@@ -355,8 +355,18 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 		container.NewHBox(c.browseVersionsBtn, c.browseRenameBtn, c.browseDeleteBtn,
 			c.browseDownloadBtn, c.browseUploadBtn, c.browsePinBtn, c.browseEvictBtn),
 		c.browseSelectedLabel)
+	c.conflictBannerLbl = widget.NewLabel("")
+	c.conflictBannerLbl.Wrapping = fyne.TextWrapWord
+	c.conflictBanner = container.NewBorder(nil, nil,
+		container.NewCenter(widget.NewIcon(theme.NewWarningThemedResource(theme.WarningIcon()))),
+		plainButton(tr("ui.needs.resolve", nil), theme.WarningIcon(), tr("conflicts.list_title", nil),
+			widget.HighImportance, func() { c.navigate(sectionFiles, filesTabConflicts) }, c.setHint),
+		c.conflictBannerLbl)
+	c.conflictBanner.Hide()
+
 	headerObjects := []fyne.CanvasObject{
 		c.sectionTitle("", tr("ui.file.browse_note", nil)),
+		c.conflictBanner,
 		navigation,
 		selection,
 	}
@@ -371,6 +381,7 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 	c.updateBreadcrumbs()
 	c.updateBrowseSelection()
 	c.browseSide = container.NewBorder(header, nil, nil, nil, c.browseList)
+	c.updateConflictBanner()
 
 	// Search is a mode of this pane (Ctrl+F focuses the box): the results
 	// replace the folder and its actions, and an empty box brings them back.
@@ -668,11 +679,37 @@ func (c *clientApp) updateBrowseSelection() {
 	}
 }
 
+func (c *clientApp) updateConflictBanner() {
+	if c.conflictBanner == nil || c.conflictBannerLbl == nil {
+		return
+	}
+	if count := len(c.confGroups); count > 0 {
+		c.conflictBannerLbl.SetText(needText("ui.needs.conflicts", count))
+		c.conflictBanner.Show()
+	} else {
+		c.conflictBanner.Hide()
+	}
+	c.conflictBanner.Refresh()
+	if c.browseSide != nil {
+		c.browseSide.Refresh()
+	}
+}
+
 func (c *clientApp) selectConflictGroup(group conflicts.Group) {
 	c.selectedGroup = group.Original
 	c.confChoices = append([]string{group.Original}, group.Candidates...)
 	c.selectedConflict = ""
-	if len(c.confChoices) > 0 {
+	// Prefer the original when it still exists, but when it is gone (a deleted
+	// original with a surviving conflict copy) preselect an existing copy so
+	// Resolve does not fail with "original version no longer available".
+	for _, choice := range c.confChoices {
+		info, err := os.Stat(filepath.Join(c.cfg.LocalRoot(), filepath.FromSlash(choice)))
+		if err == nil && info.Mode().IsRegular() {
+			c.selectedConflict = choice
+			break
+		}
+	}
+	if c.selectedConflict == "" && len(c.confChoices) > 0 {
 		c.selectedConflict = c.confChoices[0]
 	}
 	if c.confChoiceList != nil {

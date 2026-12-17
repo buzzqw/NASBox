@@ -19,6 +19,22 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.8 - 2026-12-17
+
+Client 1.44.8, daemon 3.45.0 (unchanged).
+
+- **Conflitti: niente più falsi conflitti in `.git` e nelle cartelle escluse.**
+  La scansione dei conflitti nella GUI ignorava le esclusioni: copie
+  `(conflitto da ...)` rimaste in `.git` o in cartelle non sincronizzate
+  (`exclude_patterns`, sync selettiva, cache) comparivano nel badge di File
+  come conflitti da risolvere, ma il motore non le tocca. Ora la scansione
+  applica le stesse esclusioni del sync e salta anche i sottoalberi esclusi.
+- **File: i conflitti sono raggiungibili dalla sezione File.** Quando ci sono
+  conflitti aperti, sopra l'elenco compare un avviso con il pulsante
+  «Risolvi» che apre il dialogo Conflitti. Se l'originale non esiste più, nel
+  dialogo viene preselezionata la copia esistente così la risoluzione non
+  fallisce più con «versione originale non disponibile».
+
 ## 1.44.7 - 2026-12-16
 
 Client 1.44.7, daemon 3.45.0 (unchanged).
