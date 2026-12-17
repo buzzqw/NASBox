@@ -627,7 +627,11 @@ func (r *Runner) Run(ctx context.Context) error {
 				r.emit("error", "mirror: "+err.Error())
 			}
 			if len(changedDests) > 0 {
-				r.emit("status", fmt.Sprintf("mirror: %d cartelle locali aggiornate", len(changedDests)))
+				label := "aggiornate"
+				if r.cfg.Bool("virtual_files") {
+					label = "verificate"
+				}
+				r.emit("status", fmt.Sprintf("mirror: %d cartelle %s", len(changedDests), label))
 				r.markDirtyAll(changedDests)
 			}
 		}

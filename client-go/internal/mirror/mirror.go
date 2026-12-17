@@ -64,6 +64,9 @@ var (
 	// once per copied file.
 	activeMu    sync.RWMutex
 	activeDests []string
+
+	// sameFilesystem is a variable so tests can simulate a cross-device source.
+	sameFilesystem = sameDevice
 )
 
 // Mirror is one configured external folder. LastSync is a Unix timestamp in
@@ -222,6 +225,16 @@ func RsyncCommand(cfg *config.Config, source, destination string) []string {
 	if !strings.HasSuffix(destination, string(filepath.Separator)) {
 		destination += string(filepath.Separator)
 	}
+	// In virtual mode the backing directory is only the engine's local view:
+	// a mirrored tree must not occupy extra disk blocks. rsync --link-dest
+	// pointing at the source itself creates hardlinks instead of copying the
+	// bytes (rsync links every file because the reference is the very same
+	// source). The ordinary sync pass then uploads changes to the NAS and the
+	// backing holds no physical copy. Same-filesystem is checked before the
+	// pass in SyncAllChanged: across filesystems rsync would silently copy.
+	if cfg.Bool("virtual_files") {
+		args = append(args, "--link-dest="+source)
+	}
 	return append(args, source, destination)
 }
 
@@ -352,6 +365,13 @@ func SyncAllChanged(ctx context.Context, cfg *config.Config) (int, []string, err
 			recordMirrorError(cfg, item.Source, err.Error())
 			continue
 		}
+		virtualMode := cfg.Bool("virtual_files")
+		if virtualMode && !sameFilesystem(source, root) {
+			err := fmt.Errorf("sorgente e cartella NASBox sono su filesystem diversi: in modalità virtuale il mirror usa hardlink e non copia i file")
+			failures = append(failures, fmt.Errorf("mirror %s: %w", source, err))
+			recordMirrorError(cfg, item.Source, err.Error())
+			continue
+		}
 
 		destination := filepath.Join(root, filepath.FromSlash(dest))
 		passCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -387,7 +407,11 @@ func SyncAllChanged(ctx context.Context, cfg *config.Config) (int, []string, err
 			continue
 		}
 		synced++
-		if CountChanges(stdout.String()) > 0 {
+		// In virtual mode hardlinks share the source inode: editing the source
+		// in place changes the destination content without any directory event
+		// and rsync sees identical metadata, so a scan must always be asked to
+		// fingerprint the mirrored destinations.
+		if CountChanges(stdout.String()) > 0 || virtualMode {
 			changed = append(changed, dest)
 		}
 	}

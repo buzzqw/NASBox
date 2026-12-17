@@ -244,6 +244,9 @@ NASBox is deliberately lean:
 - **Virtual folder first.** The synced tree lives in a hidden local backing and the
   folder you use is a FUSE mount of it: online-only placeholders download on open,
   eviction frees space without deleting anything on the NAS.
+- **Mirrors without a second copy.** An external folder mirrored into the NAS is
+  hardlinked to its source in virtual mode (same filesystem), so it costs no extra
+  disk blocks while the normal sync uploads its changes.
 - **Event-driven sync**, not a scheduled copy job. The 12-hour daemon timer is only
   housekeeping: retention, drift audit and chunk maintenance.
 - **Chunk protocol by default.** Files are split into content-addressed chunks;

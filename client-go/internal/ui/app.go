@@ -2253,6 +2253,11 @@ func (c *clientApp) onMirrorSync() {
 			return
 		}
 		c.appendLog(tr("ui.log.mirror_done", map[string]any{"count": count}))
+		// In virtual mode the mirror writes hardlinks into the backing tree;
+		// the normal sync pass is what uploads the changes to the NAS.
+		if c.cfg.Bool("virtual_files") {
+			c.onSync()
+		}
 		c.refreshMirrorLabel()
 	}()
 }

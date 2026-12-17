@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -199,6 +200,96 @@ func TestRsyncCommandIsLocalAndProtectsInternals(t *testing.T) {
 		if hasArg(args, forbidden) {
 			t.Errorf("unexpected %q in local rsync command %q", forbidden, args)
 		}
+	}
+}
+
+// In virtual mode a mirror must not copy the bytes into the hidden backing:
+// rsync --link-dest pointing at the source creates hardlinks sharing the same
+// inode, and the ordinary sync pass uploads changes to the NAS.
+func TestRsyncCommandUsesHardlinksInVirtualMode(t *testing.T) {
+	cfg, root, source := mirrorSetup(t)
+	if err := cfg.Set("virtual_files", true, false); err != nil {
+		t.Fatal(err)
+	}
+	args := RsyncCommand(cfg, source, filepath.Join(root, "Docs"))
+	if !hasArg(args, "--link-dest="+source+"/") {
+		t.Fatalf("virtual mirror must pass --link-dest at the source: %q", args)
+	}
+}
+
+func TestSyncAllVirtualMirrorRefusesDifferentFilesystem(t *testing.T) {
+	cfg, _, source := mirrorSetup(t)
+	writeFiles(t, source, 21)
+	if err := cfg.Set("virtual_files", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Set("mirrors", []any{
+		map[string]any{"source": source, "dest": "Docs", "enabled": true},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	previous := sameFilesystem
+	sameFilesystem = func(a, b string) bool { return false }
+	defer func() { sameFilesystem = previous }()
+	logPath := fakeRsync(t, "")
+
+	count, err := SyncAll(context.Background(), cfg)
+	if count != 0 || err == nil || !strings.Contains(err.Error(), "hardlink") {
+		t.Fatalf("SyncAll = (%d, %v), want cross-filesystem refusal", count, err)
+	}
+	if log := rsyncLog(t, logPath); log != "" {
+		t.Fatalf("rsync must not run across filesystems in virtual mode: %q", log)
+	}
+	if entry := Configured(cfg)[0]; !strings.Contains(entry.Error, "filesystem") {
+		t.Fatalf("error not recorded: %+v", entry)
+	}
+}
+
+// End-to-end with the real rsync: the destination file shares the source
+// inode (no duplicate blocks) and deleting the source removes the link.
+func TestSyncAllVirtualMirrorHardlinksWithoutCopy(t *testing.T) {
+	if _, err := exec.LookPath("rsync"); err != nil {
+		t.Skip("rsync not installed")
+	}
+	cfg, root, source := mirrorSetup(t)
+	if !sameFilesystem(source, root) {
+		t.Skip("temp dirs on different filesystems")
+	}
+	writeFiles(t, source, 21)
+	if err := cfg.Set("virtual_files", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Set("mirrors", []any{
+		map[string]any{"source": source, "dest": "Docs", "enabled": true},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	count, changed, err := SyncAllChanged(context.Background(), cfg)
+	if err != nil || count != 1 || len(changed) != 1 || changed[0] != "Docs" {
+		t.Fatalf("SyncAllChanged = (%d, %v, %v)", count, changed, err)
+	}
+	srcInfo, err := os.Stat(filepath.Join(source, "file-000.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dstInfo, err := os.Stat(filepath.Join(root, "Docs", "file-000.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(srcInfo, dstInfo) {
+		t.Fatal("virtual mirror copied the file instead of hardlinking it")
+	}
+	if err := os.Remove(filepath.Join(source, "file-000.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := SyncAllChanged(context.Background(), cfg); err != nil {
+		t.Fatalf("second pass: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Docs", "file-000.txt")); !os.IsNotExist(err) {
+		t.Fatalf("deleted source file left in destination: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(source, "file-001.txt")); err != nil {
+		t.Fatalf("remaining source file disappeared: %v", err)
 	}
 }
 

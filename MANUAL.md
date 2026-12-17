@@ -271,6 +271,21 @@ background), and if the mountpoint ever stops responding the mount process
 exits and the service restarts it — a file manager must never be left hanging
 on the folder.
 
+### Mirroring an external folder
+
+In *Settings → Folders & mirrors* you can mirror a local folder that lives
+outside NASBox into a folder on the NAS (one-way, source → NAS). On a virtual
+PC the mirror does **not** copy the data into the hidden backing: it creates
+hardlinks to the source files (same inode, zero extra disk blocks) and the
+normal sync pass uploads every change to the NAS. Source and backing must be
+on the same filesystem; otherwise the mirror reports an error instead of
+duplicating the files. Adding, editing or deleting files in the source is
+reflected on the NAS at the next mirror pass (every ~5 minutes, or immediately
+with **Sincronizza cartelle**). The empty-source guard still stops a pass from
+deleting the NAS destination when the source looks suspiciously empty.
+Mirrored files appear materialized in the virtual folder because their source
+must exist locally; they never consume a second copy of the data.
+
 ### Converting an old physical installation
 
 Before the virtual folder became the only mode, the client kept a plain

@@ -19,6 +19,22 @@ All notable changes to NASBox are documented in this file.
   è 25 minuti (verificato col `workflow_dispatch`: 465s, run verde). Nessuna
   modifica al prodotto.
 
+## 1.44.12 - 2026-12-17
+
+Client 1.44.12, daemon 3.45.0 (unchanged).
+
+- **Mirror in modalità virtuale senza copia fisica.** Con la cartella virtuale
+  attiva, `rsync` del mirror copiava l'intera sorgente nel backing nascosto:
+  lo spazio veniva raddoppiato e il backing si riempiva di nuovo anche dopo
+  un'eviction. Ora in modalità virtuale il mirror usa `--link-dest` sulla
+  sorgente stessa: i file nel backing sono hardlink (stesso inode, zero
+  blocchi aggiuntivi) e il normale passaggio di sync carica le modifiche sul
+  NAS. Se sorgente e backing sono su filesystem diversi il mirror si ferma
+  con un errore chiaro invece di copiare. Le cartelle mirror vengono
+  ricontrollate a ogni passaggio (le modifiche in-place alla sorgente non
+  generano eventi sulla directory) e **Sincronizza cartelle** avvia subito
+  anche la sincronizzazione; il messaggio di stato dice «cartelle verificate».
+
 ## 1.44.11 - 2026-12-17
 
 Client 1.44.11, daemon 3.45.0 (unchanged).
