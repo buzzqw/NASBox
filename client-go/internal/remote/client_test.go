@@ -569,3 +569,75 @@ func TestCleanSSHStderr(t *testing.T) {
 		t.Fatalf("cleaned stderr = %q", got)
 	}
 }
+
+// Each online-only file opened used to pay a full ssh-keyscan: reads reuse a
+// recent successful check, mutating operations always look again.
+func TestValidateHostKeyPinForReadIsCached(t *testing.T) {
+	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(knownHosts, []byte("192.168.1.119 ssh-ed25519 AAAAKEY1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig()
+	cfg.Set("ssh_host_key_pinned", true, false)
+	cfg.Set("ssh_known_hosts", knownHosts, false)
+	client := NewWithConnection(cfg, Connection{Host: "192.168.1.119"})
+	scans := 0
+	fakeRunCommand(t, func(_ context.Context, _ []byte, name string, _ ...string) ([]byte, []byte, error) {
+		if name == "ssh-keyscan" {
+			scans++
+			return []byte("192.168.1.119 ssh-ed25519 AAAAKEY1\n"), nil, nil
+		}
+		return []byte("256 SHA256:fp1 comment (ED25519)\n"), nil, nil
+	})
+	for range 5 {
+		if err := client.ValidateHostKeyPinForRead(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if scans != 1 {
+		t.Fatalf("keyscan eseguiti %d volte per 5 letture, atteso 1", scans)
+	}
+	// A different pin file or route must not reuse the old answer.
+	if err := os.WriteFile(knownHosts, []byte("192.168.1.119 ssh-ed25519 AAAAKEY9\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.ValidateHostKeyPinForRead(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if scans != 2 {
+		t.Fatalf("known_hosts cambiato: keyscan=%d, atteso 2", scans)
+	}
+}
+
+// Through the bastion the NAS LAN address is not reachable from this PC: the
+// direct keyscan would block every transfer. ssh itself still enforces the
+// pin (StrictHostKeyChecking=yes on the pinned known_hosts).
+func TestValidateHostKeyPinThroughBastionDoesNotScanLAN(t *testing.T) {
+	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(knownHosts, []byte("192.168.1.119 ssh-ed25519 AAAAKEY1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig()
+	cfg.Set("ssh_host_key_pinned", true, false)
+	cfg.Set("ssh_known_hosts", knownHosts, false)
+	cfg.Set("jump_host", "bastione.example", false)
+	client := NewWithConnection(cfg, Connection{Host: "192.168.1.119", ViaJump: true})
+	fakeRunCommand(t, func(_ context.Context, _ []byte, name string, _ ...string) ([]byte, []byte, error) {
+		if name == "ssh-keyscan" {
+			return nil, nil, fmt.Errorf("irraggiungibile")
+		}
+		return []byte("256 SHA256:fp1 comment (ED25519)\n"), nil, nil
+	})
+	if err := client.ValidateHostKeyPin(context.Background()); err != nil {
+		t.Fatalf("fuori casa il pin blocca i trasferimenti: %v", err)
+	}
+	if !strings.Contains(strings.Join(client.Builder().Options(), " "), "StrictHostKeyChecking=yes") {
+		t.Fatal("senza keyscan la verifica di ssh deve restare stretta")
+	}
+	if err := os.WriteFile(knownHosts, []byte("altro.host ssh-ed25519 AAAAKEY1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.ValidateHostKeyPin(context.Background()); err == nil {
+		t.Fatal("pin mancante per il NAS accettato")
+	}
+}

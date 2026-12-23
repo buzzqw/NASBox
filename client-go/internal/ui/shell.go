@@ -394,6 +394,9 @@ func (c *clientApp) setAdvanced(on, persist bool) {
 			object.Hide()
 		}
 	}
+	if c.navBox != nil {
+		c.navBox.Refresh() // showing an entry does not move the others
+	}
 	if c.advancedToggle != nil {
 		if on {
 			c.advancedToggle.SetText(tr("ui.advanced.hide", nil))

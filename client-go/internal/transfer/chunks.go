@@ -328,7 +328,7 @@ func (t *Chunks) Download(paths []string) (err error) {
 	if len(paths) == 0 {
 		return nil
 	}
-	if err := t.client.ValidateHostKeyPin(context.Background()); err != nil {
+	if err := t.client.ValidateHostKeyPinForRead(context.Background()); err != nil {
 		return err
 	}
 	onProgress, _ := t.observers()
@@ -371,7 +371,7 @@ func (t *Chunks) downloadPath(relative string, backup bool) error {
 	if relative == "" {
 		return fmt.Errorf("percorso remoto vuoto")
 	}
-	if err := t.client.ValidateHostKeyPin(context.Background()); err != nil {
+	if err := t.client.ValidateHostKeyPinForRead(context.Background()); err != nil {
 		return err
 	}
 	info, err := t.client.FileChunks(relative)
@@ -393,7 +393,7 @@ func (t *Chunks) DownloadHistoryVersion(trashRel, relative string) error {
 	if trashRel == "" || filepath.IsAbs(trashRel) || strings.Contains(trashRel, "..") {
 		return fmt.Errorf("percorso storico NAS non valido")
 	}
-	if err := t.client.ValidateHostKeyPin(context.Background()); err != nil {
+	if err := t.client.ValidateHostKeyPinForRead(context.Background()); err != nil {
 		return err
 	}
 	info, err := t.client.HistoryChunks(trashRel)

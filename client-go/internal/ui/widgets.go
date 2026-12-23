@@ -400,6 +400,10 @@ func newRowList(length func() int, nameWidth, metaWidth float32, update func(int
 				if row.status != nil {
 					row.status.Refresh()
 				}
+				// Showing or hiding the status icon changes the columns.
+				if item, ok := object.(*listRowObject); ok {
+					item.content.Refresh()
+				}
 			}
 		},
 	)

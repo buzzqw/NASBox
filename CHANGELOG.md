@@ -4,6 +4,36 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+- **Cartella virtuale disponibile anche senza NAS.** Il mount salva l'ultimo
+  indice (`virtual-index.json.gz`): se all'avvio il NAS non risponde la cartella
+  si monta comunque, i file già sul PC si aprono e quelli solo online falliscono
+  subito con «rete non raggiungibile» invece di attendere i timeout. Al ritorno
+  della rete il mount cerca di nuovo la strada (LAN, WAN, bastione), ripete i
+  controlli sul repository e riallinea l'indice. Prima il servizio usciva con
+  errore e la cartella restava vuota.
+- **Quota dello store chunk: i caricamenti non si bloccano più.** Sopra il 90%
+  di `CHUNK_MAX_MB` la pulizia toglie dallo store i chunk dei file vivi usati
+  meno di recente e scende al 75%: sono una cache, i byte restano nella
+  condivisione e rientrano alla prossima richiesta. Snapshot e file richiesti
+  nell'ultima ora non si toccano. Prima quei chunk non erano mai rimovibili e,
+  a store pieno, ogni upload veniva rifiutato. Se serve, la pulizia parte anche
+  durante un caricamento.
+- **Apertura dei file solo online più rapida.** Con la chiave host fissata ogni
+  download eseguiva un `ssh-keyscan` (~0,2 s): ora le letture riusano per 10
+  minuti l'ultima verifica riuscita; le operazioni che modificano il NAS
+  ricontrollano sempre.
+- **Chiave host fissata e bastione.** Fuori casa il controllo provava a
+  contattare direttamente l'indirizzo LAN del NAS e falliva. Attraverso il
+  bastione la verifica resta a `ssh` (`StrictHostKeyChecking=yes` sullo stesso
+  `known_hosts`).
+- **Scheda File più semplice.** Le azioni sul file compaiono solo quando ne
+  selezioni uno; quelle meno usate e quelle sulla cartella stanno in due menu
+  con il nome per esteso. La scheda ora sta nella finestra predefinita (prima
+  chiedeva 1.220 px).
+- **Rifiniture GUI:** testi secondari più leggibili nei due temi, spazio disco
+  in TB, accenti corretti, icone di stato e voci «Attività»/«NAS» disposte
+  correttamente appena compaiono.
+
 ## 1.44.16 - 2026-12-17
 
 Client 1.44.16 e server 3.45.0.

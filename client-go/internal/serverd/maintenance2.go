@@ -96,9 +96,14 @@ func (c *Context) maintainChunks() {
 		return
 	}
 	grace := time.Duration(parseConfigInt(c.Config["CHUNK_GC_GRACE_HOURS"], 24)) * time.Hour
-	maxBytes := parseConfigInt(c.Config["CHUNK_MAX_MB"], 0) * 1024 * 1024
+	maxBytes := c.chunkQuotaLimitBytes()
+	budget, err := c.chunkGCBudget(store)
+	if err != nil {
+		c.logEvent("chunk_gc_error", map[string]any{"error": err.Error()})
+		return
+	}
 	report, err := withLowPriority(func() (GCReport, error) {
-		return store.GC(GCOptions{Live: live, Grace: grace, MaxBytes: maxBytes, Now: c.now()})
+		return store.GC(GCOptions{Live: live, Grace: grace, MaxBytes: budget, Now: c.now()})
 	}, nice)
 	if err != nil {
 		c.logEvent("chunk_gc_error", map[string]any{"error": err.Error()})
@@ -108,16 +113,16 @@ func (c *Context) maintainChunks() {
 		c.logEvent("chunk_gc", map[string]any{
 			"objects_removed": report.ObjectsRemoved, "bytes_freed": report.BytesFreed,
 			"metas_removed": report.MetasRemoved, "bytes_before": report.BytesBefore,
-			"bytes_after": report.BytesAfter, "quota_triggered": maxBytes > 0,
+			"bytes_after": report.BytesAfter, "quota_triggered": budget < maxBytes,
 		})
 	}
-	if report.QuotaBlocked {
+	if maxBytes > 0 && report.BytesAfter > maxBytes {
 		c.logEvent("chunk_quota_blocked", map[string]any{
 			"bytes": report.BytesAfter, "quota_bytes": maxBytes,
 			"reachable": report.BytesAfter,
 		})
 		c.notifyOnce("chunk_quota", "NASBox: quota chunk non raggiungibile",
-			fmt.Sprintf("Lo store chunk usa %d byte con quota %d: tutti i chunk sono ancora referenziati. Aumenta CHUNK_MAX_MB.",
+			fmt.Sprintf("Lo store chunk usa %d byte con quota %d: i chunk rimasti sono in uso o appartengono a snapshot. Aumenta CHUNK_MAX_MB.",
 				report.BytesAfter, maxBytes))
 	}
 	if objects, bytes, err := store.Stats(); err == nil {

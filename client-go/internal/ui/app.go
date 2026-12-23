@@ -236,6 +236,8 @@ type clientApp struct {
 	browseVersionsBtn   *tipButton
 	browseUpBtn         *tipButton
 	browseGoEntry       *widget.Entry
+	browseSelection     *fyne.Container // selected file and its actions
+	browseActions       *fyne.Container
 	downloadNotice      string
 	downloadMu          sync.Mutex
 	downloadBusy        bool
@@ -922,6 +924,8 @@ func shortTimestamp(value string) string {
 
 func humanBytes(size int64) string {
 	switch {
+	case size >= 1<<40:
+		return fmt.Sprintf("%.1f TB", float64(size)/(1<<40))
 	case size >= 1<<30:
 		return fmt.Sprintf("%.1f GB", float64(size)/(1<<30))
 	case size >= 1<<20:

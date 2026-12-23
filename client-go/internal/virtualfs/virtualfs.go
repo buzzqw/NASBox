@@ -14,6 +14,7 @@ package virtualfs
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -174,6 +176,18 @@ func New(entries []Entry, opts Options) (*FS, error) {
 // locally-modified copies (digest differs from the OLD index digest too)
 // are always kept.
 func (f *FS) loadIndex(entries []Entry) error {
+	return f.replaceIndex(entries, true)
+}
+
+// Rebase replaces the index without invalidating local copies. It is used for
+// the first NAS snapshot after a mount from the saved index, which may be much
+// newer: updating the files already on this PC is up to the sync engine, just
+// like when the mount starts online.
+func (f *FS) Rebase(entries []Entry) error {
+	return f.replaceIndex(entries, false)
+}
+
+func (f *FS) replaceIndex(entries []Entry, invalidate bool) error {
 	f.mu.Lock()
 	oldFiles := make(map[string]meta, len(f.files))
 	for k, v := range f.files {
@@ -220,7 +234,7 @@ func (f *FS) loadIndex(entries []Entry) error {
 	// Invalidate clean cached copies whose remote digest changed.
 	for rel, newMeta := range files {
 		oldMeta, existed := oldFiles[rel]
-		if !existed || oldMeta.isDir || newMeta.isDir || oldMeta.digest == newMeta.digest {
+		if !invalidate || !existed || oldMeta.isDir || newMeta.isDir || oldMeta.digest == newMeta.digest {
 			continue
 		}
 		f.mu.Lock()
@@ -585,6 +599,18 @@ var MaterializeTimeout = 30 * time.Second
 
 // ErrFetchTimeout reports a materialization that exceeded MaterializeTimeout.
 var ErrFetchTimeout = fmt.Errorf("virtualfs: fetch oltre il timeout")
+
+// ErrOffline is returned by a FetchFunc that already knows the NAS cannot be
+// reached: the open fails at once instead of waiting for network timeouts.
+var ErrOffline = errors.New("virtualfs: NAS non raggiungibile")
+
+// fetchErrno is what applications see when a file cannot be materialized.
+func fetchErrno(err error) syscall.Errno {
+	if errors.Is(err, ErrOffline) {
+		return syscall.ENETUNREACH
+	}
+	return syscall.EIO
+}
 
 // EnsureCachedBounded is EnsureCached with a wait deadline (see
 // MaterializeTimeout).

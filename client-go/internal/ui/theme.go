@@ -48,7 +48,7 @@ func (t *nasTheme) loadLight() {
 	t.set(map[fyne.ThemeColorName]color.Color{
 		theme.ColorNameBackground:          nr(0xf5, 0xf7, 0xfa),
 		theme.ColorNameButton:              nr(0xea, 0xee, 0xf4),
-		theme.ColorNameDisabled:            nr(0x9a, 0xa6, 0xb8),
+		theme.ColorNameDisabled:            nr(0x5f, 0x6e, 0x85),
 		theme.ColorNameDisabledButton:      nr(0xf0, 0xf2, 0xf6),
 		theme.ColorNameError:               nr(0xdc, 0x26, 0x26),
 		theme.ColorNameForeground:          nr(0x0f, 0x17, 0x2a),
@@ -85,7 +85,7 @@ func (t *nasTheme) loadDark() {
 	t.set(map[fyne.ThemeColorName]color.Color{
 		theme.ColorNameBackground:          nr(0x0b, 0x12, 0x20),
 		theme.ColorNameButton:              nr(0x1c, 0x27, 0x3d),
-		theme.ColorNameDisabled:            nr(0x50, 0x5e, 0x78),
+		theme.ColorNameDisabled:            nr(0x80, 0x90, 0xab),
 		theme.ColorNameDisabledButton:      nr(0x16, 0x1f, 0x31),
 		theme.ColorNameError:               nr(0xf8, 0x71, 0x71),
 		theme.ColorNameForeground:          nr(0xe6, 0xeb, 0xf3),

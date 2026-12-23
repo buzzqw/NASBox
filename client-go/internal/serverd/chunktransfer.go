@@ -85,7 +85,7 @@ func cmdChunkPutCompressed(ctx *Context) error {
 		return err
 	}
 	quotaLimit := ctx.chunkQuotaLimitBytes()
-	quotaCurrent, err := chunkQuotaCurrent(store, quotaLimit)
+	quotaCurrent, err := ctx.chunkRoom(store)
 	if err != nil {
 		return err
 	}

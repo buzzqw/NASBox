@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -208,11 +209,14 @@ func usage() {
 }
 
 func bootstrapConfig(cfg *config.Config) error {
-	client := remote.New(cfg)
+	return bootstrapWith(remote.New(cfg), cfg, cfg.LocalRoot())
+}
+
+func bootstrapWith(client *remote.Client, cfg *config.Config, localRoot string) error {
 	if err := client.Bootstrap(); err != nil {
 		return err
 	}
-	return repository.Bind(cfg.LocalRoot(), cfg.RepositoryID())
+	return repository.Bind(localRoot, cfg.RepositoryID())
 }
 
 // startupUpdateRecovery runs before gui/sync so an interrupted update is
@@ -1572,27 +1576,54 @@ func virtualMount(args []string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := bootstrapConfig(cfg); err != nil {
-		fmt.Fprintln(os.Stderr, "bootstrap NAS fallito:", err)
-		os.Exit(1)
+	// Probe the routes once: with the NAS off the mount must not also wait
+	// for the SSH timeout before falling back to the saved index.
+	client, routeErr := remote.NewResolved(cfg)
+	if routeErr != nil {
+		client = remote.NewWithConnection(cfg, remote.Connection{Host: cfg.String("nas_lan")})
 	}
-	client := remote.New(cfg)
-	// Read the revision BEFORE the full export (runner's rule): the
-	// cursor may lag the snapshot but must never jump ahead of it.
-	lastRev := 0
-	if status, statusErr := client.JournalStatus(); statusErr == nil {
-		lastRev, _ = strconv.Atoi(status["MANIFEST_REVISION"])
-	}
-	raw, err := client.ManifestExport("")
+	syncedRoot := cfg.LocalRoot() // read-only mode repoints local_root below
+	indexPath := filepath.Join(virtualStateDir(), "virtual-index.json.gz")
+	manifest, lastRev, startedOffline, err := initialVirtualManifest(func() (map[string]classify.RemoteState, int, error) {
+		if routeErr != nil {
+			return nil, 0, routeErr
+		}
+		if err := bootstrapWith(client, cfg, syncedRoot); err != nil {
+			return nil, 0, fmt.Errorf("bootstrap NAS fallito: %w", err)
+		}
+		// Read the revision BEFORE the full export (runner's rule): the
+		// cursor may lag the snapshot but must never jump ahead of it.
+		revision := 0
+		if status, statusErr := client.JournalStatus(); statusErr == nil {
+			revision, _ = strconv.Atoi(status["MANIFEST_REVISION"])
+		}
+		raw, err := client.ManifestExport("")
+		if err != nil {
+			return nil, 0, fmt.Errorf("manifest NAS non disponibile: %w", err)
+		}
+		parsed, err := remote.ParseManifest(raw)
+		if err != nil {
+			return nil, 0, fmt.Errorf("manifest NAS non valido: %w", err)
+		}
+		return parsed, revision, nil
+	}, indexPath, cfg.RepositoryID())
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "manifest NAS non disponibile:", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	manifest, err := remote.ParseManifest(raw)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "manifest NAS non valido:", err)
-		os.Exit(1)
+	savedIndex := newVirtualIndex(indexPath, cfg.RepositoryID())
+	if !startedOffline {
+		savedIndex.Update(manifest, lastRev)
 	}
+	defer func() {
+		if err := savedIndex.Flush(); err != nil {
+			fmt.Fprintf(os.Stderr, "virtualfs: indice locale non salvato: %v\n", err)
+		}
+	}()
+	// offline makes opens of online-only files fail at once. It is cleared
+	// only when the index is aligned with the NAS again.
+	var offline atomic.Bool
+	offline.Store(startedOffline)
 	entriesFromManifest := func(m map[string]classify.RemoteState) []virtualfs.Entry {
 		out := make([]virtualfs.Entry, 0, len(m))
 		for p, st := range m {
@@ -1700,6 +1731,9 @@ func virtualMount(args []string) {
 			return engine.ExcludedPath(cfg, rel)
 		},
 		Fetch: func(rel string) error {
+			if offline.Load() {
+				return virtualfs.ErrOffline
+			}
 			return transfers.DownloadPath(rel)
 		},
 		OnMaterialized: func(rel string, e virtualfs.Entry) {
@@ -1820,6 +1854,21 @@ func virtualMount(args []string) {
 		}
 		return strconv.Atoi(status["MANIFEST_REVISION"])
 	}
+	// The first snapshot after an offline start must not drop local copies.
+	rebase := startedOffline
+	apply := func(next map[string]classify.RemoteState, revision int) error {
+		replace := fsys.Refresh
+		if rebase {
+			replace = fsys.Rebase
+		}
+		if err := replace(entriesFromManifest(next)); err != nil {
+			return err
+		}
+		rebase = false
+		manifest, lastRev = next, revision
+		savedIndex.Update(next, revision)
+		return nil
+	}
 	reloadFull := func() {
 		revBefore, err := statusRev()
 		if err != nil {
@@ -1836,13 +1885,46 @@ func virtualMount(args []string) {
 			fmt.Fprintf(os.Stderr, "virtualfs: refresh (parse): %v\n", err)
 			return
 		}
-		if err := fsys.Refresh(entriesFromManifest(parsed)); err != nil {
+		if err := apply(parsed, revBefore); err != nil {
 			fmt.Fprintf(os.Stderr, "virtualfs: refresh (indice): %v\n", err)
+		}
+	}
+	setOffline := func(value bool) {
+		if offline.Swap(value) == value {
 			return
 		}
-		manifest = parsed
-		lastRev = revBefore
+		if value {
+			fmt.Fprintln(os.Stderr, "virtualfs: NAS non raggiungibile, restano disponibili i file su questo PC")
+		} else {
+			fmt.Println("virtualfs: NAS di nuovo raggiungibile, indice aggiornato")
+		}
 	}
+	// reconnect looks for a working route (LAN, WAN, bastion) and, after an
+	// offline start, repeats the repository checks skipped at mount time.
+	bootstrapped := !startedOffline
+	reconnect := func() bool {
+		if _, _, err := client.RefreshConnection(); err != nil {
+			return false
+		}
+		if !bootstrapped {
+			if err := bootstrapWith(client, cfg, syncedRoot); err != nil {
+				fmt.Fprintf(os.Stderr, "virtualfs: riconnessione: %v\n", err)
+				return false
+			}
+			bootstrapped = true
+		}
+		return true
+	}
+	pause := func(wait time.Duration) bool {
+		select {
+		case <-done:
+			return false
+		case <-time.After(wait):
+			return true
+		}
+	}
+	const offlineRetry = 15 * time.Second
+	const errorRetry = 5 * time.Second // WaitForRevision returns at once while behind
 	go func() {
 		// Wake on the NAS change feed (same primitive the sync engine uses)
 		// so a remote change reaches the mount within a second or two; if
@@ -1854,31 +1936,58 @@ func virtualMount(args []string) {
 				return
 			default:
 			}
-			wait, waitErr := client.WaitForRevision(lastRev, 55)
-			if waitErr != nil {
-				select {
-				case <-done:
+			if !bootstrapped && !reconnect() {
+				if !pause(offlineRetry) {
 					return
-				case <-time.After(time.Duration(refreshSeconds) * time.Second):
 				}
-			} else if wait.Result == "TIMEOUT" {
+				continue
+			}
+			// Coming back from offline the revision is compared right away.
+			if !offline.Load() {
+				wait, waitErr := client.WaitForRevision(lastRev, 55)
+				if waitErr != nil {
+					if !reconnect() {
+						setOffline(true)
+					} else if !pause(time.Duration(refreshSeconds) * time.Second) {
+						return
+					}
+				} else if wait.Result == "TIMEOUT" {
+					continue
+				}
+			}
+			if offline.Load() && !reconnect() {
+				if !pause(offlineRetry) {
+					return
+				}
 				continue
 			}
 			rev, err := statusRev()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "virtualfs: refresh (stato): %v\n", err)
+				if !pause(errorRetry) {
+					return
+				}
 				continue
 			}
 			if rev == lastRev {
+				setOffline(false)
 				continue
 			}
 			if rev < lastRev {
 				reloadFull()
+				if lastRev == rev {
+					setOffline(false)
+				} else if !pause(errorRetry) {
+					return
+				}
 				continue
 			}
 			raw, err := client.ManifestExport(strconv.Itoa(lastRev))
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "virtualfs: refresh (delta): %v\n", err)
+				if !pause(errorRetry) {
+					return
+				}
 				continue
 			}
 			delta, err := remote.ParseManifestDelta(raw)
@@ -1890,12 +1999,12 @@ func virtualMount(args []string) {
 			if delta.FallbackFull {
 				// The delta payload already is the complete replacement.
 				merged := remote.MergeDelta(nil, delta)
-				if err := fsys.Refresh(entriesFromManifest(merged)); err != nil {
+				if err := apply(merged, int(delta.CurrentRevision)); err != nil {
 					fmt.Fprintf(os.Stderr, "virtualfs: refresh (indice): %v\n", err)
-					continue
+					if !pause(errorRetry) {
+						return
+					}
 				}
-				manifest = merged
-				lastRev = int(delta.CurrentRevision)
 				continue
 			}
 			if delta.BaseRevision != int64(lastRev) {
@@ -1903,12 +2012,14 @@ func virtualMount(args []string) {
 				continue
 			}
 			merged := remote.MergeDelta(manifest, delta)
-			if err := fsys.Refresh(entriesFromManifest(merged)); err != nil {
+			if err := apply(merged, rev); err != nil {
 				fmt.Fprintf(os.Stderr, "virtualfs: refresh (indice): %v\n", err)
+				if !pause(errorRetry) {
+					return
+				}
 				continue
 			}
-			manifest = merged
-			lastRev = rev
+			setOffline(false)
 		}
 	}()
 

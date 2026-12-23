@@ -809,7 +809,7 @@
   },
   "conflicts.notice": {
     "en": "When two versions change at the same time NASBox keeps both. Choose which version should keep the original name; the discarded one goes to local history and can be restored.",
-    "it": "Quando due versioni cambiano contemporaneamente NASBox conserva entrambe. Scegli qui quale versione deve restare al nome originale; quella scartata finira' nello storico locale e potra' essere ripristinata."
+    "it": "Quando due versioni cambiano contemporaneamente NASBox conserva entrambe. Scegli qui quale versione deve restare al nome originale; quella scartata finirà nello storico locale e potrà essere ripristinata."
   },
   "conflicts.open_btn": {
     "en": "Open",
@@ -937,7 +937,7 @@
   },
   "conflicts.resolve_done_body": {
     "en": "The selected version was kept; the others are in local history.",
-    "it": "La versione scelta e' stata mantenuta; le altre sono nello storico locale."
+    "it": "La versione scelta è stata mantenuta; le altre sono nello storico locale."
   },
   "conflicts.resolve_done_title": {
     "en": "Conflict resolved",
@@ -2077,7 +2077,7 @@
   },
   "main_window.tab_browse_tooltip": {
     "en": "Browse the NAS folder as it is right now, download, rename, or delete files and folders.",
-    "it": "Naviga la cartella sul NAS cosi' com'e' adesso, scarica, rinomina o elimina file e cartelle."
+    "it": "Naviga la cartella sul NAS così com'è adesso, scarica, rinomina o elimina file e cartelle."
   },
   "main_window.tab_conflicts": {
     "en": "Conflicts",
@@ -3217,7 +3217,7 @@
   },
   "settings.multiplexing_checkbox": {
     "en": "Reuse a single SSH connection (lighter on the NAS)",
-    "it": "Riutilizza una sola connessione SSH (piu' leggero sul NAS)"
+    "it": "Riutilizza una sola connessione SSH (più leggero sul NAS)"
   },
   "settings.multiplexing_tooltip": {
     "en": "SSH multiplexing (ControlMaster): the many short commands of a sync cycle share one authenticated connection instead of opening a new one each time. Cuts handshakes and, on the NAS, sshd/shell forks. Disable only if your SSH setup or a bastion rejects it.",
@@ -5211,6 +5211,46 @@
     "en": "Remote path",
     "it": "Percorso remoto"
   },
+  "ui.file.folder_menu_hint": {
+    "en": "More actions for this folder",
+    "it": "Altre azioni su questa cartella"
+  },
+  "ui.file.more": {
+    "en": "More",
+    "it": "Altro"
+  },
+  "ui.file.more_hint": {
+    "en": "Rename, delete, keep on this PC, free up space",
+    "it": "Rinomina, elimina, tieni su questo PC, libera spazio"
+  },
+  "ui.file.goto": {
+    "en": "Go to path…",
+    "it": "Vai al percorso…"
+  },
+  "ui.file.folder_download": {
+    "en": "Download this folder",
+    "it": "Scarica questa cartella"
+  },
+  "ui.file.folder_pin": {
+    "en": "Keep this folder on this PC",
+    "it": "Tieni questa cartella sul PC"
+  },
+  "ui.file.folder_evict": {
+    "en": "Free up space: online only",
+    "it": "Libera spazio: solo online"
+  },
+  "ui.file.goto_title": {
+    "en": "Go to path",
+    "it": "Vai al percorso"
+  },
+  "ui.file.goto_open": {
+    "en": "Open",
+    "it": "Apri"
+  },
+  "ui.file.goto_field": {
+    "en": "NAS folder",
+    "it": "Cartella NAS"
+  },
   "ui.file.download_path_hint": {
     "en": "File or folder path relative to the NASBox root",
     "it": "Percorso file o cartella relativo alla radice NASBox"
@@ -7052,7 +7092,7 @@
     "en": "What needs you"
   },
   "ui.needs.hint": {
-    "it": "Qui c'e' solo cio' che aspetta una tua decisione.",
+    "it": "Qui c'è solo ciò che aspetta una tua decisione.",
     "en": "Only what awaits your decision appears here."
   },
   "ui.needs.conflicts": {

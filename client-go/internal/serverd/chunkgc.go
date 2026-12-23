@@ -22,7 +22,10 @@ import (
 //     ancora pubblicato ha chunk ma non ancora il meta);
 //   - un meta-file è "vivo" se il suo digest compare nel manifest vivo, oppure
 //     se è recente;
-//   - se uno snapshot o un meta recente non si legge, non si cancella nulla.
+//   - se uno snapshot o un meta recente non si legge, non si cancella nulla;
+//   - vicino alla quota (CHUNK_MAX_MB) anche i chunk dei file vivi si possono
+//     togliere, dal meno usato: i byte restano nell'albero e `--chunk-ingest`
+//     li rimette nello store alla prossima richiesta.
 //
 // `--chunk-has` aggiorna la data dei chunk che trova, così un chunk riusato da
 // un client non può essere raccolto tra "ce l'hai?" e la pubblicazione.
@@ -31,7 +34,40 @@ import (
 const DefaultChunkGrace = 24 * time.Hour
 
 // touchInterval evita di riscrivere la data di un chunk già toccato di recente.
-const touchInterval = time.Hour
+const touchInterval = 10 * time.Minute
+
+// evictGrace protegge dall'eviction ciò che un client sta usando adesso: deve
+// restare ben sopra touchInterval, altrimenti un chunk appena confermato da
+// `--chunk-has` potrebbe sparire prima della pubblicazione.
+const evictGrace = time.Hour
+
+// Sopra evictHighPercent della quota si scende fino a evictLowPercent, così
+// gli upload trovano spazio e l'eviction non riparte a ogni passata.
+const (
+	evictHighPercent = 90
+	evictLowPercent  = 75
+)
+
+// chunkGCBudget is the size a GC pass should reach for the given usage.
+func chunkGCBudget(current, limit int64) int64 {
+	if limit > 0 && current > limit*evictHighPercent/100 {
+		return limit * evictLowPercent / 100
+	}
+	return limit
+}
+
+// chunkGCBudget applies the thresholds to the store as it is now.
+func (c *Context) chunkGCBudget(store *ChunkStore) (int64, error) {
+	limit := c.chunkQuotaLimitBytes()
+	if limit <= 0 {
+		return 0, nil
+	}
+	_, current, err := store.Stats()
+	if err != nil {
+		return 0, err
+	}
+	return chunkGCBudget(current, limit), nil
+}
 
 // Touch segna un chunk come usato adesso. Gli errori sono ignorati: è solo una
 // protezione in più contro la GC.
@@ -257,6 +293,11 @@ func (s *ChunkStore) GC(opts GCOptions) (GCReport, error) {
 				}
 			}
 		}
+		if remaining := totalBytes - report.BytesFreed; remaining > opts.MaxBytes {
+			if err := s.evictLive(opts, metas, now, remaining-opts.MaxBytes, &report); err != nil {
+				return report, err
+			}
+		}
 		report.BytesAfter = totalBytes - report.BytesFreed
 		report.QuotaBlocked = report.BytesFreed < target
 	}
@@ -277,6 +318,81 @@ func (s *ChunkStore) GC(opts GCOptions) (GCReport, error) {
 		s.removeEmptyPrefixes()
 	}
 	return report, nil
+}
+
+// evictLive toglie dalla cache i file vivi usati meno di recente finché non ha
+// liberato need byte. Il meta va via prima dei suoi chunk: un'interruzione
+// lascia chunk orfani (raccolti dopo), mai un meta che promette chunk assenti.
+func (s *ChunkStore) evictLive(opts GCOptions, metas map[string]os.FileInfo, now time.Time, need int64, report *GCReport) error {
+	old := func(info os.FileInfo) bool { return now.Sub(info.ModTime()) >= evictGrace }
+	references, err := s.snapshotReferences()
+	if err != nil {
+		return err
+	}
+	type liveFile struct {
+		digest string
+		used   time.Time
+		chunks []string
+	}
+	files := []liveFile{}
+	for digest, info := range metas {
+		chunks, loadErr := s.LoadFileMeta(digest)
+		if loadErr != nil {
+			continue
+		}
+		for _, chunk := range chunks {
+			references[chunk]++
+		}
+		if opts.Live[digest] && old(info) {
+			files = append(files, liveFile{digest: digest, used: info.ModTime(), chunks: chunks})
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].used.Before(files[j].used) })
+	var freed int64
+	for _, file := range files {
+		if freed >= need {
+			return nil
+		}
+		report.MetasRemoved++
+		if !opts.DryRun {
+			if err := os.Remove(s.fileMetaPath(file.digest)); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+		for _, chunk := range file.chunks {
+			references[chunk]--
+			if references[chunk] > 0 || !isDigest(chunk) {
+				continue
+			}
+			path := s.objectPath(chunk)
+			info, statErr := os.Stat(path)
+			if statErr != nil || !old(info) {
+				continue
+			}
+			if !opts.DryRun {
+				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+					return err
+				}
+			}
+			report.ObjectsRemoved++
+			report.BytesFreed += info.Size()
+			freed += info.Size()
+		}
+	}
+	return nil
+}
+
+// snapshotReferences conta i riferimenti degli snapshot, che valgono sempre.
+func (s *ChunkStore) snapshotReferences() (map[string]int, error) {
+	marked, err := s.snapshotChunks()
+	if err != nil {
+		return nil, err
+	}
+	references := make(map[string]int, len(marked))
+	for chunk := range marked {
+		references[chunk]++
+	}
+	return references, nil
 }
 
 func (s *ChunkStore) sweepTmp(now time.Time, grace time.Duration) int {
@@ -502,7 +618,10 @@ func cmdChunkGC(ctx *Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	maxBytes := parseConfigInt(ctx.Config["CHUNK_MAX_MB"], 0) * 1024 * 1024
+	maxBytes, err := ctx.chunkGCBudget(store)
+	if err != nil {
+		return err
+	}
 	report, err := withLowPriority(func() (GCReport, error) {
 		return store.GC(GCOptions{Live: live, Grace: grace, DryRun: dryRun, MaxBytes: maxBytes})
 	}, int(parseConfigInt(ctx.Config["CHUNK_SCRUB_NICE"], 10)))

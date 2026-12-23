@@ -11,6 +11,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -309,7 +310,6 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 	c.downloadPathEntry.OnSubmitted = func(string) { c.onDownloadPath() }
 	c.browseGoEntry = widget.NewEntry()
 	c.browseGoEntry.SetPlaceHolder(lt("Percorso NAS…", "NAS path…"))
-	c.browseGoEntry.OnSubmitted = func(text string) { c.onBrowseGo(text) }
 
 	c.browseDeleteBtn = plainButton(tr("browse.delete_btn", nil), theme.DeleteIcon(),
 		tr("browse.delete_tooltip", nil), widget.DangerImportance, c.onBrowseDelete, c.setHint)
@@ -338,23 +338,23 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 			c.appendAction(tr("browse.refresh_btn", nil))
 			c.refreshBrowse()
 		}, c.setHint)
-	downloadFolderBtn := newHintButton("", theme.FolderOpenIcon(),
-		tr("ui.file.download_path_hint", nil), widget.LowImportance, c.onDownloadPath, c.setHint)
-	pinFolderBtn := newHintButton("", theme.DownloadIcon(),
-		tr("ui.virtual.pin_hint", nil), widget.LowImportance, c.onBrowseFolderPin, c.setHint)
-	evictFolderBtn := newHintButton("", theme.StorageIcon(),
-		tr("ui.virtual.evict_hint", nil), widget.LowImportance, c.onBrowseFolderEvict, c.setHint)
+	var folderMenuBtn, fileMenuBtn *tipButton
+	folderMenuBtn = plainButton("", theme.MoreHorizontalIcon(),
+		tr("ui.file.folder_menu_hint", nil),
+		widget.LowImportance, func() { showMenuBelow(folderMenuBtn, c.browseFolderMenu()) }, c.setHint)
+	fileMenuBtn = plainButton(tr("ui.file.more", nil), theme.MoreHorizontalIcon(),
+		tr("ui.file.more_hint", nil),
+		widget.LowImportance, func() { showMenuBelow(fileMenuBtn, c.browseMoreMenu()) }, c.setHint)
 
-	// Two rows: where am I (navigation) and what can I do with the selection.
-	// The text path and the "remote path" box duplicated the breadcrumbs, and
-	// the folder download is now one button; the entry stays as hidden state.
+	// Two rows: where am I, and what can I do with the selected file. The
+	// second one only appears with a selection. Rare actions live in the two
+	// menus with their full name: a row of nine buttons needed a 1220 px
+	// window and three of them were unlabelled icons.
 	navigation := container.NewBorder(nil, nil, c.browseUpBtn,
-		container.NewHBox(minWidth(c.browseSortSelect(), 200), minWidth(c.browseGoEntry, 180),
-			downloadFolderBtn, pinFolderBtn, evictFolderBtn, refreshBtn), c.breadcrumbs)
-	selection := container.NewBorder(nil, nil, nil,
-		container.NewHBox(c.browseVersionsBtn, c.browseRenameBtn, c.browseDeleteBtn,
-			c.browseDownloadBtn, c.browseUploadBtn, c.browsePinBtn, c.browseEvictBtn),
-		c.browseSelectedLabel)
+		container.NewHBox(minWidth(c.browseSortSelect(), 170), refreshBtn, folderMenuBtn, c.browseUploadBtn),
+		c.breadcrumbs)
+	c.browseActions = container.NewHBox(c.browseDownloadBtn, c.browseVersionsBtn, fileMenuBtn)
+	c.browseSelection = container.NewBorder(nil, nil, nil, c.browseActions, c.browseSelectedLabel)
 	c.conflictBannerLbl = widget.NewLabel("")
 	c.conflictBannerLbl.Wrapping = fyne.TextWrapWord
 	c.conflictBanner = container.NewBorder(nil, nil,
@@ -368,7 +368,7 @@ func (c *clientApp) buildBrowsePane() fyne.CanvasObject {
 		c.sectionTitle("", tr("ui.file.browse_note", nil)),
 		c.conflictBanner,
 		navigation,
-		selection,
+		c.browseSelection,
 	}
 	if c.ghost {
 		note := widget.NewLabel(lt("Modalità consultazione: il NAS non viene sincronizzato in automatico. Scarica e carica solo quello che ti serve.",
@@ -619,7 +619,77 @@ func (c *clientApp) updateBreadcrumbs() {
 	}
 }
 
+// showMenuBelow opens a menu right under the button that was pressed.
+func showMenuBelow(button *tipButton, items []*fyne.MenuItem) {
+	app := fyne.CurrentApp()
+	if app == nil || app.Driver() == nil || len(items) == 0 {
+		return
+	}
+	canvas := app.Driver().CanvasForObject(button)
+	if canvas == nil {
+		return
+	}
+	position := app.Driver().AbsolutePositionForObject(button)
+	widget.NewPopUpMenu(fyne.NewMenu("", items...), canvas).
+		ShowAtPosition(position.AddXY(0, button.Size().Height))
+}
+
+// browseMoreMenu lists the less frequent actions on the selected file. Each
+// entry follows the enabled state of its button, which the transfer code
+// already keeps up to date.
+func (c *clientApp) browseMoreMenu() []*fyne.MenuItem {
+	entry := func(button *tipButton, action func()) *fyne.MenuItem {
+		item := fyne.NewMenuItemWithIcon(button.Text, button.Icon, action)
+		item.Disabled = button.Disabled()
+		return item
+	}
+	items := []*fyne.MenuItem{entry(c.browseRenameBtn, c.onBrowseRename)}
+	if c.cfg.Bool("virtual_files") {
+		items = append(items, entry(c.browsePinBtn, c.onBrowsePin), entry(c.browseEvictBtn, c.onBrowseEvict))
+	}
+	return append(items, fyne.NewMenuItemSeparator(), entry(c.browseDeleteBtn, c.onBrowseDelete))
+}
+
+// browseFolderMenu lists the actions on the folder being browsed.
+func (c *clientApp) browseFolderMenu() []*fyne.MenuItem {
+	items := []*fyne.MenuItem{
+		fyne.NewMenuItemWithIcon(tr("ui.file.goto", nil), theme.SearchIcon(), c.askBrowsePath),
+		fyne.NewMenuItemWithIcon(tr("ui.file.folder_download", nil), theme.DownloadIcon(), c.onDownloadPath),
+	}
+	if c.cfg.Bool("virtual_files") {
+		items = append(items,
+			fyne.NewMenuItemWithIcon(tr("ui.file.folder_pin", nil), theme.ComputerIcon(), c.onBrowseFolderPin),
+			fyne.NewMenuItemWithIcon(tr("ui.file.folder_evict", nil), theme.StorageIcon(), c.onBrowseFolderEvict))
+	}
+	return items
+}
+
+func (c *clientApp) askBrowsePath() {
+	c.browseGoEntry.SetText(c.browsePath)
+	form := dialog.NewForm(tr("ui.file.goto_title", nil), tr("ui.file.goto_open", nil), tr("ui.action.cancel_short", nil),
+		[]*widget.FormItem{widget.NewFormItem(tr("ui.file.goto_field", nil), c.browseGoEntry)},
+		func(ok bool) {
+			if ok {
+				c.onBrowseGo(c.browseGoEntry.Text)
+			}
+		}, c.window)
+	form.Resize(fyne.NewSize(480, 180))
+	form.Show()
+}
+
 func (c *clientApp) updateBrowseSelection() {
+	if c.browseSelection != nil {
+		if c.selectedBrowse != "" {
+			c.browseActions.Show()
+		} else {
+			c.browseActions.Hide()
+		}
+		if c.selectedBrowse != "" || c.downloadNotice != "" {
+			c.browseSelection.Show()
+		} else {
+			c.browseSelection.Hide()
+		}
+	}
 	if c.browseSelectedLabel != nil {
 		switch {
 		case c.downloadNotice != "":

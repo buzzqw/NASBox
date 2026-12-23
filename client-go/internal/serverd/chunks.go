@@ -271,6 +271,42 @@ func chunkQuotaCurrent(store *ChunkStore, limit int64) (int64, error) {
 	return current, nil
 }
 
+// chunkRoomInterval limita quanto spesso un upload può avviare una pulizia:
+// con lo store pieno di dati non rimovibili ogni blocco la ripeterebbe.
+const chunkRoomInterval = 5 * time.Minute
+
+// chunkRoom reports the store usage for an upload, making room first when the
+// store is close to its quota. Without this, a store filled by cached live
+// files rejected every upload until the nightly pass.
+func (c *Context) chunkRoom(store *ChunkStore) (int64, error) {
+	limit := c.chunkQuotaLimitBytes()
+	current, err := chunkQuotaCurrent(store, limit)
+	if limit <= 0 || current <= limit*evictHighPercent/100 {
+		return current, err
+	}
+	stamp := filepath.Join(c.StateDir, "chunk-room.stamp")
+	if !stampOlderThan(stamp, chunkRoomInterval) {
+		return current, err
+	}
+	touchStamp(stamp)
+	live, liveErr := c.liveDigests()
+	if liveErr != nil {
+		c.logEvent("chunk_gc_error", map[string]any{"error": liveErr.Error()})
+		return current, err
+	}
+	report, gcErr := store.GC(GCOptions{Live: live, Grace: DefaultChunkGrace, MaxBytes: chunkGCBudget(current, limit)})
+	if gcErr != nil {
+		c.logEvent("chunk_gc_error", map[string]any{"error": gcErr.Error()})
+		return current, err
+	}
+	c.logEvent("chunk_gc", map[string]any{
+		"objects_removed": report.ObjectsRemoved, "bytes_freed": report.BytesFreed,
+		"metas_removed": report.MetasRemoved, "bytes_before": report.BytesBefore,
+		"bytes_after": report.BytesAfter, "quota_triggered": true, "on_upload": true,
+	})
+	return chunkQuotaCurrent(store, limit)
+}
+
 func chunkQuotaExceeded(current, addedNew, limit int64) bool {
 	return limit > 0 && current+addedNew > limit
 }
@@ -435,6 +471,18 @@ func (s *ChunkStore) SaveFileMeta(digest string, chunks []string) error {
 		return err
 	}
 	return os.Rename(name, s.fileMetaPath(digest))
+}
+
+// touchFileMeta marks a file's chunks as in use, so eviction takes the least
+// recently requested files and never one a client is downloading.
+func (s *ChunkStore) touchFileMeta(digest string) {
+	path := s.fileMetaPath(digest)
+	info, err := os.Stat(path)
+	if err != nil || time.Since(info.ModTime()) < touchInterval {
+		return
+	}
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
 }
 
 func (s *ChunkStore) LoadFileMeta(digest string) ([]string, error) {

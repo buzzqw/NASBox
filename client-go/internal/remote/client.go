@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -39,6 +40,11 @@ type Client struct {
 
 	mu   sync.RWMutex
 	conn Connection
+
+	// Last successful pin check, reused by reads (see ValidateHostKeyPinForRead).
+	pinMu sync.Mutex
+	pinOK string
+	pinAt time.Time
 }
 
 // New builds a client on the route that actually works. A plain LAN setup (the
@@ -687,8 +693,9 @@ var leaseHeartbeatInterval = 30 * time.Second
 func startLeaseHeartbeat(stdin io.WriteCloser) func() {
 	stop := make(chan struct{})
 	var stopOnce sync.Once
+	interval := leaseHeartbeatInterval // read here: tests restore it later
 	go func() {
-		ticker := time.NewTicker(leaseHeartbeatInterval)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		// The first frame goes out at once: the lease must be covered by the
 		// watchdog from the moment it is granted.
@@ -1477,6 +1484,32 @@ func validatePinForHost(ctx context.Context, content []byte, host string, port i
 	)
 }
 
+// pinReadTTL is how long a successful pin check covers later reads.
+const pinReadTTL = 10 * time.Minute
+
+// ValidateHostKeyPinForRead is ValidateHostKeyPin for downloads: opening many
+// small online-only files must not pay a full ssh-keyscan each. The check only
+// produces a clearer error, ssh enforces the pin on every connection. Failures
+// are never remembered, and a changed route or pin file is checked again.
+func (c *Client) ValidateHostKeyPinForRead(ctx context.Context) error {
+	if !c.cfg.Bool("ssh_host_key_pinned") && !c.cfg.Bool("ssh_jump_key_pinned") {
+		return nil
+	}
+	content, _ := os.ReadFile(expandHome(strings.TrimSpace(c.cfg.String("ssh_known_hosts"))))
+	conn := c.Connection()
+	key := fmt.Sprintf("%s|%d|%t|%x", conn.Host, sshPort(c.cfg), conn.ViaJump, sha256.Sum256(content))
+	c.pinMu.Lock()
+	defer c.pinMu.Unlock()
+	if c.pinOK == key && time.Since(c.pinAt) < pinReadTTL {
+		return nil
+	}
+	if err := c.ValidateHostKeyPin(ctx); err != nil {
+		return err
+	}
+	c.pinOK, c.pinAt = key, time.Now()
+	return nil
+}
+
 // ValidateHostKeyPin must run before any mutating remote operation. SSH itself
 // already refuses a changed key when StrictHostKeyChecking=yes, but this
 // preflight turns a misconfigured/mismatched pin into an explicit, actionable
@@ -1501,7 +1534,15 @@ func (c *Client) ValidateHostKeyPin(ctx context.Context) error {
 	}
 	builder := c.Builder()
 	if pinNAS {
-		if err := validatePinForHost(ctx, content, builder.conn.Host, sshPort(c.cfg)); err != nil {
+		host, port := builder.conn.Host, sshPort(c.cfg)
+		if builder.conn.ViaJump {
+			// The NAS LAN address is only reachable from the bastion, so a
+			// direct keyscan always fails. The pin still holds: ssh runs with
+			// StrictHostKeyChecking=yes against this same known_hosts.
+			if len(bytes.TrimSpace(pinnedLinesForHost(content, host, port))) == 0 {
+				return fmt.Errorf("nessuna chiave pinned per %s:%d nel known_hosts", host, port)
+			}
+		} else if err := validatePinForHost(ctx, content, host, port); err != nil {
 			return err
 		}
 	}

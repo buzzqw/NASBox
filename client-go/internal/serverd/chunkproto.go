@@ -85,7 +85,7 @@ func cmdChunkPutBatch(ctx *Context) error {
 		return err
 	}
 	quotaLimit := ctx.chunkQuotaLimitBytes()
-	quotaCurrent, err := chunkQuotaCurrent(store, quotaLimit)
+	quotaCurrent, err := ctx.chunkRoom(store)
 	if err != nil {
 		return err
 	}
@@ -181,6 +181,7 @@ func cmdFileChunks(ctx *Context, args []string) error {
 		fmt.Print("FILE_CHUNKS_V1\x00MISS\x00")
 		return nil
 	}
+	store.touchFileMeta(fields[1])
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
 	fmt.Fprintf(out, "FILE_CHUNKS_V1\x00%s\x00%s\x00%s\x00%d\x00", fields[1], fields[2], fields[3], len(chunks))

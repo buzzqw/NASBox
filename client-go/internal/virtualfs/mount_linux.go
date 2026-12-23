@@ -219,7 +219,7 @@ func (n *vnode) Open(ctx context.Context, flags uint32) (vfs.FileHandle, uint32,
 	if backing == nil {
 		// Virtual-only: materialize before serving (read or write).
 		if _, err := n.fs.EnsureCachedBounded(n.rel, MaterializeTimeout); err != nil {
-			return nil, 0, syscall.EIO
+			return nil, 0, fetchErrno(err)
 		}
 	}
 	osFlags := 0
@@ -361,7 +361,7 @@ func (n *vnode) Unlink(ctx context.Context, name string) syscall.Errno {
 		// this client tracks; purely virtual entries stay a mount-local
 		// tombstone until the next index refresh).
 		if _, err := n.fs.EnsureCachedBounded(rel, MaterializeTimeout); err != nil {
-			return syscall.EIO
+			return fetchErrno(err)
 		}
 	}
 	if n.fs.onUnlink != nil {
@@ -450,7 +450,7 @@ func (n *vnode) Rename(ctx context.Context, name string, newParent vfs.InodeEmbe
 		// Materialize the subtree so the backing rename is complete.
 		if srcBacking == nil {
 			if err := n.fs.MaterializeTreeBounded(srcRel, MaterializeTimeout); err != nil {
-				return syscall.EIO
+				return fetchErrno(err)
 			}
 			if err := os.MkdirAll(n.fs.BackingPath(srcRel), 0o755); err != nil {
 				return vfs.ToErrno(err)
@@ -458,7 +458,7 @@ func (n *vnode) Rename(ctx context.Context, name string, newParent vfs.InodeEmbe
 		}
 	} else if srcBacking == nil {
 		if _, err := n.fs.EnsureCachedBounded(srcRel, MaterializeTimeout); err != nil {
-			return syscall.EIO
+			return fetchErrno(err)
 		}
 	}
 	srcPath := n.fs.BackingPath(srcRel)
@@ -493,7 +493,7 @@ func (n *vnode) Setattr(ctx context.Context, f vfs.FileHandle, in *fuse.SetAttrI
 		// first so the change lands on real bytes.
 		if in.Valid&(fuse.FATTR_SIZE|fuse.FATTR_MTIME|fuse.FATTR_ATIME|fuse.FATTR_MTIME_NOW|fuse.FATTR_ATIME_NOW) != 0 {
 			if _, err := n.fs.EnsureCachedBounded(n.rel, MaterializeTimeout); err != nil {
-				return syscall.EIO
+				return fetchErrno(err)
 			}
 			applyToBacking = true
 		}
