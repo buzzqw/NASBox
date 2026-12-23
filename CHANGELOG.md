@@ -4,6 +4,14 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+- **Un file appena eliminato non riappare più nella cartella virtuale.** Se la
+  cancellazione avveniva pochi secondi dopo una modifica da un altro PC, l'arrivo
+  di quella modifica nell'indice la annullava: il file ricompariva e veniva
+  ricaricato sul NAS. Lo stesso succedeva se un download in background finiva
+  dopo la cancellazione. Ora il file resta nascosto finché il NAS non conferma;
+  se la conferma non arriva entro 2 minuti la versione più recente torna
+  visibile.
+
 ## 1.45.1 - 2026-12-23
 
 Client 1.45.1 e server 3.46.0.

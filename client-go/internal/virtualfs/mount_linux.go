@@ -260,9 +260,14 @@ func (n *vnode) Create(ctx context.Context, name string, flags uint32, mode uint
 	if n.fs.ExcludedPath(rel) {
 		return nil, nil, 0, syscall.EACCES
 	}
-	if n.fs.IsDeleted(rel) {
-		n.fs.ClearDeleted(rel)
+	// Deleted and created again while its download was running: the old
+	// bytes must be gone before the new file is written.
+	unlock, err := n.fs.lockPath(rel, MaterializeTimeout)
+	if err != nil {
+		return nil, nil, 0, fetchErrno(err)
 	}
+	defer unlock()
+	n.fs.ClearDeleted(rel)
 	backing := n.fs.BackingPath(rel)
 	if err := os.MkdirAll(filepath.Dir(backing), 0o755); err != nil {
 		return nil, nil, 0, vfs.ToErrno(err)

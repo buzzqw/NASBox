@@ -102,6 +102,20 @@ type meta struct {
 }
 
 // FS is the mounted filesystem state.
+// tombstoneGrace is how long a file deleted here stays hidden although the
+// index received another version of it. Usually that version is the last edit
+// arriving late, and the deletion is confirmed within seconds; if it never is,
+// the file must become visible again. A variable so tests can shorten it.
+var tombstoneGrace = 2 * time.Minute
+
+// tombstone is a deletion made through the mount and not yet confirmed by the
+// index.
+type tombstone struct {
+	digest     string // indexed digest at deletion time
+	at         time.Time
+	superseded bool // the index now lists a different version
+}
+
 type FS struct {
 	backingDir     string
 	readOnly       bool
@@ -126,10 +140,9 @@ type FS struct {
 	openCount  map[string]int
 	lastAccess map[string]time.Time
 	// deleted remembers paths unlinked through the mount whose remote
-	// copy may still exist in the (stale) index snapshot: rel -> digest
-	// at deletion time. Refresh drops an entry when the remote digest
-	// changed (recreated elsewhere) .
-	deleted map[string]string
+	// copy may still exist in the (stale) index snapshot. Refresh drops an
+	// entry when the index no longer lists the path.
+	deleted map[string]tombstone
 
 	uid, gid uint32 // set by Mount on Linux (display ownership)
 }
@@ -161,7 +174,7 @@ func New(entries []Entry, opts Options) (*FS, error) {
 		pathLocks:      map[string]*sync.Mutex{},
 		openCount:      map[string]int{},
 		lastAccess:     map[string]time.Time{},
-		deleted:        map[string]string{},
+		deleted:        map[string]tombstone{},
 	}
 	if err := f.loadIndex(entries); err != nil {
 		return nil, err
@@ -260,10 +273,14 @@ func (f *FS) replaceIndex(entries []Entry, invalidate bool) error {
 			}
 		}
 	}
-	// Drop tombstones the remote no longer matches (recreated elsewhere).
-	for rel, digest := range f.deleted {
-		if m, ok := files[rel]; !ok || m.digest != digest {
+	// The deletion is confirmed when the path leaves the index. A different
+	// version is not a re-creation yet: see tombstoneGrace.
+	for rel, t := range f.deleted {
+		if m, ok := files[rel]; !ok {
 			delete(f.deleted, rel)
+		} else if m.digest != t.digest {
+			t.superseded = true
+			f.deleted[rel] = t
 		}
 	}
 	notify := f.notify
@@ -361,8 +378,14 @@ func (f *FS) Meta(rel string) (Entry, bool) {
 }
 
 func (f *FS) isDeletedLocked(rel string) bool {
-	_, ok := f.deleted[rel]
-	return ok
+	t, ok := f.deleted[rel]
+	if !ok || t.superseded && time.Since(t.at) > tombstoneGrace {
+		return false
+	}
+	// Bytes on this PC win: the engine restored the file (or it was created
+	// again) after the deletion.
+	_, err := os.Lstat(f.BackingPath(rel))
+	return err != nil
 }
 
 // ExcludedPath reports whether mutating rel is refused because the sync
@@ -383,7 +406,7 @@ func (f *FS) IsDeleted(rel string) bool {
 func (f *FS) MarkDeleted(rel string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.deleted[rel] = f.files[rel].digest
+	f.deleted[rel] = tombstone{digest: f.files[rel].digest, at: time.Now()}
 }
 
 // ClearDeleted removes a mount-local deletion tombstone (e.g. the
@@ -400,11 +423,12 @@ func (f *FS) ClearDeleted(rel string) {
 func (f *FS) MarkDeletedTree(rel string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.deleted[rel] = f.files[rel].digest
+	now := time.Now()
+	f.deleted[rel] = tombstone{digest: f.files[rel].digest, at: now}
 	prefix := rel + "/"
 	for p, m := range f.files {
 		if strings.HasPrefix(p, prefix) {
-			f.deleted[p] = m.digest
+			f.deleted[p] = tombstone{digest: m.digest, at: now}
 		}
 	}
 }
@@ -572,6 +596,18 @@ func (f *FS) EnsureCached(rel string) (string, error) {
 	lock := f.lockFor(rel)
 	lock.Lock()
 	defer lock.Unlock()
+	// Again under the lock: the wait may have been long. A
+	// tombstone that no longer hides the file is dropped, so that one found
+	// after the fetch is a new deletion.
+	f.mu.Lock()
+	deleted = f.isDeletedLocked(rel)
+	if !deleted {
+		delete(f.deleted, rel)
+	}
+	f.mu.Unlock()
+	if deleted {
+		return "", fmt.Errorf("virtualfs: %q non e un file dell indice", rel)
+	}
 	dst := f.BackingPath(rel)
 	if info, err := os.Stat(dst); err == nil && info.Mode().IsRegular() && f.localCopyUsable(info, m) {
 		f.touch(rel)
@@ -579,6 +615,14 @@ func (f *FS) EnsureCached(rel string) (string, error) {
 	}
 	if err := f.fetch(rel); err != nil {
 		return "", fmt.Errorf("virtualfs: download %s: %w", rel, err)
+	}
+	// Deleted while it was downloading: the bytes must not bring it back.
+	f.mu.Lock()
+	_, gone := f.deleted[rel]
+	f.mu.Unlock()
+	if gone {
+		_ = os.Remove(dst)
+		return "", fmt.Errorf("virtualfs: %q eliminato durante il download", rel)
 	}
 	info, err := os.Stat(dst)
 	if err != nil || !info.Mode().IsRegular() {
