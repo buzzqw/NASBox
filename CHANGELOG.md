@@ -4,6 +4,15 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+- **Corretta una perdita di modifiche nella cartella virtuale** (presente dalla
+  1.43.2). Se un file modificato su questo PC veniva seguito dall'elenco della
+  sua cartella prima dell'aggiornamento dell'indice, il precaricamento lo
+  scambiava per una copia vecchia (dimensione diversa) e lo sostituiva con la
+  versione del NAS. Ora un file già presente nella cartella sincronizzata non
+  viene mai riscaricato dal mount. Anche il salvataggio con file temporaneo e
+  rinomina attende un eventuale download in corso, che prima poteva
+  sovrascriverlo.
+
 ## 1.45.0 - 2026-12-23
 
 Client 1.45.0 e server 3.46.0.

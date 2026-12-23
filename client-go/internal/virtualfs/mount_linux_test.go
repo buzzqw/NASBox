@@ -5,6 +5,7 @@ package virtualfs
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -101,6 +102,7 @@ func TestMountReadWriteBackingSync(t *testing.T) {
 		},
 		calls: map[string]int{},
 	}
+	var unlinkedMu sync.Mutex // the hook runs on a FUSE goroutine
 	var unlinked []string
 	fsys, err := New([]Entry{
 		{Path: "docs/readme.txt", Size: 5, MTimeNS: 1700000000000000000},
@@ -108,6 +110,8 @@ func TestMountReadWriteBackingSync(t *testing.T) {
 		{Path: "del.txt", Size: 9, MTimeNS: 1700000000000000000},
 		{Path: "root.txt", Size: 3, MTimeNS: 1700000000000000000},
 	}, Options{BackingDir: backing, Fetch: fetch.fetch(backing), OnUnlink: func(rel string) {
+		unlinkedMu.Lock()
+		defer unlinkedMu.Unlock()
 		unlinked = append(unlinked, rel)
 	}})
 	if err != nil {
@@ -183,6 +187,8 @@ func TestMountReadWriteBackingSync(t *testing.T) {
 	}
 	// Engine-integrated unlink: no materialization fetch for del.txt, and
 	// the OnUnlink hook fired exactly once with its path.
+	unlinkedMu.Lock()
+	defer unlinkedMu.Unlock()
 	if len(unlinked) != 1 || unlinked[0] != "del.txt" {
 		t.Fatalf("OnUnlink calls: %v", unlinked)
 	}

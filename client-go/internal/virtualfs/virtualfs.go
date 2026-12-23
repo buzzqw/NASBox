@@ -517,6 +517,26 @@ func (f *FS) lockFor(rel string) *sync.Mutex {
 	return m
 }
 
+// localCopyUsable tells whether the file already on disk must be served as is.
+// Only the read-only mount owns a private cache, where a different size means
+// a stale copy. In the read-write mount the backing is the synced folder: a
+// size that differs from the index is an edit not uploaded yet, and fetching
+// the NAS copy would destroy it. Updating those files is up to the engine.
+func (f *FS) localCopyUsable(info os.FileInfo, m meta) bool {
+	return !f.separateCache || info.Size() == m.size
+}
+
+// lockPath waits for a running fetch of rel, at most timeout.
+func (f *FS) lockPath(rel string, timeout time.Duration) (func(), error) {
+	lock := f.lockFor(rel)
+	for deadline := time.Now().Add(timeout); !lock.TryLock(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return nil, ErrFetchTimeout
+		}
+	}
+	return lock.Unlock, nil
+}
+
 func hashBackingFile(p string) (string, int64, time.Time, error) {
 	file, err := os.Open(p)
 	if err != nil {
@@ -553,7 +573,7 @@ func (f *FS) EnsureCached(rel string) (string, error) {
 	lock.Lock()
 	defer lock.Unlock()
 	dst := f.BackingPath(rel)
-	if info, err := os.Stat(dst); err == nil && info.Mode().IsRegular() && info.Size() == m.size {
+	if info, err := os.Stat(dst); err == nil && info.Mode().IsRegular() && f.localCopyUsable(info, m) {
 		f.touch(rel)
 		return dst, nil
 	}
@@ -689,8 +709,8 @@ func (f *FS) PrefetchDir(rel string) {
 		if m.size > maxPrefetchFileBytes || total+m.size > maxPrefetchTotal {
 			continue
 		}
-		if info, err := os.Stat(f.BackingPath(child)); err == nil && info.Mode().IsRegular() && info.Size() == m.size {
-			continue // already materialized at the right size
+		if info, err := os.Stat(f.BackingPath(child)); err == nil && info.Mode().IsRegular() && f.localCopyUsable(info, m) {
+			continue // already on this PC
 		}
 		launched++
 		total += m.size

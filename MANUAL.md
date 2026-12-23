@@ -242,6 +242,11 @@ nasbox-go mount --mountpoint DIR --cache-size-mb 4096
 nasbox-go unmount                  # or Ctrl+C in the mount terminal
 ```
 
+**Without the NAS** the folder is still there: the mount starts from the last
+saved index, files already on this PC open normally, and online-only files fail
+at once with "network unreachable". When the NAS is back the mount reconnects
+and realigns the index by itself.
+
 With `--read-only` the mount uses a separate bounded cache
 (`~/.local/state/sync-daemon/virtual-cache`, cap `virtual_cache_max_mb`,
 default 2048 MiB, LRU eviction) and refuses writes; consultation (ghost)

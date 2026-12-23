@@ -466,6 +466,13 @@ func (n *vnode) Rename(ctx context.Context, name string, newParent vfs.InodeEmbe
 	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
 		return vfs.ToErrno(err)
 	}
+	// A download of the destination may be running: it would land on top of
+	// the file being saved. Once it is over the new file is never refetched.
+	unlock, err := n.fs.lockPath(dstRel, MaterializeTimeout)
+	if err != nil {
+		return fetchErrno(err)
+	}
+	defer unlock()
 	if err := os.Rename(srcPath, dstPath); err != nil {
 		return vfs.ToErrno(err)
 	}
