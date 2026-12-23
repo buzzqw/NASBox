@@ -4,6 +4,10 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.45.2 - 2026-12-23
+
+Client 1.45.2 e server 3.46.0.
+
 - **Un file appena eliminato non riappare più nella cartella virtuale.** Se la
   cancellazione avveniva pochi secondi dopo una modifica da un altro PC, l'arrivo
   di quella modifica nell'indice la annullava: il file ricompariva e veniva
