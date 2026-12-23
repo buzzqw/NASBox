@@ -4,6 +4,10 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.45.0 - 2026-12-23
+
+Client 1.45.0 e server 3.46.0.
+
 - **Cartella virtuale disponibile anche senza NAS.** Il mount salva l'ultimo
   indice (`virtual-index.json.gz`): se all'avvio il NAS non risponde la cartella
   si monta comunque, i file già sul PC si aprono e quelli solo online falliscono
