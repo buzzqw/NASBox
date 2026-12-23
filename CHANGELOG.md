@@ -4,6 +4,10 @@ All notable changes to NASBox are documented in this file.
 
 ## Unreleased
 
+## 1.45.1 - 2026-12-23
+
+Client 1.45.1 e server 3.46.0.
+
 - **Corretta una perdita di modifiche nella cartella virtuale** (presente dalla
   1.43.2). Se un file modificato su questo PC veniva seguito dall'elenco della
   sua cartella prima dell'aggiornamento dell'indice, il precaricamento lo
